@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/banner.png" alt="Notepad++++ — a chameleon riding a rocket pencil over the product name" width="720" />
+
 # Notepad++++
 
 **A native Rust text and source-code editor.**
