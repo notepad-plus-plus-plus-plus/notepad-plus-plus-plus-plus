@@ -8,7 +8,9 @@ publish = false
 
 [dependencies]
 encoding_rs = "0.8"
-ropey = "=2.0.0-beta.1"
+# metric_chars keeps `Rope::len_chars` available for the document APIs; the
+# version pin matches the rest of the workspace.
+ropey = { version = "=2.0.0-beta.1", features = ["metric_chars"] }
 thiserror = "2"
 
 [lints]
