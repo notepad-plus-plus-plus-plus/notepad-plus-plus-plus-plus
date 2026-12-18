@@ -7,10 +7,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-directories = "6"
-serde = { version = "1", features = ["derive"] }
-thiserror = "2"
-toml = "0.8"
+# Dependencies are added as the settings implementation lands; unused
+# dependencies are denied by CI.
 
 [lints]
 workspace = true
