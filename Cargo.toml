@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/app",
+    "crates/core",
+    "crates/search",
+    "crates/settings",
+]
+default-members = ["crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["Notepad++++ contributors"]
+repository = "https://github.com/notepad-plus-plus-plus-plus/notepad-plus-plus-plus-plus"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

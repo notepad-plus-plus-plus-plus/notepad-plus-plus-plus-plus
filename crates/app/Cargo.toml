@@ -1,0 +1,25 @@
+[package]
+name = "notepad-plus-plus-plus-plus"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+gpui-kit = { version = "1.0.0", features = [
+    "syntect",
+    "tree-sitter-rust",
+    "tree-sitter-python",
+    "tree-sitter-javascript",
+    "tree-sitter-typescript",
+    "tree-sitter-cpp",
+    "tree-sitter-toml",
+    "tree-sitter-yaml",
+] }
+npp-core = { path = "../core" }
+npp-search = { path = "../search" }
+npp-settings = { path = "../settings" }
+
+[lints]
+workspace = true
