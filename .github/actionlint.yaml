@@ -1,0 +1,8 @@
+# actionlint configuration for this repository.
+# Registers the custom self-hosted runner labels reserved for the optional
+# real-client-OS verification jobs. See BUILD.md for how these runners are
+# registered and enabled.
+self-hosted-runner:
+  labels:
+    - npp-windows-10
+    - npp-windows-11

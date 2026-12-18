@@ -1,0 +1,314 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      workflow: ${{ steps.filter.outputs.workflow }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Classify changed files
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            code:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - 'assets/**'
+            workflow:
+              - '.github/workflows/**'
+        # Diff semantics:
+        # - push: compares the pushed commits against the previous state;
+        #   the first push to a fresh branch is treated as "everything
+        #   changed", which is the safe default for CI.
+        # - pull_request: compares the PR against its base branch.
+        # - workflow_dispatch: reports no changes; the build job below still
+        #   runs for manual dispatch, while releases stay push-only.
+
+  windows-build:
+    name: Windows x64 build and test
+    needs: changes
+    if: needs.changes.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+
+      - name: Cache cargo build state
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Locate the Windows SDK shader compiler
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter fxc.exe -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -like '*x64*' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if ($fxc) {
+            "GPUI_FXC_PATH=$($fxc.FullName)" | Add-Content -Path $env:GITHUB_ENV
+            Write-Host "Found fxc.exe: $($fxc.FullName)"
+          } else {
+            Write-Host "fxc.exe not found; continuing without GPUI_FXC_PATH"
+          }
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --all-targets
+
+      - name: Build release binary
+        run: cargo build --release -p notepad-plus-plus-plus-plus
+
+      - name: Package release binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item target/release/notepad-plus-plus-plus-plus.exe dist/
+          Compress-Archive -Path dist/notepad-plus-plus-plus-plus.exe -DestinationPath notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc.zip
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc
+          path: notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc.zip
+          if-no-files-found: error
+
+  windows-10-client:
+    name: Windows 10 x64 client verification
+    needs: changes
+    # Disabled unless the matching self-hosted runner exists and the
+    # repository variable NPP_WINDOWS_10_RUNNER is set to true, so the job
+    # never queues indefinitely for a machine that does not exist.
+    if: >-
+      (needs.changes.outputs.code == 'true' || github.event_name == 'workflow_dispatch') &&
+      vars.NPP_WINDOWS_10_RUNNER == 'true'
+    runs-on: [self-hosted, windows, x64, npp-windows-10]
+    timeout-minutes: 120
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+
+      - name: Cache cargo build state
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --all-targets
+
+      - name: Build release binary
+        run: cargo build --release -p notepad-plus-plus-plus-plus
+
+  windows-11-client:
+    name: Windows 11 x64 client verification
+    needs: changes
+    # Disabled unless the matching self-hosted runner exists and the
+    # repository variable NPP_WINDOWS_11_RUNNER is set to true, so the job
+    # never queues indefinitely for a machine that does not exist.
+    if: >-
+      (needs.changes.outputs.code == 'true' || github.event_name == 'workflow_dispatch') &&
+      vars.NPP_WINDOWS_11_RUNNER == 'true'
+    runs-on: [self-hosted, windows, x64, npp-windows-11]
+    timeout-minutes: 120
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+
+      - name: Cache cargo build state
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --all-targets
+
+      - name: Build release binary
+        run: cargo build --release -p notepad-plus-plus-plus-plus
+
+  release-dev:
+    name: Publish development prerelease
+    needs: [changes, windows-build]
+    if: >-
+      needs.changes.outputs.code == 'true' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Read the release version from the workspace manifest
+        id: version
+        run: |
+          python3 - <<'PY'
+          import os
+          import tomllib
+
+          with open("Cargo.toml", "rb") as f:
+              data = tomllib.load(f)
+          version = data["workspace"]["package"]["version"]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={version}\n")
+          print(f"workspace version: {version}")
+          PY
+
+      - name: Pick the next development build number
+        id: tag
+        run: |
+          set -euo pipefail
+          V="${{ steps.version.outputs.version }}"
+          LAST="$(git tag --list "v${V}-dev.*" --sort=-v:refname | head -n 1 || true)"
+          if [ -z "$LAST" ]; then
+            N=1
+          else
+            N=$(( ${LAST##*-dev.} + 1 ))
+          fi
+          TAG="v${V}-dev.${N}"
+          echo "Computed tag: $TAG"
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::Tag ${TAG} already exists. A code-relevant push to develop must produce the next unused dev build number."
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Download the build artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc
+
+      - name: Create the development prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.tag.outputs.tag }}" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Notepad++++ ${{ steps.tag.outputs.tag }}" \
+            --generate-notes \
+            notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc.zip
+
+  release-stable:
+    name: Publish stable release
+    needs: [changes, windows-build]
+    if: >-
+      needs.changes.outputs.code == 'true' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Read the release version from the workspace manifest
+        id: version
+        run: |
+          python3 - <<'PY'
+          import os
+          import tomllib
+
+          with open("Cargo.toml", "rb") as f:
+              data = tomllib.load(f)
+          version = data["workspace"]["package"]["version"]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={version}\n")
+          print(f"workspace version: {version}")
+          PY
+
+      - name: Fail when the stable tag already exists
+        id: tag
+        run: |
+          set -euo pipefail
+          TAG="v${{ steps.version.outputs.version }}"
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::Stable tag ${TAG} already exists. Bump [workspace.package].version in Cargo.toml before merging to main."
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Download the build artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc
+
+      - name: Create the stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.tag.outputs.tag }}" \
+            --target "$GITHUB_SHA" \
+            --latest \
+            --title "Notepad++++ ${{ steps.tag.outputs.tag }}" \
+            --generate-notes \
+            notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc.zip
+
+  workflow-validation:
+    name: Validate workflow files
+    needs: changes
+    # A workflow-only edit runs CI validation but never publishes a release.
+    if: needs.changes.outputs.workflow == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run actionlint
+        run: |
+          curl -fsSL -o actionlint.tar.gz \
+            "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz"
+          tar -xzf actionlint.tar.gz actionlint
+          ./actionlint -color
