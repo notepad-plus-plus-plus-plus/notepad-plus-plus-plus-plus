@@ -4275,6 +4275,7 @@ name = "notepad-plus-plus-plus-plus"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "npp-core",
 ]
 
 [[package]]
