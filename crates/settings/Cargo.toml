@@ -7,8 +7,13 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-# Dependencies are added as the settings implementation lands; unused
-# dependencies are denied by CI.
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+toml = "1"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true
