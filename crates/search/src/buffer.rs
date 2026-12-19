@@ -42,6 +42,18 @@
 //! reported as [`SearchError::InvalidPattern`]. Neither function panics on
 //! any input.
 //!
+//! # Navigation and counting
+//!
+//! [`find_next`] and [`find_previous`] step through matches the way an
+//! editor does: the first match at or after an offset, and the last match
+//! strictly before one, each with optional wrap-around at the document
+//! boundaries. [`count_matches`] totals the matches with the same matching
+//! semantics as an unlimited [`find_in_buffer`] run. None of the three
+//! applies a match cap — every candidate is considered, ignoring any
+//! `max_matches` limit used elsewhere — and out-of-range offsets are
+//! clamped instead of panicking. [`SearchDirection`] names the two
+//! navigation directions for callers that model next/previous commands.
+//!
 //! # Example
 //!
 //! ```
@@ -81,8 +93,9 @@ use crate::model::SearchMode;
 /// A search query against an in-memory rope.
 ///
 /// Defaults: literal mode, case-insensitive, whole-word matching disabled.
-/// The pattern must be non-empty — [`find_in_buffer`] and
-/// [`replace_in_buffer`] reject empty patterns with
+/// The pattern must be non-empty — every in-buffer search function
+/// ([`find_in_buffer`], [`replace_in_buffer`], [`find_next`],
+/// [`find_previous`], [`count_matches`]) rejects empty patterns with
 /// [`SearchError::EmptyPattern`].
 #[derive(Clone, Debug)]
 pub struct BufferQuery {
@@ -250,6 +263,176 @@ pub fn replace_in_buffer(
         text: builder.finish(),
         replacements,
     })
+}
+
+/// The direction of an in-buffer navigation step.
+///
+/// A vocabulary type for callers that model next/previous commands:
+/// [`SearchDirection::Forward`] corresponds to [`find_next`] and
+/// [`SearchDirection::Backward`] to [`find_previous`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchDirection {
+    /// Search towards the end of the document (the next match).
+    Forward,
+    /// Search towards the start of the document (the previous match).
+    Backward,
+}
+
+/// Returns the first match starting at or after `from_offset`.
+///
+/// `from_offset` is a rope char offset; out-of-range values are clamped to
+/// the document length. A match starting exactly at `from_offset` counts.
+/// With `wrap: true`, a search that reaches the end of the document without
+/// a match retries from offset 0 and can therefore return a match before
+/// `from_offset`; with `wrap: false` it returns [`Option::None`].
+///
+/// No match cap is applied: unlike [`find_in_buffer`] there is no
+/// `max_matches` limit, and any cap used elsewhere is ignored — every
+/// candidate is considered. Matches never span line breaks and never
+/// include line terminators. An empty pattern is rejected with
+/// [`SearchError::EmptyPattern`], an invalid regex with
+/// [`SearchError::InvalidPattern`]; the function never panics.
+pub fn find_next(
+    text: &Rope,
+    query: &BufferQuery,
+    from_offset: usize,
+    wrap: bool,
+) -> Result<Option<BufferMatch>, SearchError> {
+    let matcher = build_query_matcher(query)?;
+    let from = from_offset.min(text.len_chars());
+    let mut first_in_doc: Option<BufferMatch> = None;
+    let mut found: Option<BufferMatch> = None;
+    let mut line_start = 0usize;
+
+    for (idx, line) in text.lines(LineType::LF_CR).enumerate() {
+        let raw = line.to_string();
+        let content = &raw[..raw.len() - terminator_len(&raw)];
+
+        let mut found_here = false;
+        matcher
+            .find_iter(content.as_bytes(), |m| {
+                let start = line_start + line.byte_to_char_idx(m.start());
+                let end = line_start + line.byte_to_char_idx(m.end());
+                let m = BufferMatch {
+                    line_number: (idx + 1) as u64,
+                    char_range: start..end,
+                };
+                if first_in_doc.is_none() {
+                    first_in_doc = Some(m.clone());
+                }
+                if start >= from {
+                    found = Some(m);
+                    found_here = true;
+                    return false;
+                }
+                true
+            })
+            .map_err(|e| SearchError::InvalidPattern(e.to_string()))?;
+
+        if found_here {
+            break;
+        }
+        line_start += line.len_chars();
+    }
+
+    if found.is_none() && wrap {
+        found = first_in_doc;
+    }
+    Ok(found)
+}
+
+/// Returns the last match starting strictly before `from_offset`.
+///
+/// `from_offset` is a rope char offset; out-of-range values are clamped to
+/// the document length. Because the match start must be **strictly**
+/// before `from_offset`, a caret sitting at the start of a match steps
+/// back out of it instead of re-finding the same match, while a caret
+/// strictly inside a match positions on that match (its start precedes
+/// the caret).
+///
+/// With `wrap: true`, a search that reaches the start of the document
+/// without a match continues from the document end and can therefore
+/// return the last match in the document; with `wrap: false` it returns
+/// [`Option::None`].
+///
+/// No match cap is applied: unlike [`find_in_buffer`] there is no
+/// `max_matches` limit, and any cap used elsewhere is ignored. Matches
+/// never span line breaks and never include line terminators. An empty
+/// pattern is rejected with [`SearchError::EmptyPattern`], an invalid
+/// regex with [`SearchError::InvalidPattern`]; the function never panics.
+pub fn find_previous(
+    text: &Rope,
+    query: &BufferQuery,
+    from_offset: usize,
+    wrap: bool,
+) -> Result<Option<BufferMatch>, SearchError> {
+    let matcher = build_query_matcher(query)?;
+    let from = from_offset.min(text.len_chars());
+    let mut last_before: Option<BufferMatch> = None;
+    let mut last_in_doc: Option<BufferMatch> = None;
+    let mut line_start = 0usize;
+
+    for (idx, line) in text.lines(LineType::LF_CR).enumerate() {
+        let raw = line.to_string();
+        let content = &raw[..raw.len() - terminator_len(&raw)];
+        let line_number = (idx + 1) as u64;
+
+        matcher
+            .find_iter(content.as_bytes(), |m| {
+                let start = line_start + line.byte_to_char_idx(m.start());
+                let end = line_start + line.byte_to_char_idx(m.end());
+                let m = BufferMatch {
+                    line_number,
+                    char_range: start..end,
+                };
+                last_in_doc = Some(m.clone());
+                if start < from {
+                    last_before = Some(m);
+                }
+                true
+            })
+            .map_err(|e| SearchError::InvalidPattern(e.to_string()))?;
+
+        line_start += line.len_chars();
+        if !wrap && line_start > from {
+            // Later lines cannot contain a match starting before `from`.
+            break;
+        }
+    }
+
+    Ok(if wrap {
+        last_before.or(last_in_doc)
+    } else {
+        last_before
+    })
+}
+
+/// Counts every match of the query in the rope.
+///
+/// Uses exactly the matching semantics of [`find_in_buffer`] with
+/// `max_matches: None` — the same pattern compiler, case and whole-word
+/// handling, and per-line scanning — but accumulates only a count, never a
+/// collection of matches, so memory stays bounded by the longest line. No
+/// match cap is applied and any `max_matches` limit used elsewhere is
+/// ignored. An empty pattern is rejected with
+/// [`SearchError::EmptyPattern`], an invalid regex with
+/// [`SearchError::InvalidPattern`]; the function never panics.
+pub fn count_matches(text: &Rope, query: &BufferQuery) -> Result<usize, SearchError> {
+    let matcher = build_query_matcher(query)?;
+    let mut count = 0usize;
+
+    for line in text.lines(LineType::LF_CR) {
+        let raw = line.to_string();
+        let content = &raw[..raw.len() - terminator_len(&raw)];
+        matcher
+            .find_iter(content.as_bytes(), |_| {
+                count += 1;
+                true
+            })
+            .map_err(|e| SearchError::InvalidPattern(e.to_string()))?;
+    }
+
+    Ok(count)
 }
 
 /// Compiles the query pattern with the same conventions as the Find in
