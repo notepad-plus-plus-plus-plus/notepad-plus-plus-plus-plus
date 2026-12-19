@@ -67,7 +67,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Column Editor (insert text or numbers down a rectangular selection)
 - [ ] Line operations: duplicate, delete, move up/down, join, split
 - [x] Trim trailing whitespace
-- [ ] Blank operations: trim leading whitespace, remove empty lines
+- [x] Blank operations: trim leading whitespace, trim all whitespace, remove empty lines, collapse consecutive blank lines
 - [x] Case conversion: upper case, lower case
 - [ ] Case conversion: title case, sentence case, inverted
 - [x] Sort lines ascending / descending; remove duplicate lines
@@ -101,7 +101,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 ### Views and interface
 
 - [x] Line numbers toggle
-- [x] Status bar with document metadata (encoding, line endings, position)
+- [x] Status bar with document metadata (encoding, line endings, position, lines, words, chars)
 - [x] Menu-driven commands with keyboard shortcuts
 - [x] Zoom in / out / reset (Ctrl+=, Ctrl+-, Ctrl+0, persisted)
 - [x] Show whitespace glyphs (View toggle, persisted)

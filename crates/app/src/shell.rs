@@ -21,9 +21,10 @@ use gpui_kit::{
 };
 
 use npp_core::{
-    Detection, Document, Encoding, LineEnding, LineEndingCensus, Rope, SortOptions, SortOrder,
-    convert_line_endings, remove_duplicate_lines, sort_lines, to_lower, to_upper,
-    trim_trailing_whitespace,
+    Detection, Document, DocumentStats, Encoding, LineEnding, LineEndingCensus, Rope, SortOptions,
+    SortOrder, collapse_blank_lines, convert_line_endings, document_stats, remove_blank_lines,
+    remove_duplicate_lines, sort_lines, to_lower, to_upper, trim_all_whitespace,
+    trim_leading_whitespace, trim_trailing_whitespace,
 };
 use npp_settings::{
     LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
@@ -50,6 +51,10 @@ actions!(
         Uppercase,
         Lowercase,
         TrimTrailingWhitespace,
+        TrimLeadingWhitespace,
+        TrimAllWhitespace,
+        RemoveBlankLines,
+        CollapseBlankLines,
         SortLinesAscending,
         SortLinesDescending,
         RemoveDuplicateLines,
@@ -159,6 +164,11 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Convert to lowercase", Lowercase),
                 MenuItem::separator(),
                 MenuItem::action("Trim Trailing Whitespace", TrimTrailingWhitespace),
+                MenuItem::action("Trim Leading Whitespace", TrimLeadingWhitespace),
+                MenuItem::action("Trim All Whitespace", TrimAllWhitespace),
+                MenuItem::action("Remove Blank Lines", RemoveBlankLines),
+                MenuItem::action("Collapse Blank Lines", CollapseBlankLines),
+                MenuItem::separator(),
                 MenuItem::action("Sort Lines Ascending", SortLinesAscending),
                 MenuItem::action("Sort Lines Descending", SortLinesDescending),
                 MenuItem::action("Remove Duplicate Lines", RemoveDuplicateLines),
@@ -256,6 +266,10 @@ enum TextOperation {
     Uppercase,
     Lowercase,
     TrimTrailingWhitespace,
+    TrimLeadingWhitespace,
+    TrimAllWhitespace,
+    RemoveBlankLines,
+    CollapseBlankLines,
     SortAscending,
     SortDescending,
     RemoveDuplicateLines,
@@ -269,6 +283,10 @@ impl TextOperation {
             Self::Uppercase => to_upper(text),
             Self::Lowercase => to_lower(text),
             Self::TrimTrailingWhitespace => trim_trailing_whitespace(text),
+            Self::TrimLeadingWhitespace => trim_leading_whitespace(text),
+            Self::TrimAllWhitespace => trim_all_whitespace(text),
+            Self::RemoveBlankLines => remove_blank_lines(text),
+            Self::CollapseBlankLines => collapse_blank_lines(text),
             Self::SortAscending => sort_lines(text, &SortOptions::default()),
             Self::SortDescending => sort_lines(
                 text,
@@ -329,6 +347,8 @@ pub struct AppShell {
     /// programmatically (open, new, restore).
     restoring: bool,
     census: LineEndingCensus,
+    /// Line, word, and character totals shown in the status bar.
+    stats: DocumentStats,
     dialog: Option<DialogKind>,
     preferences: Preferences,
     session: SessionState,
@@ -366,6 +386,7 @@ impl AppShell {
         });
 
         let census = census_for(editor.read(cx).text());
+        let stats = document_stats(editor.read(cx).text());
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("File path"));
         let goto_input = cx.new(|cx| InputState::new(window, cx).placeholder("Line number"));
         let menu_bar = AppMenuBar::new(cx);
@@ -385,6 +406,7 @@ impl AppShell {
             modified: false,
             restoring: false,
             census,
+            stats,
             dialog: None,
             preferences,
             session,
@@ -402,6 +424,7 @@ impl AppShell {
                     let rope = this.editor.read(cx).text();
                     if rope.len_chars() <= CENSUS_INLINE_LIMIT {
                         this.census = census_for(rope);
+                        this.stats = document_stats(rope);
                     }
                 }
                 cx.notify();
@@ -456,6 +479,7 @@ impl AppShell {
         self.document = opened;
         self.modified = false;
         self.census = census_for(self.editor.read(cx).text());
+        self.stats = document_stats(self.editor.read(cx).text());
         cx.notify();
     }
 
@@ -617,6 +641,7 @@ impl AppShell {
                     }
                 }
                 self.census = census_for(self.editor.read(cx).text());
+                self.stats = document_stats(self.editor.read(cx).text());
                 self.record_recent(path, cx);
                 cx.notify();
             }
@@ -857,6 +882,10 @@ impl AppShell {
         if self.modified {
             left = left.child("Modified");
         }
+        left = left.child(format!(
+            "{} lines · {} words · {} chars",
+            self.stats.lines, self.stats.words, self.stats.chars
+        ));
 
         let mut right = div()
             .flex()
@@ -983,6 +1012,18 @@ impl Render for AppShell {
             }))
             .on_action(cx.listener(|this, _: &TrimTrailingWhitespace, window, cx| {
                 this.run_text_operation(TextOperation::TrimTrailingWhitespace, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &TrimLeadingWhitespace, window, cx| {
+                this.run_text_operation(TextOperation::TrimLeadingWhitespace, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &TrimAllWhitespace, window, cx| {
+                this.run_text_operation(TextOperation::TrimAllWhitespace, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &RemoveBlankLines, window, cx| {
+                this.run_text_operation(TextOperation::RemoveBlankLines, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &CollapseBlankLines, window, cx| {
+                this.run_text_operation(TextOperation::CollapseBlankLines, window, cx)
             }))
             .on_action(cx.listener(|this, _: &SortLinesAscending, window, cx| {
                 this.run_text_operation(TextOperation::SortAscending, window, cx)
@@ -1178,6 +1219,38 @@ mod tests {
             .apply(&rope("a\r\nb\rc\n"))
             .to_string();
         assert_eq!(out, "a\nb\nc\n");
+    }
+
+    #[test]
+    fn trim_leading_whitespace_strips_line_starts() {
+        let out = TextOperation::TrimLeadingWhitespace
+            .apply(&rope("  a\n\tb\n"))
+            .to_string();
+        assert_eq!(out, "a\nb\n");
+    }
+
+    #[test]
+    fn trim_all_whitespace_strips_both_ends() {
+        let out = TextOperation::TrimAllWhitespace
+            .apply(&rope("  a \n\t b\t\n"))
+            .to_string();
+        assert_eq!(out, "a\nb\n");
+    }
+
+    #[test]
+    fn remove_blank_lines_drops_empty_and_whitespace_lines() {
+        let out = TextOperation::RemoveBlankLines
+            .apply(&rope("a\n \nb\n\nc\n"))
+            .to_string();
+        assert_eq!(out, "a\nb\nc\n");
+    }
+
+    #[test]
+    fn collapse_blank_lines_merges_runs() {
+        let out = TextOperation::CollapseBlankLines
+            .apply(&rope("a\n\n\n\nb\n"))
+            .to_string();
+        assert_eq!(out, "a\n\nb\n");
     }
 
     #[test]
