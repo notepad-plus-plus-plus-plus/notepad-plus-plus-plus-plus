@@ -40,7 +40,8 @@ actions!(
         ZoomIn,
         ZoomOut,
         ZoomReset,
-        GoToLine
+        GoToLine,
+        ToggleShowWhitespace
     ]
 );
 
@@ -158,6 +159,7 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Line Numbers", ToggleLineNumbers),
                 MenuItem::action("Word Wrap", ToggleWordWrap),
+                MenuItem::action("Show Whitespace", ToggleShowWhitespace),
             ],
         },
     ]
@@ -282,7 +284,8 @@ impl AppShell {
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(window, cx)
                 .line_number(preferences.editor.show_line_numbers)
-                .soft_wrap(preferences.editor.word_wrap);
+                .soft_wrap(preferences.editor.word_wrap)
+                .show_whitespaces(preferences.editor.show_whitespace);
             if let Some(language) = language {
                 state = state.language(language);
             }
@@ -597,6 +600,17 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Toggles whitespace glyph rendering and persists the choice.
+    fn toggle_show_whitespace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let enabled = !self.preferences.editor.show_whitespace;
+        self.preferences.editor.show_whitespace = enabled;
+        self.editor.update(cx, |state, cx| {
+            state.set_show_whitespaces(enabled, window, cx);
+        });
+        self.persist_preferences();
+        cx.notify();
+    }
+
     /// Applies a multiplicative zoom step, clamped to the allowed range.
     fn zoom_by(&mut self, factor: f32, window: &mut Window, cx: &mut Context<Self>) {
         let next = (self.zoom_level * factor).clamp(ZOOM_MIN, ZOOM_MAX);
@@ -861,6 +875,9 @@ impl Render for AppShell {
             .on_action(
                 cx.listener(|this, _: &GoToLine, window, cx| this.open_goto_dialog(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &ToggleShowWhitespace, window, cx| {
+                this.toggle_show_whitespace(window, cx)
+            }))
             .on_action(cx.listener(|this, action: &OpenRecentFile, window, cx| {
                 this.open_recent(action.path.clone(), window, cx)
             }))
