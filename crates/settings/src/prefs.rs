@@ -350,14 +350,8 @@ mod tests {
         const _: () = {
             assert!(FONT_SIZE_MIN > 0.0 && FONT_SIZE_MIN < FONT_SIZE_MAX);
             assert!(TAB_SIZE_MIN >= 1 && TAB_SIZE_MIN < TAB_SIZE_MAX);
-            assert!(
-                RECENT_FILES_LIMIT_MIN >= 1
-                    && RECENT_FILES_LIMIT_MIN < RECENT_FILES_LIMIT_MAX
-            );
-            assert!(
-                SEARCH_MAX_RESULTS_MIN >= 1
-                    && SEARCH_MAX_RESULTS_MIN < SEARCH_MAX_RESULTS_MAX
-            );
+            assert!(RECENT_FILES_LIMIT_MIN >= 1 && RECENT_FILES_LIMIT_MIN < RECENT_FILES_LIMIT_MAX);
+            assert!(SEARCH_MAX_RESULTS_MIN >= 1 && SEARCH_MAX_RESULTS_MIN < SEARCH_MAX_RESULTS_MAX);
         };
     }
 
