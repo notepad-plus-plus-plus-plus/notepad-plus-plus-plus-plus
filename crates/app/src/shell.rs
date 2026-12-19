@@ -12,7 +12,7 @@ use gpui_kit::{
     component::button::Button,
     component::input::{
         Copy, Cut, Editor, EditorState, Input, InputEvent, InputState, Paste, Position, Redo,
-        RopeExt, Search, SelectAll, Undo,
+        Replace, RopeExt, Search, SelectAll, Undo,
     },
     component::menu::AppMenuBar,
     component::status_bar::StatusBar,
@@ -20,7 +20,11 @@ use gpui_kit::{
     *,
 };
 
-use npp_core::{Detection, Document, Encoding, LineEnding, LineEndingCensus, Rope};
+use npp_core::{
+    Detection, Document, Encoding, LineEnding, LineEndingCensus, Rope, SortOptions, SortOrder,
+    convert_line_endings, remove_duplicate_lines, sort_lines, to_lower, to_upper,
+    trim_trailing_whitespace,
+};
 use npp_settings::{
     LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
     ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
@@ -41,7 +45,18 @@ actions!(
         ZoomOut,
         ZoomReset,
         GoToLine,
-        ToggleShowWhitespace
+        ToggleShowWhitespace,
+        // Case conversions and whole-buffer text operations (Edit menu).
+        Uppercase,
+        Lowercase,
+        TrimTrailingWhitespace,
+        SortLinesAscending,
+        SortLinesDescending,
+        RemoveDuplicateLines,
+        // Line-ending conversions (Edit → Convert Line Endings).
+        ConvertEolToLf,
+        ConvertEolToCrlf,
+        ConvertEolToCr
     ]
 );
 
@@ -139,13 +154,33 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Paste", Paste),
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
+                MenuItem::separator(),
+                MenuItem::action("Convert to UPPERCASE", Uppercase),
+                MenuItem::action("Convert to lowercase", Lowercase),
+                MenuItem::separator(),
+                MenuItem::action("Trim Trailing Whitespace", TrimTrailingWhitespace),
+                MenuItem::action("Sort Lines Ascending", SortLinesAscending),
+                MenuItem::action("Sort Lines Descending", SortLinesDescending),
+                MenuItem::action("Remove Duplicate Lines", RemoveDuplicateLines),
+                MenuItem::separator(),
+                MenuItem::submenu(Menu {
+                    name: "Convert Line Endings".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("Windows (CRLF)", ConvertEolToCrlf),
+                        MenuItem::action("Unix (LF)", ConvertEolToLf),
+                        MenuItem::action("classic Mac (CR)", ConvertEolToCr),
+                    ],
+                }),
             ],
         },
         Menu {
             name: "Search".into(),
             disabled: false,
             items: vec![
-                MenuItem::action("Search…", Search),
+                MenuItem::action("Find…", Search),
+                MenuItem::action("Replace…", Replace),
+                MenuItem::separator(),
                 MenuItem::action("Go to Line…", GoToLine),
             ],
         },
@@ -209,6 +244,43 @@ impl OpenedDocument {
 pub struct StartupDocument {
     pub text: String,
     pub opened: Option<OpenedDocument>,
+}
+
+/// The whole-buffer text operations the Edit menu applies through the
+/// transform core. Every operation returns a new rope and never mutates the
+/// input, matching `npp_core::transform`'s contract; the operations are
+/// whole-document (selection-scoped transforms need the editor selection
+/// API and are not wired yet).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TextOperation {
+    Uppercase,
+    Lowercase,
+    TrimTrailingWhitespace,
+    SortAscending,
+    SortDescending,
+    RemoveDuplicateLines,
+    ConvertEndings(LineEnding),
+}
+
+impl TextOperation {
+    /// Applies the operation to `text`.
+    fn apply(self, text: &Rope) -> Rope {
+        match self {
+            Self::Uppercase => to_upper(text),
+            Self::Lowercase => to_lower(text),
+            Self::TrimTrailingWhitespace => trim_trailing_whitespace(text),
+            Self::SortAscending => sort_lines(text, &SortOptions::default()),
+            Self::SortDescending => sort_lines(
+                text,
+                &SortOptions {
+                    order: SortOrder::Descending,
+                    ..SortOptions::default()
+                },
+            ),
+            Self::RemoveDuplicateLines => remove_duplicate_lines(text, false),
+            Self::ConvertEndings(style) => convert_line_endings(text, style),
+        }
+    }
 }
 
 /// Which operation the path prompt is performing.
@@ -647,6 +719,31 @@ impl AppShell {
         (self.zoom_level * 100.0).round() as u32
     }
 
+    /// Runs a whole-buffer text operation, replacing the editor content
+    /// through the undoable replacement path.
+    ///
+    /// The comparison against the current rope keeps a transform that would
+    /// not change anything (sorting an already-sorted block, uppercasing
+    /// already-uppercase text) from dirtying the document and from pushing a
+    /// no-op onto the undo stack. `Rope` has no `PartialEq<Rope>` impl, so
+    /// the comparison goes through a full-range slice.
+    fn run_text_operation(
+        &mut self,
+        operation: TextOperation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rope = self.editor.read(cx).text().clone();
+        let next = operation.apply(&rope);
+        if next == rope.slice(0..rope.len()) {
+            return;
+        }
+        self.editor.update(cx, |state, cx| {
+            state.replace_all(next.to_string(), window, cx);
+        });
+        cx.notify();
+    }
+
     /// Persists the preferences file, reporting failures to the terminal
     /// (no transient notification system exists yet).
     fn persist_preferences(&self) {
@@ -878,6 +975,33 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, _: &ToggleShowWhitespace, window, cx| {
                 this.toggle_show_whitespace(window, cx)
             }))
+            .on_action(cx.listener(|this, _: &Uppercase, window, cx| {
+                this.run_text_operation(TextOperation::Uppercase, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &Lowercase, window, cx| {
+                this.run_text_operation(TextOperation::Lowercase, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &TrimTrailingWhitespace, window, cx| {
+                this.run_text_operation(TextOperation::TrimTrailingWhitespace, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SortLinesAscending, window, cx| {
+                this.run_text_operation(TextOperation::SortAscending, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SortLinesDescending, window, cx| {
+                this.run_text_operation(TextOperation::SortDescending, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &RemoveDuplicateLines, window, cx| {
+                this.run_text_operation(TextOperation::RemoveDuplicateLines, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ConvertEolToLf, window, cx| {
+                this.run_text_operation(TextOperation::ConvertEndings(LineEnding::Lf), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ConvertEolToCrlf, window, cx| {
+                this.run_text_operation(TextOperation::ConvertEndings(LineEnding::Crlf), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ConvertEolToCr, window, cx| {
+                this.run_text_operation(TextOperation::ConvertEndings(LineEnding::Cr), window, cx)
+            }))
             .on_action(cx.listener(|this, action: &OpenRecentFile, window, cx| {
                 this.open_recent(action.path.clone(), window, cx)
             }))
@@ -996,4 +1120,71 @@ fn language_for_path(path: &Path) -> Option<&'static str> {
         "yml" | "yaml" => "yaml",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    // Explicit imports instead of `use super::*`: the glob would
+    // transitively re-export `gpui_kit::*`, and combining that with the
+    // test harness's own expansion blows past rustc's recursion limit.
+    use super::{LineEnding, Rope, TextOperation};
+
+    fn rope(text: &str) -> Rope {
+        Rope::from_str(text)
+    }
+
+    #[test]
+    fn case_conversion_covers_ascii_and_unicode() {
+        assert_eq!(
+            TextOperation::Uppercase
+                .apply(&rope("hello wörld"))
+                .to_string(),
+            "HELLO WÖRLD"
+        );
+        assert_eq!(
+            TextOperation::Lowercase.apply(&rope("ÄRMEL")).to_string(),
+            "ärmel"
+        );
+    }
+
+    #[test]
+    fn trim_trailing_whitespace_keeps_interior_and_leading_text() {
+        let out = TextOperation::TrimTrailingWhitespace
+            .apply(&rope("a  \n  b \n\n c\t\n"))
+            .to_string();
+        assert_eq!(out, "a\n  b\n\n c\n");
+    }
+
+    #[test]
+    fn sort_orders_flip() {
+        let text = rope("banana\napple\ncherry\n");
+        let ascending = TextOperation::SortAscending.apply(&text).to_string();
+        let descending = TextOperation::SortDescending.apply(&text).to_string();
+        assert_eq!(ascending, "apple\nbanana\ncherry\n");
+        assert_eq!(descending, "cherry\nbanana\napple\n");
+    }
+
+    #[test]
+    fn remove_duplicate_lines_keeps_first_occurrences() {
+        let out = TextOperation::RemoveDuplicateLines
+            .apply(&rope("a\nb\na\nc\nb\n"))
+            .to_string();
+        assert_eq!(out, "a\nb\nc\n");
+    }
+
+    #[test]
+    fn convert_endings_rewrites_every_terminator() {
+        let out = TextOperation::ConvertEndings(LineEnding::Lf)
+            .apply(&rope("a\r\nb\rc\n"))
+            .to_string();
+        assert_eq!(out, "a\nb\nc\n");
+    }
+
+    #[test]
+    fn full_range_slice_equality_detects_change() {
+        // The guard `run_text_operation` uses: `Rope == RopeSlice`.
+        let text = rope("same\n");
+        assert!(text == text.slice(0..text.len()));
+        assert!(Rope::from_str("other") != text.slice(0..text.len()));
+    }
 }
