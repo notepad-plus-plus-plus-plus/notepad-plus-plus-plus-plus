@@ -41,6 +41,16 @@
 //! * `max_results` caps the number of reported lines; reaching the cap stops
 //!   traversal and sets `truncated: true`.
 //!
+//! # Collecting results for the UI
+//!
+//! [`ResultsCollector`] turns the event stream into bounded, grouped results
+//! that a UI can present. Events are pushed in as they arrive and
+//! [`CollectedResults`] snapshots are read on demand: matches are grouped per
+//! file in first-seen order, optional file and match caps are enforced, and
+//! everything beyond a cap is counted (not retained) so the UI can show
+//! "N more" lines. Repeated snapshots are cheap because only retained,
+//! bounded data is cloned.
+//!
 //! # Traversal, ignore files, and binary files
 //!
 //! Traversal streams the tree with `ignore::WalkBuilder`; no full file list is
@@ -89,10 +99,12 @@
 //! }
 //! ```
 
+mod collector;
 mod engine;
 mod error;
 mod model;
 
+pub use collector::{CollectedFile, CollectedResults, ResultsCollector};
 pub use engine::spawn_search;
 pub use error::SearchError;
 pub use model::{
