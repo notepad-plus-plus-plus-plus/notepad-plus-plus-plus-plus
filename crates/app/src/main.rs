@@ -6,14 +6,15 @@ mod shell;
 use std::env;
 use std::path::{Path, PathBuf};
 
+use gpui_kit::component::input::{Replace, Search};
 use gpui_kit::{assets::Assets, component::TitleBar, *};
 
 use npp_core::{Document, DocumentError};
 use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore};
 
 use shell::{
-    APP_NAME, AppShell, GoToLine, NewFile, OpenFile, OpenedDocument, Save, SaveAs, StartupDocument,
-    ZoomIn, ZoomOut, ZoomReset, install_menus,
+    APP_NAME, AppShell, GoToLine, Lowercase, NewFile, OpenFile, OpenedDocument, Save, SaveAs,
+    StartupDocument, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
 };
 
 /// Load the file named on the command line, if any.
@@ -150,6 +151,10 @@ fn register_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl--", ZoomOut, None),
         KeyBinding::new("ctrl-0", ZoomReset, None),
         KeyBinding::new("ctrl-g", GoToLine, None),
+        KeyBinding::new("ctrl-f", Search, None),
+        KeyBinding::new("ctrl-h", Replace, None),
+        KeyBinding::new("ctrl-shift-u", Uppercase, None),
+        KeyBinding::new("ctrl-u", Lowercase, None),
     ]);
 }
 
