@@ -179,7 +179,10 @@ fn build_matcher(options: &SearchOptions) -> Result<RegexMatcher, SearchError> {
 }
 
 /// Escapes every regular-expression metacharacter for literal matching.
-fn escape_regex_literal(pattern: &str) -> String {
+///
+/// Shared with the in-buffer search module, which applies the same literal
+/// and whole-word conventions as `build_matcher`.
+pub(crate) fn escape_regex_literal(pattern: &str) -> String {
     let mut escaped = String::with_capacity(pattern.len());
     for c in pattern.chars() {
         if matches!(
