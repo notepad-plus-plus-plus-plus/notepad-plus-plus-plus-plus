@@ -60,6 +60,18 @@
 //! terminators. Replacement returns a new rope and expands capture groups
 //! in regex mode; the input rope is never modified.
 //!
+//! # In-buffer navigation and counting
+//!
+//! [`find_next`] and [`find_previous`] step through matches the way an
+//! editor does: the first match at or after an offset, and the last match
+//! strictly before one, each with optional wrap-around at the document
+//! boundaries. [`count_matches`] totals the matches with the same matching
+//! semantics as an unlimited [`find_in_buffer`] run. None of the three
+//! applies a match cap — every candidate is considered, ignoring any
+//! `max_matches` limit used elsewhere — and out-of-range offsets are
+//! clamped instead of panicking. [`SearchDirection`] names the two
+//! directions for callers that model next/previous commands.
+//!
 //! # Traversal, ignore files, and binary files
 //!
 //! Traversal streams the tree with `ignore::WalkBuilder`; no full file list is
@@ -114,7 +126,10 @@ mod engine;
 mod error;
 mod model;
 
-pub use buffer::{BufferMatch, BufferQuery, ReplaceResult, find_in_buffer, replace_in_buffer};
+pub use buffer::{
+    BufferMatch, BufferQuery, ReplaceResult, SearchDirection, count_matches, find_in_buffer,
+    find_next, find_previous, replace_in_buffer,
+};
 pub use collector::{CollectedFile, CollectedResults, ResultsCollector};
 pub use engine::spawn_search;
 pub use error::SearchError;
