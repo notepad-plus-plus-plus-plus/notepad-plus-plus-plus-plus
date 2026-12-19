@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{
     component::button::Button,
     component::input::{
-        Copy, Cut, Editor, EditorState, Input, InputEvent, InputState, Paste, Redo, Search,
-        SelectAll, Undo,
+        Copy, Cut, Editor, EditorState, Input, InputEvent, InputState, Paste, Position, Redo,
+        RopeExt, Search, SelectAll, Undo,
     },
     component::menu::AppMenuBar,
     component::status_bar::StatusBar,
@@ -39,7 +39,8 @@ actions!(
         ToggleWordWrap,
         ZoomIn,
         ZoomOut,
-        ZoomReset
+        ZoomReset,
+        GoToLine
     ]
 );
 
@@ -142,7 +143,10 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
         Menu {
             name: "Search".into(),
             disabled: false,
-            items: vec![MenuItem::action("Search…", Search)],
+            items: vec![
+                MenuItem::action("Search…", Search),
+                MenuItem::action("Go to Line…", GoToLine),
+            ],
         },
         Menu {
             name: "View".into(),
@@ -210,6 +214,8 @@ pub struct StartupDocument {
 enum DialogKind {
     Open,
     SaveAs,
+    /// Jump the cursor to a 1-based line number.
+    GoToLine,
 }
 
 impl DialogKind {
@@ -217,6 +223,7 @@ impl DialogKind {
         match self {
             DialogKind::Open => "Open file",
             DialogKind::SaveAs => "Save as",
+            DialogKind::GoToLine => "Go to line",
         }
     }
 
@@ -224,6 +231,7 @@ impl DialogKind {
         match self {
             DialogKind::Open => "Open",
             DialogKind::SaveAs => "Save",
+            DialogKind::GoToLine => "Go",
         }
     }
 }
@@ -240,6 +248,7 @@ pub struct AppShell {
     editor: Entity<EditorState>,
     menu_bar: Entity<AppMenuBar>,
     path_input: Entity<InputState>,
+    goto_input: Entity<InputState>,
     document: Option<OpenedDocument>,
     modified: bool,
     /// Suppresses the modified flag while the buffer is being replaced
@@ -283,6 +292,7 @@ impl AppShell {
 
         let census = census_for(editor.read(cx).text());
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("File path"));
+        let goto_input = cx.new(|cx| InputState::new(window, cx).placeholder("Line number"));
         let menu_bar = AppMenuBar::new(cx);
 
         // The saved zoom applies to the whole window from the first frame.
@@ -295,6 +305,7 @@ impl AppShell {
             editor: editor.clone(),
             menu_bar,
             path_input,
+            goto_input,
             document: startup.opened,
             modified: false,
             restoring: false,
@@ -653,23 +664,66 @@ impl AppShell {
         let Some(kind) = self.dialog.take() else {
             return;
         };
-        let raw = self.path_input.read(cx).value().trim().to_string();
         cx.notify();
-        if raw.is_empty() {
-            return;
-        }
-        let path = PathBuf::from(raw);
         match kind {
-            DialogKind::Open => self.open_path(path, window, cx),
+            DialogKind::GoToLine => self.goto_line(window, cx),
+            DialogKind::Open => {
+                let raw = self.path_input.read(cx).value().trim().to_string();
+                if !raw.is_empty() {
+                    self.open_path(PathBuf::from(raw), window, cx);
+                }
+            }
             DialogKind::SaveAs => {
+                let raw = self.path_input.read(cx).value().trim().to_string();
+                if raw.is_empty() {
+                    return;
+                }
                 let policy = if self.document.is_some() {
                     EndOfLinePolicy::Preserve
                 } else {
                     EndOfLinePolicy::Normalize(preferred_line_ending(&self.preferences))
                 };
-                self.write_document(&path, policy, window, cx);
+                self.write_document(&PathBuf::from(raw), policy, window, cx);
             }
         }
+    }
+
+    /// The input the active dialog edits: paths go to the path prompt,
+    /// the line-number prompt has its own field so both keep their values.
+    fn dialog_input(&self) -> Input {
+        match self.dialog {
+            Some(DialogKind::GoToLine) => Input::new(&self.goto_input),
+            _ => Input::new(&self.path_input),
+        }
+    }
+
+    /// Opens the line-number prompt with the field cleared and focused.
+    fn open_goto_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.goto_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.dialog = Some(DialogKind::GoToLine);
+        self.goto_input
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Jumps the cursor to the requested 1-based line, clamped to the
+    /// document. Column 0 keeps Notepad++'s go-to-line behaviour.
+    fn goto_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.goto_input.read(cx).value().trim().to_string();
+        let Ok(line_number) = raw.parse::<usize>() else {
+            self.dialog = None;
+            cx.notify();
+            return;
+        };
+        self.dialog = None;
+        let line_count = self.editor.read(cx).text().lines_len();
+        let line = (line_number.max(1) - 1).min(line_count.saturating_sub(1)) as u32;
+        self.editor.update(cx, |state, cx| {
+            state.set_cursor_position(Position { line, character: 0 }, window, cx);
+        });
+        cx.notify();
     }
 
     /// Closes the path prompt without doing anything.
@@ -759,7 +813,7 @@ impl AppShell {
                                 .rounded_sm()
                                 .px_2()
                                 .py_1()
-                                .child(Input::new(&self.path_input)),
+                                .child(self.dialog_input()),
                         )
                         .child(
                             div()
@@ -804,6 +858,9 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, _: &ZoomIn, window, cx| this.zoom_in(window, cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, window, cx| this.zoom_out(window, cx)))
             .on_action(cx.listener(|this, _: &ZoomReset, window, cx| this.zoom_reset(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &GoToLine, window, cx| this.open_goto_dialog(window, cx)),
+            )
             .on_action(cx.listener(|this, action: &OpenRecentFile, window, cx| {
                 this.open_recent(action.path.clone(), window, cx)
             }))
