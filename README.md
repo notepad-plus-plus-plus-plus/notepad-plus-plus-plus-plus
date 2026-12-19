@@ -31,6 +31,157 @@ There is no stable release yet. Development builds are published as prereleases 
 | Linux | Planned; not yet supported or tested |
 | macOS | Planned; not yet supported or tested |
 
+## Feature checklist
+
+This roadmap tracks everything Notepad++ offers, as an honest inventory of where Notepad++++ stands. A box is checked only when the feature is implemented and verified in this codebase; unchecked boxes are planned work, not claims of existing functionality.
+
+### File handling
+
+- [x] Create new (untitled) files
+- [x] Open files (in-window path prompt; native dialogs pending)
+- [x] Save and Save As with safe atomic writes
+- [x] Recent files history
+- [x] Last-session restore (reopens the previous document at startup)
+- [x] Command-line file arguments (a path passed on the command line opens)
+- [x] Save back in the format the file was loaded with (encoding and BOM kept)
+- [ ] Save All, Save Copy, Rename, Close, Close All, Close All But This
+- [ ] Multi-tab document interface (tab bar, tab colors, tab locking, vertical tabs)
+- [ ] Reload from disk (including detecting external changes)
+- [ ] Session snapshot & periodic backup (auto-save on a timer, crash recovery)
+- [ ] Open Containing Folder / shell integration
+- [ ] Drag & drop files onto the window
+- [ ] Folder as Workspace panel
+- [ ] Workspace and project panels
+- [ ] Read-only mode and per-file locking
+- [ ] Print and print preview (color printing, line numbers, header/footer options)
+- [ ] File association configuration
+- [ ] Document write-protection warnings on save
+
+### Editing
+
+- [x] Undo / redo
+- [x] Cut, copy, paste, delete, select all
+- [x] Multi-caret and multi-selection editing (editor foundation)
+- [x] Column (rectangular) selection (editor foundation)
+- [x] Word wrap toggle
+- [ ] Column Editor (insert text or numbers down a rectangular selection)
+- [ ] Line operations: duplicate, delete, move up/down, join, split
+- [ ] Blank operations: trim leading/trailing whitespace, remove empty lines
+- [ ] Case conversion: upper case, lower case, title case, sentence case, inverted
+- [ ] Sort lines ascending / descending, integer and decimal sorting, remove duplicate lines
+- [ ] Insert date and time, insert file path
+- [ ] Clipboard history and paste special
+- [ ] Character panel and character insertion
+- [ ] URL detection with clickable links
+- [ ] Smart indent, line indent increase/decrease (tab / space conversion)
+- [ ] Ghost typing (scripted typing playback)
+- [ ] Virtual space editing in column mode
+
+### Search and replace
+
+- [x] Find in Files engine: literal and regex modes, case and whole-word matching, include/exclude filters, ignore-file rules, context lines, result caps
+- [x] Bounded, streaming search results with cancellation and per-file grouping
+- [ ] Find dialog in the editor UI (current document)
+- [ ] Find Next / Find Previous
+- [ ] Incremental search (as-you-type)
+- [ ] Replace and Replace All in the current document
+- [ ] Count All and Mark All
+- [ ] Replace in Files (with confirmation and undo-safe batching)
+- [ ] Find in Projects
+- [ ] Search result panel (dockable, double-click to jump)
+- [ ] Smart highlighting of all occurrences of the selected token
+- [ ] Style all occurrences (colored marking)
+- [ ] Go to line, Go to matching brace
+- [ ] Bookmarks: toggle, next/previous, clear all, per-file bookmark persistence
+
+### Views and interface
+
+- [x] Line numbers toggle
+- [x] Status bar with document metadata (encoding, line endings, position)
+- [x] Menu-driven commands with keyboard shortcuts
+- [ ] Zoom in / out / reset
+- [ ] Show whitespace and end-of-line characters, indent guides
+- [ ] Code folding (toggle fold, fold all, unfold all, fold levels)
+- [ ] Split view: two views side by side, clone document to another view
+- [ ] Synchronized vertical/horizontal scrolling between views
+- [ ] Document Map (minimap)
+- [ ] Function List panel
+- [ ] Find results panel in the UI
+- [ ] Full screen, always-on-top, post-it mode
+- [ ] Document switcher (Window dialog)
+- [ ] Customizable toolbar
+
+### Encoding and line endings
+
+- [x] UTF-8 with and without BOM
+- [x] UTF-16 LE and BE with BOM handling
+- [x] Encoding auto-detection with an explicit confidence flag (ambiguous input is refused, not guessed)
+- [x] Explicit encoding selection (UTF-8, UTF-16 LE/BE, ISO-8859-1)
+- [x] LF, CRLF, and CR line-ending preservation, including mixed endings
+- [x] Optional line-ending normalization as an explicit save choice
+- [ ] Broader legacy encoding set (ANSI/Windows-1252 and other code pages)
+- [ ] Re-open with a different encoding
+- [ ] Save with an explicitly chosen encoding via dialog
+- [ ] Character encoding panel and hex value insertion
+
+### Syntax highlighting and languages
+
+- [ ] Syntax highlighting for the ~80 languages Notepad++ covers
+- [ ] Language menu and per-file language selection
+- [ ] Language auto-detection by file type
+- [ ] Tree-sitter based highlighting for the first languages
+- [ ] User Defined Languages (UDL): custom syntax definitions
+- [ ] Auto-completion: word completion, function hints, API files
+- [ ] Comment/uncomment toggling per language
+- [ ] Brace matching and highlighting
+- [ ] Function call tips
+- [ ] Export source as RTF/HTML
+
+### Settings and configuration
+
+- [x] Typed preferences with explicit defaults
+- [x] TOML persistence with atomic writes and platform-aware config paths
+- [x] Malformed-settings recovery (errors are surfaced, never silently overwritten)
+- [x] Schema versioning and forward migration of older settings files
+- [x] Preferences applied at startup
+- [ ] Full Preferences dialog (editing, backup, multi-instance, cloud, search options)
+- [ ] Shortcut Mapper (fully customizable keyboard shortcuts)
+- [ ] Style Configurator (per-language colors and fonts)
+- [ ] Dark Mode / light theme switching
+- [ ] Localization (~90 interface languages)
+- [ ] Settings import/export
+- [ ] Cloud settings sync
+- [ ] Multi-instance and sticky-window launch modes
+
+### Tools
+
+- [ ] MD5 / SHA-1 / SHA-256 hash generation
+- [ ] URL encode/decode, Base64 encode/decode
+- [ ] HEX/ASCII conversion tools
+- [ ] Hex editor view
+- [ ] IPv4/IPv6 and color conversion utilities
+
+### Macros and automation
+
+- [ ] Record, stop, and playback macros
+- [ ] Run a macro multiple times / until end of file
+- [ ] Save, edit, and delete recorded macros
+- [ ] Assign shortcuts to macros
+- [ ] Run menu: launch external commands with user-defined shortcuts
+
+### Plugins
+
+- [ ] Plugin architecture for first-party and third-party extensions
+- [ ] Plugin Admin: install, update, and remove plugins
+- [ ] Plugin communication interface
+- [ ] Auto-update mechanism for the application itself
+
+### Documentation
+
+- [x] Project Wiki with user-facing documentation
+- [ ] Complete user guide covering all implemented workflows
+- [ ] Screenshot set from the real application
+
 ## Documentation
 
 - **[User guide](https://github.com/notepad-plus-plus-plus-plus/notepad-plus-plus-plus-plus/wiki)** — installation, editing, search, settings, and troubleshooting.
