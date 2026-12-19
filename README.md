@@ -66,9 +66,12 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Word wrap toggle
 - [ ] Column Editor (insert text or numbers down a rectangular selection)
 - [ ] Line operations: duplicate, delete, move up/down, join, split
-- [ ] Blank operations: trim leading/trailing whitespace, remove empty lines
-- [ ] Case conversion: upper case, lower case, title case, sentence case, inverted
-- [ ] Sort lines ascending / descending, integer and decimal sorting, remove duplicate lines
+- [x] Trim trailing whitespace
+- [ ] Blank operations: trim leading whitespace, remove empty lines
+- [x] Case conversion: upper case, lower case
+- [ ] Case conversion: title case, sentence case, inverted
+- [x] Sort lines ascending / descending; remove duplicate lines
+- [ ] Sort lines integer and decimal
 - [ ] Insert date and time, insert file path
 - [ ] Clipboard history and paste special
 - [ ] Character panel and character insertion
@@ -81,10 +84,10 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 
 - [x] Find in Files engine: literal and regex modes, case and whole-word matching, include/exclude filters, ignore-file rules, context lines, result caps
 - [x] Bounded, streaming search results with cancellation and per-file grouping
-- [ ] Find dialog in the editor UI (current document)
-- [ ] Find Next / Find Previous
+- [x] Find dialog in the editor UI (current document, editor search panel: find, replace, whole word, match case)
+- [x] Find Next / Find Previous
 - [ ] Incremental search (as-you-type)
-- [ ] Replace and Replace All in the current document
+- [x] Replace and Replace All in the current document
 - [ ] Count All and Mark All
 - [ ] Replace in Files (with confirmation and undo-safe batching)
 - [ ] Find in Projects
