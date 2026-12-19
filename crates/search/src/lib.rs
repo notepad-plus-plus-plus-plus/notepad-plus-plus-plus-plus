@@ -51,6 +51,15 @@
 //! "N more" lines. Repeated snapshots are cheap because only retained,
 //! bounded data is cloned.
 //!
+//! # In-buffer search and replace
+//!
+//! [`find_in_buffer`] and [`replace_in_buffer`] search and replace inside a
+//! single document rope (the type the editor's buffer owns) without
+//! materializing the document. Matches are reported as 1-based line numbers
+//! plus rope char ranges, never span line breaks, and never include line
+//! terminators. Replacement returns a new rope and expands capture groups
+//! in regex mode; the input rope is never modified.
+//!
 //! # Traversal, ignore files, and binary files
 //!
 //! Traversal streams the tree with `ignore::WalkBuilder`; no full file list is
@@ -99,11 +108,13 @@
 //! }
 //! ```
 
+mod buffer;
 mod collector;
 mod engine;
 mod error;
 mod model;
 
+pub use buffer::{BufferMatch, BufferQuery, ReplaceResult, find_in_buffer, replace_in_buffer};
 pub use collector::{CollectedFile, CollectedResults, ResultsCollector};
 pub use engine::spawn_search;
 pub use error::SearchError;

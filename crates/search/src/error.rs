@@ -6,7 +6,9 @@ use std::path::PathBuf;
 ///
 /// The engine never surfaces per-file errors mid-run: unreadable or malformed
 /// files are skipped during traversal. Only the validations performed by
-/// [`crate::spawn_search`] before the worker starts produce `SearchError`.
+/// [`crate::spawn_search`] before the worker starts, and the validations
+/// performed by [`crate::find_in_buffer`] / [`crate::replace_in_buffer`]
+/// before scanning, produce `SearchError`.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SearchError {
@@ -14,6 +16,10 @@ pub enum SearchError {
     /// [`crate::SearchMode::Regex`]; literal patterns cannot be invalid).
     #[error("invalid regular expression: {0}")]
     InvalidPattern(String),
+    /// The pattern is empty. In-buffer search and replace require a
+    /// non-empty pattern.
+    #[error("empty search pattern")]
+    EmptyPattern,
     /// A glob in `include_globs` or `exclude_globs` is malformed.
     #[error("invalid glob filter: {0}")]
     InvalidGlob(String),
