@@ -12,8 +12,8 @@ use npp_core::{Document, DocumentError};
 use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore};
 
 use shell::{
-    APP_NAME, AppShell, NewFile, OpenFile, OpenedDocument, Quit, Save, SaveAs, StartupDocument,
-    ToggleLineNumbers, ToggleWordWrap, ZoomIn, ZoomOut, ZoomReset, install_menus,
+    APP_NAME, AppShell, NewFile, OpenFile, OpenedDocument, Save, SaveAs, StartupDocument, ZoomIn,
+    ZoomOut, ZoomReset, install_menus,
 };
 
 /// Load the file named on the command line, if any.
