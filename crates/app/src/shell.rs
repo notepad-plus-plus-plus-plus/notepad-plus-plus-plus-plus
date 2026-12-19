@@ -72,8 +72,22 @@ const ZOOM_MAX: f32 = 2.0;
 /// whenever the recent list changes. The menus are installed twice: on the
 /// platform (`App::set_menus`, used by native menu bars) and in the
 /// `GlobalState` the in-application `AppMenuBar` renders from; the caller
-/// reloads that bar after installing.
+/// reloads that bar after installing. `gpui::Menu` is not `Clone`, so the
+/// set is constructed once per destination.
 pub fn install_menus(recent_files: &[PathBuf], cx: &mut App) {
+    cx.set_menus(build_menus(recent_files));
+    // The in-application menu bar does not read the platform menu set; it
+    // renders from this global. Without the mirror the bar stays empty.
+    GlobalState::global_mut(cx).set_app_menus(
+        build_menus(recent_files)
+            .into_iter()
+            .map(gpui_kit::Menu::owned)
+            .collect(),
+    );
+}
+
+/// Constructs the application menu set from the current recent-file list.
+fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
     let recent: Vec<MenuItem> = recent_files
         .iter()
         .take(RECENT_MENU_LIMIT)
@@ -105,7 +119,7 @@ pub fn install_menus(recent_files: &[PathBuf], cx: &mut App) {
         MenuItem::action("Exit", Quit),
     ]);
 
-    let menus = vec![
+    vec![
         Menu {
             name: "File".into(),
             disabled: false,
@@ -142,13 +156,7 @@ pub fn install_menus(recent_files: &[PathBuf], cx: &mut App) {
                 MenuItem::action("Word Wrap", ToggleWordWrap),
             ],
         },
-    ];
-
-    cx.set_menus(menus.clone());
-    // The in-application menu bar does not read the platform menu set; it
-    // renders from this global. Without the mirror the bar stays empty.
-    GlobalState::global_mut(cx)
-        .set_app_menus(menus.into_iter().map(gpui_kit::Menu::owned).collect());
+    ]
 }
 
 pub const APP_NAME: &str = "Notepad++++";
