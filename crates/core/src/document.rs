@@ -104,7 +104,10 @@ impl Document {
     /// Rope content is always valid UTF-8, so the document is recorded as
     /// confidently UTF-8 without a BOM. If the text began with a BOM before
     /// it entered the rope, the caller must strip it and remember that fact;
-    /// a `Document` built this way will save without a BOM.
+    /// a `Document` built this way will save without a BOM. To rebuild a
+    /// document with the format metadata it was loaded with — so saving
+    /// preserves the file's original format — use
+    /// [`Document::from_rope_with`].
     pub fn from_rope(rope: Rope) -> Document {
         Document {
             rope,
@@ -114,6 +117,25 @@ impl Document {
                 confident: true,
             },
             selected: None,
+        }
+    }
+
+    /// Wrap an existing rope (for example one moved out of an editor buffer)
+    /// as a document with explicit format metadata.
+    ///
+    /// `detection` records what was found in the bytes the text came from;
+    /// `selected` is the encoding a user explicitly chose, if any. The BOM
+    /// is never part of the rope: a `had_bom: true` document re-emits the
+    /// BOM on save, exactly as a document decoded from bytes does.
+    pub fn from_rope_with(
+        rope: Rope,
+        detection: Detection,
+        selected: Option<Encoding>,
+    ) -> Document {
+        Document {
+            rope,
+            detection,
+            selected,
         }
     }
 
@@ -1066,5 +1088,221 @@ mod tests {
         let mut contents = String::new();
         file.read_to_string(&mut contents).expect("read saved file");
         assert_eq!(contents, "repeat\r\n".repeat(10_000));
+    }
+
+    #[test]
+    fn rope_round_trip_with_format_metadata_for_every_encoding() {
+        let guard = TempDirGuard::new("rope-metadata");
+        // Latin-1-representable on purpose, so the same text serves every
+        // encoding case; it is still multi-byte in UTF-8 and UTF-16.
+        let text = "métadonnées\r\ncafé naïve\nexplicité\n";
+
+        // UTF-8 with a BOM: the BOM is not in the rope, but saving re-emits
+        // it and the reloaded document reports it again.
+        let doc = Document::from_rope_with(
+            Rope::from_str(text),
+            Detection {
+                encoding: Encoding::Utf8,
+                had_bom: true,
+                confident: true,
+            },
+            None,
+        );
+        let path = guard.path().join("utf8-bom.txt");
+        doc.save_to(&path, Encoding::Utf8, None).expect("save");
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(text.as_bytes());
+        assert_eq!(guard.read("utf8-bom.txt"), bytes);
+        let reloaded = Document::from_bytes(&guard.read("utf8-bom.txt")).expect("reload");
+        assert_eq!(reloaded.detection(), doc.detection());
+        assert_eq!(reloaded.selected_encoding(), None);
+        assert_eq!(reloaded.rope().to_string(), text);
+
+        // UTF-8 without a BOM: no BOM is written.
+        let doc = Document::from_rope_with(
+            Rope::from_str(text),
+            Detection {
+                encoding: Encoding::Utf8,
+                had_bom: false,
+                confident: true,
+            },
+            None,
+        );
+        let path = guard.path().join("utf8-nobom.txt");
+        doc.save_to(&path, Encoding::Utf8, None).expect("save");
+        assert_eq!(guard.read("utf8-nobom.txt"), text.as_bytes());
+        let reloaded = Document::from_bytes(&guard.read("utf8-nobom.txt")).expect("reload");
+        assert!(!reloaded.detection().had_bom);
+        assert_eq!(reloaded.rope().to_string(), text);
+
+        // UTF-16 LE: saving always emits a BOM for UTF-16 output.
+        let doc = Document::from_rope_with(
+            Rope::from_str(text),
+            Detection {
+                encoding: Encoding::Utf16Le,
+                had_bom: true,
+                confident: true,
+            },
+            None,
+        );
+        let path = guard.path().join("utf16le.txt");
+        doc.save_to(&path, Encoding::Utf16Le, None).expect("save");
+        let mut bytes = vec![0xFF, 0xFE];
+        bytes.extend_from_slice(&utf16_bytes(text, false));
+        assert_eq!(guard.read("utf16le.txt"), bytes);
+        let reloaded = Document::from_bytes(&guard.read("utf16le.txt")).expect("reload");
+        assert_eq!(reloaded.detection().encoding, Encoding::Utf16Le);
+        assert!(reloaded.detection().had_bom);
+        assert_eq!(reloaded.rope().to_string(), text);
+
+        // UTF-16 BE, likewise.
+        let doc = Document::from_rope_with(
+            Rope::from_str(text),
+            Detection {
+                encoding: Encoding::Utf16Be,
+                had_bom: true,
+                confident: true,
+            },
+            None,
+        );
+        let path = guard.path().join("utf16be.txt");
+        doc.save_to(&path, Encoding::Utf16Be, None).expect("save");
+        let mut bytes = vec![0xFE, 0xFF];
+        bytes.extend_from_slice(&utf16_bytes(text, true));
+        assert_eq!(guard.read("utf16be.txt"), bytes);
+        let reloaded = Document::from_bytes(&guard.read("utf16be.txt")).expect("reload");
+        assert_eq!(reloaded.detection().encoding, Encoding::Utf16Be);
+        assert!(reloaded.detection().had_bom);
+        assert_eq!(reloaded.rope().to_string(), text);
+
+        // Latin-1: an explicit user choice, saved without a BOM; reloading
+        // requires the same explicit selection because detection is
+        // ambiguous for legacy bytes.
+        let doc = Document::from_rope_with(
+            Rope::from_str(text),
+            Detection {
+                encoding: Encoding::Latin1,
+                had_bom: false,
+                confident: true,
+            },
+            Some(Encoding::Latin1),
+        );
+        let path = guard.path().join("latin1.txt");
+        doc.save_to(&path, Encoding::Latin1, None).expect("save");
+        let bytes: Vec<u8> = text.chars().map(|ch| u32::from(ch) as u8).collect();
+        assert_eq!(guard.read("latin1.txt"), bytes);
+        let reloaded =
+            Document::from_bytes_with_encoding(&guard.read("latin1.txt"), Encoding::Latin1)
+                .expect("reload");
+        assert_eq!(reloaded.detection().encoding, Encoding::Latin1);
+        assert!(!reloaded.detection().had_bom);
+        assert_eq!(reloaded.selected_encoding(), Some(Encoding::Latin1));
+        assert_eq!(reloaded.rope().to_string(), text);
+    }
+
+    #[test]
+    fn utf8_bom_survives_rope_round_trip() {
+        let guard = TempDirGuard::new("rope-bom");
+        let mut original = vec![0xEF, 0xBB, 0xBF];
+        original.extend_from_slice("first\r\nsecond 🎉\r\n".as_bytes());
+
+        // The editor flow: decode, hand the rope to the buffer, and rebuild
+        // the document from the rope with the metadata recorded at load
+        // time. Saving must reproduce the file byte-for-byte, BOM included.
+        let doc = Document::from_bytes(&original).expect("decodes");
+        assert!(doc.detection().had_bom);
+        let detection = doc.detection();
+        let selected = doc.selected_encoding();
+        let rope = doc.into_rope();
+        let rebuilt = Document::from_rope_with(rope, detection, selected);
+
+        let path = guard.path().join("out.txt");
+        rebuilt.save_to(&path, Encoding::Utf8, None).expect("save");
+        assert_eq!(guard.read("out.txt"), original);
+    }
+
+    #[test]
+    fn rope_round_trip_preserves_mixed_endings_and_normalizes_on_demand() {
+        let guard = TempDirGuard::new("rope-endings");
+        let mixed = "crlf\r\nlf\ncr\rend\r\n";
+        let doc = Document::from_rope_with(
+            Rope::from_str(mixed),
+            Detection {
+                encoding: Encoding::Utf8,
+                had_bom: false,
+                confident: true,
+            },
+            None,
+        );
+
+        // Without normalization every terminator is preserved, mixed
+        // endings included — same contract as byte-decoded documents.
+        let path = guard.path().join("kept.txt");
+        doc.save_to(&path, Encoding::Utf8, None).expect("save");
+        assert_eq!(guard.read("kept.txt"), mixed.as_bytes());
+
+        // With an explicit target all terminators are rewritten.
+        let path = guard.path().join("lf.txt");
+        doc.save_to(&path, Encoding::Utf8, Some(LineEnding::Lf))
+            .expect("save");
+        assert_eq!(guard.read("lf.txt"), b"crlf\nlf\ncr\nend\n");
+    }
+
+    #[test]
+    fn rope_round_trip_latin1_save_rejects_unencodable_characters() {
+        let guard = TempDirGuard::new("rope-latin1");
+        let doc = Document::from_rope_with(
+            Rope::from_str("café € euro\n"),
+            Detection {
+                encoding: Encoding::Latin1,
+                had_bom: false,
+                confident: true,
+            },
+            Some(Encoding::Latin1),
+        );
+
+        let path = guard.path().join("out.txt");
+        let err = doc
+            .save_to(&path, Encoding::Latin1, None)
+            .expect_err("euro sign has no latin-1 representation");
+        assert!(matches!(
+            err,
+            DocumentError::UnencodableChar {
+                encoding: Encoding::Latin1,
+                code: 0x20AC,
+                ..
+            }
+        ));
+        // The failed save left no temporary file behind.
+        assert_eq!(files_in(guard.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn from_rope_with_reports_exact_metadata() {
+        let detection = Detection {
+            encoding: Encoding::Utf16Be,
+            had_bom: true,
+            confident: true,
+        };
+        let doc = Document::from_rope_with(
+            Rope::from_str("metadata\r\n"),
+            detection,
+            Some(Encoding::Utf16Be),
+        );
+        assert_eq!(doc.detection(), detection);
+        assert_eq!(doc.selected_encoding(), Some(Encoding::Utf16Be));
+
+        let detection = Detection {
+            encoding: Encoding::Latin1,
+            had_bom: false,
+            confident: true,
+        };
+        let doc = Document::from_rope_with(
+            Rope::from_str("metadata\r\n"),
+            detection,
+            Some(Encoding::Latin1),
+        );
+        assert_eq!(doc.detection(), detection);
+        assert_eq!(doc.selected_encoding(), Some(Encoding::Latin1));
     }
 }
