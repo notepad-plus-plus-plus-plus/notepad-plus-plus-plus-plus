@@ -18,8 +18,9 @@ gpui-kit = { version = "1.0.0", features = [
     "tree-sitter-yaml",
 ] }
 npp-core = { path = "../core" }
-# npp-search and npp-settings are wired into the application as their
-# interfaces land; unused dependencies are denied by CI.
+npp-settings = { path = "../settings" }
+# npp-search is wired into the application as its interface lands; unused
+# dependencies are denied by CI.
 
 [lints]
 workspace = true

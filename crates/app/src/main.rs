@@ -7,6 +7,7 @@ use gpui_kit::{
     *,
 };
 use npp_core::{Document, DocumentError};
+use npp_settings::{Preferences, PreferencesStore};
 
 const APP_NAME: &str = "Notepad++++";
 
@@ -60,12 +61,39 @@ fn window_title(argument: Option<&str>) -> SharedString {
     }
 }
 
+/// Load the user's saved preferences.
+///
+/// A missing settings file is the normal first run and yields the built-in
+/// defaults. A malformed file must not take the editor down: the defaults
+/// apply and the problem is reported, while the file on disk is left for the
+/// user to fix or replace. A file written by a newer application version is
+/// reported the same way instead of being silently overwritten.
+fn load_preferences() -> (Preferences, Option<String>) {
+    let Ok(store) = PreferencesStore::user_default() else {
+        // No platform configuration directory; defaults still work.
+        return (Preferences::default(), None);
+    };
+    let (preferences, problem) = store.load_or_default();
+    let problem = problem.map(|error| {
+        format!(
+            "could not read settings from {}: {error}",
+            store.path().display()
+        )
+    });
+    (preferences, problem)
+}
+
 fn main() {
     let path = env::args().nth(1);
     let (initial_text, problem) = load_startup_file(path.as_deref());
     if let Some(problem) = &problem {
         // No dialog system exists yet; report to the terminal that started
         // the editor and continue with an empty document.
+        eprintln!("{problem}");
+    }
+
+    let (preferences, settings_problem) = load_preferences();
+    if let Some(problem) = &settings_problem {
         eprintln!("{problem}");
     }
 
@@ -81,11 +109,11 @@ fn main() {
             ..Default::default()
         };
 
-        gpui_kit::open_window(options, cx, |window, cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
             let editor = cx.new(|cx| {
                 let mut state = EditorState::new(window, cx)
-                    .line_number(true)
-                    .soft_wrap(false);
+                    .line_number(preferences.editor.show_line_numbers)
+                    .soft_wrap(preferences.editor.word_wrap);
                 // gpui-kit 1.0.0 exposes no public API that adopts a Rope
                 // directly, so opening a file materializes its text once here.
                 // After this the editor's own rope is the single live buffer;
