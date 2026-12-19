@@ -4339,7 +4339,6 @@ dependencies = [
  "grep-regex",
  "grep-searcher",
  "ignore",
- "ropey",
  "tempfile",
  "thiserror 2.0.21",
 ]
