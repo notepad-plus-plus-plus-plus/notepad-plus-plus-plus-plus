@@ -91,7 +91,8 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Search result panel (dockable, double-click to jump)
 - [ ] Smart highlighting of all occurrences of the selected token
 - [ ] Style all occurrences (colored marking)
-- [ ] Go to line, Go to matching brace
+- [x] Go to line (Ctrl+G prompt)
+- [ ] Go to matching brace
 - [ ] Bookmarks: toggle, next/previous, clear all, per-file bookmark persistence
 
 ### Views and interface
@@ -99,8 +100,10 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Line numbers toggle
 - [x] Status bar with document metadata (encoding, line endings, position)
 - [x] Menu-driven commands with keyboard shortcuts
-- [ ] Zoom in / out / reset
-- [ ] Show whitespace and end-of-line characters, indent guides
+- [x] Zoom in / out / reset (Ctrl+=, Ctrl+-, Ctrl+0, persisted)
+- [x] Show whitespace glyphs (View toggle, persisted)
+- [ ] Show end-of-line characters
+- [ ] Indent guides
 - [ ] Code folding (toggle fold, fold all, unfold all, fold levels)
 - [ ] Split view: two views side by side, clone document to another view
 - [ ] Synchronized vertical/horizontal scrolling between views
