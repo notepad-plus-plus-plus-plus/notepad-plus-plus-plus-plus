@@ -12,8 +12,8 @@ use npp_core::{Document, DocumentError};
 use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore};
 
 use shell::{
-    APP_NAME, AppShell, NewFile, OpenFile, OpenedDocument, Save, SaveAs, StartupDocument, ZoomIn,
-    ZoomOut, ZoomReset, install_menus,
+    APP_NAME, AppShell, GoToLine, NewFile, OpenFile, OpenedDocument, Save, SaveAs, StartupDocument,
+    ZoomIn, ZoomOut, ZoomReset, install_menus,
 };
 
 /// Load the file named on the command line, if any.
@@ -149,6 +149,7 @@ fn register_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-=", ZoomIn, None),
         KeyBinding::new("ctrl--", ZoomOut, None),
         KeyBinding::new("ctrl-0", ZoomReset, None),
+        KeyBinding::new("ctrl-g", GoToLine, None),
     ]);
 }
 

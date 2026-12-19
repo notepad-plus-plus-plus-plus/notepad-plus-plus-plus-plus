@@ -129,6 +129,10 @@ pub struct EditorPreferences {
     ///
     /// Default: `false`.
     pub word_wrap: bool,
+    /// Render spaces, tabs, and line-terminator glyphs in the editor.
+    ///
+    /// Default: `false`.
+    pub show_whitespace: bool,
     /// Interface zoom factor, between [`ZOOM_LEVEL_MIN`] and
     /// [`ZOOM_LEVEL_MAX`]. 1.0 is 100%; the value scales the window's root
     /// font size.
@@ -151,6 +155,7 @@ impl Default for EditorPreferences {
             show_line_numbers: true,
             highlight_current_line: true,
             word_wrap: false,
+            show_whitespace: false,
             zoom_level: 1.0,
             theme: Theme::System,
         }
