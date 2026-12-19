@@ -1,0 +1,725 @@
+//! The application shell: title bar, menu bar, editor area, status bar, and
+//! the in-application path prompt.
+//!
+//! gpui 0.3 exposes no native open/save file dialogs, so File → Open and
+//! File → Save As present a small in-window path prompt instead. The prompt
+//! accepts an absolute or relative path and reports filesystem errors
+//! through a dialog.
+
+use std::path::{Path, PathBuf};
+
+use gpui_kit::{
+    component::button::Button,
+    component::input::{Editor, EditorState, Input, InputEvent, InputState},
+    component::menu::AppMenuBar,
+    component::status_bar::StatusBar,
+    component::{ActiveTheme, TitleBar},
+    *,
+};
+
+use npp_core::{Detection, Document, Encoding, LineEnding, LineEndingCensus, Rope};
+use npp_settings::{
+    LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
+};
+
+// Actions dispatched by the menu bar and keyboard shortcuts.
+actions!(
+    npp,
+    [
+        NewFile,
+        OpenFile,
+        Save,
+        SaveAs,
+        Quit,
+        ToggleLineNumbers,
+        ToggleWordWrap
+    ]
+);
+
+pub const APP_NAME: &str = "Notepad++++";
+
+/// Recompute the line-ending census on every change only below this size;
+/// bigger documents keep their open-time census until the next save so a
+/// keystroke never costs a full scan.
+const CENSUS_INLINE_LIMIT: usize = 200_000;
+
+/// A document opened in the editor, with the format metadata needed to save
+/// it back the way it was read.
+#[derive(Clone)]
+pub struct OpenedDocument {
+    /// The file this document was loaded from or last saved to.
+    pub path: PathBuf,
+    /// What encoding detection found in the file's bytes; for explicitly
+    /// selected encodings this is the selected encoding itself.
+    pub detection: Detection,
+    /// The encoding a user chose explicitly, when that happened.
+    pub selected: Option<Encoding>,
+}
+
+impl OpenedDocument {
+    /// The encoding this document saves in.
+    ///
+    /// `Detection::encoding` already reflects an explicit selection, so the
+    /// selected encoding is bookkeeping the status bar surfaces, not a
+    /// separate save target.
+    fn encoding(&self) -> Encoding {
+        self.detection.encoding
+    }
+
+    /// The name shown in the title bar.
+    fn display_name(&self) -> String {
+        Path::new(&self.path).file_name().map_or_else(
+            || self.path.to_string_lossy().into_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    }
+}
+
+/// The content the window starts with, resolved by `main` before the window
+/// opens: the editor text and, when it came from a file, its metadata.
+pub struct StartupDocument {
+    pub text: String,
+    pub opened: Option<OpenedDocument>,
+}
+
+/// Which operation the path prompt is performing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DialogKind {
+    Open,
+    SaveAs,
+}
+
+impl DialogKind {
+    fn title(&self) -> &'static str {
+        match self {
+            DialogKind::Open => "Open file",
+            DialogKind::SaveAs => "Save as",
+        }
+    }
+
+    fn confirm_label(&self) -> &'static str {
+        match self {
+            DialogKind::Open => "Open",
+            DialogKind::SaveAs => "Save",
+        }
+    }
+}
+
+/// How a save chooses line endings: opened documents keep theirs, untitled
+/// documents follow the preference.
+enum EndOfLinePolicy {
+    Preserve,
+    Normalize(LineEnding),
+}
+
+/// The window root: everything visible in the editor window.
+pub struct AppShell {
+    editor: Entity<EditorState>,
+    menu_bar: Entity<AppMenuBar>,
+    path_input: Entity<InputState>,
+    document: Option<OpenedDocument>,
+    modified: bool,
+    /// Suppresses the modified flag while the buffer is being replaced
+    /// programmatically (open, new, restore).
+    restoring: bool,
+    census: LineEndingCensus,
+    dialog: Option<DialogKind>,
+    preferences: Preferences,
+    session: SessionState,
+    session_store: Option<SessionStore>,
+}
+
+impl AppShell {
+    /// Builds the window contents from the startup document and the saved
+    /// preferences and session state.
+    pub fn new(
+        startup: StartupDocument,
+        preferences: Preferences,
+        session: SessionState,
+        session_store: Option<SessionStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let language = startup
+            .opened
+            .as_ref()
+            .and_then(|opened| language_for_path(&opened.path));
+
+        let editor = cx.new(|cx| {
+            let mut state = EditorState::new(window, cx)
+                .line_number(preferences.editor.show_line_numbers)
+                .soft_wrap(preferences.editor.word_wrap);
+            if let Some(language) = language {
+                state = state.language(language);
+            }
+            state.set_value(startup.text, window, cx);
+            state
+        });
+
+        let census = census_for(editor.read(cx).text());
+        let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("File path"));
+        let menu_bar = AppMenuBar::new(cx);
+
+        let shell = AppShell {
+            editor: editor.clone(),
+            menu_bar,
+            path_input,
+            document: startup.opened,
+            modified: false,
+            restoring: false,
+            census,
+            dialog: None,
+            preferences,
+            session,
+            session_store,
+        };
+
+        cx.observe(&editor, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(
+            &editor,
+            |this: &mut Self, _, event: &InputEvent, cx: &mut Context<Self>| {
+                if matches!(event, InputEvent::Change) && !this.restoring {
+                    this.modified = true;
+                    let rope = this.editor.read(cx).text();
+                    if rope.len_chars() <= CENSUS_INLINE_LIMIT {
+                        this.census = census_for(rope);
+                    }
+                }
+                cx.notify();
+            },
+        )
+        .detach();
+
+        shell
+    }
+
+    /// The window title, including the file name and the modified marker.
+    fn title(&self) -> SharedString {
+        let name = self
+            .document
+            .as_ref()
+            .map_or_else(|| "Untitled".to_string(), OpenedDocument::display_name);
+        if self.modified {
+            format!("{name} • — {APP_NAME}").into()
+        } else {
+            format!("{name} — {APP_NAME}").into()
+        }
+    }
+
+    /// Starts a fresh, empty document.
+    fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.replace_buffer(String::new(), None, window, cx);
+    }
+
+    /// Replaces the whole buffer and the document metadata behind it.
+    ///
+    /// `restoring` keeps the Change events this triggers from marking the
+    /// fresh buffer as modified.
+    fn replace_buffer(
+        &mut self,
+        text: String,
+        opened: Option<OpenedDocument>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let language = opened
+            .as_ref()
+            .and_then(|document| language_for_path(&document.path));
+
+        self.restoring = true;
+        self.editor.update(cx, |state, cx| {
+            if let Some(language) = language {
+                state.set_highlighter(language, cx);
+            }
+            state.set_value(text, window, cx);
+        });
+        self.restoring = false;
+        self.document = opened;
+        self.modified = false;
+        self.census = census_for(self.editor.read(cx).text());
+        cx.notify();
+    }
+
+    /// Loads `path` and opens it, reporting failures in a dialog.
+    fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let loaded = std::fs::read(&path).map_err(|error| {
+            format!("could not read {}: {error}", path.display()).into_boxed_str()
+        });
+        let loaded = loaded.and_then(|bytes| {
+            Document::from_bytes(&bytes).map_err(|error| {
+                format!("could not open {}: {error}", path.display()).into_boxed_str()
+            })
+        });
+
+        match loaded {
+            Ok(document) => {
+                let detection = document.detection();
+                let rope = document.into_rope();
+                self.replace_buffer(
+                    rope.to_string(),
+                    Some(OpenedDocument {
+                        path,
+                        detection,
+                        selected: None,
+                    }),
+                    window,
+                    cx,
+                );
+                let current = self.document.clone().map(|document| document.path);
+                if let Some(path) = current {
+                    self.record_recent(&path, cx);
+                }
+            }
+            Err(problem) => {
+                report_problem("Open failed", &problem, window, cx);
+            }
+        }
+    }
+
+    /// Asks for a path with the in-window prompt and opens it when the user
+    /// confirms.
+    fn open_via_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modified {
+            let receiver = window.prompt(
+                PromptLevel::Warning,
+                "The current document has unsaved changes. Opening another file discards them.",
+                None,
+                &["Cancel", "Open"],
+                cx,
+            );
+            cx.spawn(async move |this, cx| {
+                if receiver.await == Ok(1) {
+                    this.update(cx, |shell, cx| {
+                        shell.dialog = Some(DialogKind::Open);
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            })
+            .detach();
+        } else {
+            self.dialog = Some(DialogKind::Open);
+            cx.notify();
+        }
+    }
+
+    /// Saves the current document to its known path.
+    ///
+    /// Untitled documents fall back to the Save As prompt.
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = self.document.clone() else {
+            self.start_dialog(DialogKind::SaveAs, window, cx);
+            return;
+        };
+        let path = document.path.clone();
+        self.write_document(&path, EndOfLinePolicy::Preserve, window, cx);
+    }
+
+    /// Opens the Save As prompt.
+    fn save_as(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.dialog = Some(DialogKind::SaveAs);
+        cx.notify();
+    }
+
+    /// Writes the editor buffer to `path` through the document core's
+    /// atomic save protocol.
+    ///
+    /// The buffer lives in the editor's rope, so a save builds a fresh
+    /// `Document` from a clone of that rope. A UTF-8 file whose bytes began
+    /// with a BOM has the BOM re-expressed as text in the cloned rope; the
+    /// streaming save writes it back byte-for-byte while the live buffer
+    /// stays free of the invisible character.
+    fn write_document(
+        &mut self,
+        path: &Path,
+        policy: EndOfLinePolicy,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (encoding, had_bom) = self
+            .document
+            .as_ref()
+            .map_or((Encoding::Utf8, false), |document| {
+                (document.encoding(), document.detection.had_bom)
+            });
+
+        let rope = self.editor.read(cx).text().clone();
+        let document = if had_bom && encoding == Encoding::Utf8 {
+            let mut rope_with_bom = rope;
+            rope_with_bom.insert(0, "\u{feff}");
+            Document::from_rope(rope_with_bom)
+        } else {
+            Document::from_rope(rope)
+        };
+
+        let normalize = match policy {
+            EndOfLinePolicy::Preserve => None,
+            EndOfLinePolicy::Normalize(style) => Some(style),
+        };
+
+        match document.save_to(path, encoding, normalize) {
+            Ok(()) => {
+                let was_untitled = self.document.is_none();
+                self.document = Some(OpenedDocument {
+                    path: path.to_path_buf(),
+                    detection: Detection {
+                        encoding,
+                        had_bom,
+                        confident: true,
+                    },
+                    selected: None,
+                });
+                self.modified = false;
+                if was_untitled {
+                    let language = language_for_path(path);
+                    if let Some(language) = language {
+                        self.editor.update(cx, |state, cx| {
+                            state.set_highlighter(language, cx);
+                        });
+                    }
+                }
+                self.census = census_for(self.editor.read(cx).text());
+                self.record_recent(path, cx);
+                cx.notify();
+            }
+            Err(error) => {
+                report_problem(
+                    "Save failed",
+                    &format!("could not save {}: {error}", path.display()),
+                    window,
+                    cx,
+                );
+            }
+        }
+    }
+
+    /// Adds `path` to the recent list and refreshes the session snapshot,
+    /// persisting both atomically when a session store is available.
+    fn record_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let limit = self.preferences.general.recent_files_limit;
+        self.session.remember_file(path.to_path_buf(), limit);
+        self.session.set_last_open_files(vec![path.to_path_buf()]);
+        if let Some(store) = &self.session_store
+            && let Err(error) = store.save(&self.session, limit)
+        {
+            eprintln!("could not save session state: {error}");
+        }
+        cx.notify();
+    }
+
+    /// Toggles line numbers and persists the choice.
+    fn toggle_line_numbers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let enabled = !self.preferences.editor.show_line_numbers;
+        self.preferences.editor.show_line_numbers = enabled;
+        self.editor.update(cx, |state, cx| {
+            state.set_line_number(enabled, window, cx);
+        });
+        self.persist_preferences();
+        cx.notify();
+    }
+
+    /// Toggles soft wrap and persists the choice.
+    fn toggle_word_wrap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let enabled = !self.preferences.editor.word_wrap;
+        self.preferences.editor.word_wrap = enabled;
+        self.editor.update(cx, |state, cx| {
+            state.set_soft_wrap(enabled, window, cx);
+        });
+        self.persist_preferences();
+        cx.notify();
+    }
+
+    /// Persists the preferences file, reporting failures to the terminal
+    /// (no transient notification system exists yet).
+    fn persist_preferences(&self) {
+        let Ok(store) = PreferencesStore::user_default() else {
+            return;
+        };
+        if let Err(error) = store.save(&self.preferences) {
+            eprintln!("could not save preferences: {error}");
+        }
+    }
+
+    /// Shows the path prompt for `kind`, pre-filling Save As with the
+    /// current path when there is one.
+    fn start_dialog(&mut self, kind: DialogKind, window: &mut Window, cx: &mut Context<Self>) {
+        if kind == DialogKind::SaveAs
+            && let Some(document) = &self.document
+        {
+            let current = document.path.to_string_lossy().into_owned();
+            self.path_input.update(cx, |state, cx| {
+                state.set_value(current, window, cx);
+            });
+        }
+        self.dialog = Some(kind);
+        cx.notify();
+    }
+
+    /// Confirms the path prompt and runs the pending operation.
+    fn confirm_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(kind) = self.dialog.take() else {
+            return;
+        };
+        let raw = self.path_input.read(cx).value().trim().to_string();
+        cx.notify();
+        if raw.is_empty() {
+            return;
+        }
+        let path = PathBuf::from(raw);
+        match kind {
+            DialogKind::Open => self.open_path(path, window, cx),
+            DialogKind::SaveAs => {
+                let policy = if self.document.is_some() {
+                    EndOfLinePolicy::Preserve
+                } else {
+                    EndOfLinePolicy::Normalize(preferred_line_ending(&self.preferences))
+                };
+                self.write_document(&path, policy, window, cx);
+            }
+        }
+    }
+
+    /// Closes the path prompt without doing anything.
+    fn cancel_dialog(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.dialog = None;
+        cx.notify();
+    }
+
+    /// The menu bar row.
+    fn menu_bar(&self) -> impl IntoElement {
+        div().child(self.menu_bar.clone())
+    }
+
+    /// The status bar row: position on the left, document facts on the right.
+    fn status_bar(&self, cx: &Context<Self>) -> impl IntoElement {
+        let cursor = self.editor.read(cx).cursor_position();
+        let position = format!("Ln {}, Col {}", cursor.line + 1, cursor.character + 1);
+
+        let mut left = div().flex().gap_4().text_size(px(12.)).child(position);
+        if self.modified {
+            left = left.child("Modified");
+        }
+
+        let mut right = div()
+            .flex()
+            .gap_4()
+            .text_size(px(12.))
+            .child(describe_endings(&self.census))
+            .child(describe_encoding(self.document.as_ref()));
+        if let Some(language) = self
+            .document
+            .as_ref()
+            .and_then(|document| language_for_path(&document.path))
+        {
+            right = right.child(language.to_string());
+        }
+
+        StatusBar::new().left(left).right(right)
+    }
+
+    /// The in-window path prompt, rendered above everything when open.
+    fn dialog_overlay(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
+        let kind = self.dialog?;
+        let confirm = kind.confirm_label();
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .bg(rgba(0x00000059))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        this.cancel_dialog(window, cx);
+                    }),
+                )
+                .child(
+                    div()
+                        .id("path-dialog")
+                        .w(px(560.))
+                        .p_4()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .bg(cx.theme().popover)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .rounded_md()
+                        .shadow_lg()
+                        // Clicks inside the panel must not close the dialog.
+                        .on_mouse_down(MouseButton::Left, |_, _, cx: &mut App| {
+                            cx.stop_propagation();
+                        })
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(kind.title()),
+                        )
+                        .child(
+                            div()
+                                .border_1()
+                                .border_color(cx.theme().border)
+                                .rounded_sm()
+                                .px_2()
+                                .py_1()
+                                .child(Input::new(&self.path_input)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap_2()
+                                .child(Button::new("cancel").label("Cancel").on_click(cx.listener(
+                                    |this, _, window, cx| this.cancel_dialog(window, cx),
+                                )))
+                                .child(Button::new("confirm").label(confirm).on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.confirm_dialog(window, cx)
+                                    }),
+                                )),
+                        ),
+                ),
+        )
+    }
+}
+
+impl Render for AppShell {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = self.title();
+
+        div()
+            .key_context("Main")
+            .on_action(cx.listener(|this, _: &NewFile, window, cx| this.new_file(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &OpenFile, window, cx| this.open_via_dialog(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &Save, window, cx| this.save(window, cx)))
+            .on_action(cx.listener(|this, _: &SaveAs, window, cx| this.save_as(window, cx)))
+            .on_action(cx.listener(|_this, _: &Quit, _, cx| cx.quit()))
+            .on_action(cx.listener(|this, _: &ToggleLineNumbers, window, cx| {
+                this.toggle_line_numbers(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &ToggleWordWrap, window, cx| {
+                    this.toggle_word_wrap(window, cx)
+                }),
+            )
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(
+                TitleBar::new().child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .px_2()
+                        .text_size(px(13.))
+                        .child(title),
+                ),
+            )
+            .child(self.menu_bar())
+            .child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .child(Editor::new(&self.editor)),
+            )
+            .child(self.status_bar(cx))
+            .children(self.dialog_overlay(cx))
+    }
+}
+
+/// Reports a problem in a modal dialog. Errors a user can act on belong on
+/// screen, not only on the terminal that may not exist.
+fn report_problem(title: &str, detail: &str, window: &mut Window, cx: &mut App) {
+    // Dropping the receiver cancels the response channel; the dialog still
+    // shows, and there is nothing to do with the answer.
+    drop(window.prompt(PromptLevel::Critical, title, Some(detail), &["OK"], cx));
+}
+
+/// The line-ending description for the status bar.
+fn describe_endings(census: &LineEndingCensus) -> &'static str {
+    let lf = census.lf > 0;
+    let crlf = census.crlf > 0;
+    let cr = census.cr > 0;
+    match (lf, crlf, cr) {
+        (false, true, false) => "CRLF (Windows)",
+        (true, false, false) => "LF (Unix)",
+        (false, false, true) => "CR (classic Mac)",
+        (false, false, false) => "No line endings",
+        _ => "Mixed line endings",
+    }
+}
+
+/// The encoding description for the status bar, keeping detected and
+/// user-selected encodings distinguishable.
+fn describe_encoding(document: Option<&OpenedDocument>) -> String {
+    let Some(document) = document else {
+        return "UTF-8".to_string();
+    };
+    let encoding = match document.detection.encoding {
+        Encoding::Utf8 => "UTF-8".to_string(),
+        Encoding::Utf16Le => "UTF-16 LE".to_string(),
+        Encoding::Utf16Be => "UTF-16 BE".to_string(),
+        Encoding::Latin1 => "Latin-1".to_string(),
+    };
+    let bom = if document.detection.had_bom {
+        " + BOM"
+    } else {
+        ""
+    };
+    let selected = if document.selected.is_some() {
+        " (selected)"
+    } else if !document.detection.confident {
+        " (guessed)"
+    } else {
+        ""
+    };
+    format!("{encoding}{bom}{selected}")
+}
+
+/// The line ending a new document starts with, from the saved preference.
+fn preferred_line_ending(preferences: &Preferences) -> LineEnding {
+    match preferences.files.default_line_ending {
+        LineEndingPreference::Lf => LineEnding::Lf,
+        LineEndingPreference::Crlf => LineEnding::Crlf,
+        LineEndingPreference::Cr => LineEnding::Cr,
+        LineEndingPreference::Auto => {
+            if cfg!(windows) {
+                LineEnding::Crlf
+            } else {
+                LineEnding::Lf
+            }
+        }
+    }
+}
+
+/// The line-ending census of a rope, without materializing the text.
+fn census_for(rope: &Rope) -> LineEndingCensus {
+    Document::from_rope(rope.clone()).line_endings()
+}
+
+/// The syntax language for a path, restricted to the grammars the
+/// application ships (`crates/app/Cargo.toml` tree-sitter features).
+fn language_for_path(path: &Path) -> Option<&'static str> {
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| extension.to_ascii_lowercase())?;
+    Some(match extension.as_str() {
+        "rs" => "rust",
+        "py" | "pyw" => "python",
+        "js" | "cjs" | "mjs" | "jsx" => "javascript",
+        "ts" | "mts" | "cts" => "typescript",
+        "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" => "cpp",
+        "toml" => "toml",
+        "yml" | "yaml" => "yaml",
+        _ => return None,
+    })
+}
