@@ -25,6 +25,11 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history so dorny/paths-filter can diff the push against
+          # github.event.before; a shallow checkout makes every push look
+          # like "everything changed" and runs builds for docs-only pushes.
+          fetch-depth: 0
 
       - name: Classify changed files
         id: filter
