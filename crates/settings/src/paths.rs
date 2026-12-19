@@ -36,6 +36,16 @@ pub fn user_settings_file() -> Result<PathBuf, SettingsError> {
     user_config_dir().map(|dir| dir.join("settings.toml"))
 }
 
+/// Returns the full path of the per-user session file:
+/// `<user_config_dir>/session.toml`.
+///
+/// Session state (recent files, the last-session snapshot) is kept in its own
+/// file, separate from [`user_settings_file`], so the two can be cleared or
+/// recovered independently.
+pub fn user_session_file() -> Result<PathBuf, SettingsError> {
+    user_config_dir().map(|dir| dir.join("session.toml"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
