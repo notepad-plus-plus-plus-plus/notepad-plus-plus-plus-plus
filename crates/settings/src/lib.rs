@@ -32,6 +32,13 @@
 //! destination. A failed save leaves the previous settings file
 //! byte-identical and removes the partial temporary file.
 //!
+//! # Session state
+//!
+//! Recent files and the last-session snapshot are not preferences, but they
+//! need the same durability. [`SessionStore`] keeps them in a separate
+//! `session.toml` with the same atomic-write and recovery protocols, bounded
+//! by [`GeneralPreferences::recent_files_limit`].
+//!
 //! # Malformed-file recovery
 //!
 //! Loading never destroys data:
@@ -62,15 +69,17 @@
 //! data.
 
 pub use error::SettingsError;
-pub use paths::{user_config_dir, user_settings_file};
+pub use paths::{user_config_dir, user_session_file, user_settings_file};
 pub use prefs::{
     DefaultEncoding, EditorPreferences, FilePreferences, GeneralPreferences, LineEndingPreference,
     Preferences, SearchMode, SearchPreferences, Theme,
 };
+pub use session::{LoadedSession, SessionState, SessionStore};
 pub use store::{LoadedPreferences, PreferencesStore};
 
 mod error;
 mod migrate;
 mod paths;
 mod prefs;
+mod session;
 mod store;

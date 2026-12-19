@@ -214,8 +214,9 @@ fn render(preferences: &Preferences) -> Result<String, SettingsError> {
 /// nothing existing is clobbered by the temporary file, `sync_all` flushes it
 /// to disk, and the file is closed before the rename so the rename works on
 /// every platform. On any failure the temporary file is deleted and `dest`
-/// keeps its previous contents.
-fn atomic_write(dest: &Path, payload: &[u8]) -> Result<(), SettingsError> {
+/// keeps its previous contents. Shared with the session store, which keeps
+/// its own file with the same protocol.
+pub(crate) fn atomic_write(dest: &Path, payload: &[u8]) -> Result<(), SettingsError> {
     let dir = match dest.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
         _ => PathBuf::from("."),

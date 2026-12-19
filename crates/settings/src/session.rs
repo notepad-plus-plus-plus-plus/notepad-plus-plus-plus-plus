@@ -1,0 +1,525 @@
+//! Recent-file history and last-session persistence.
+//!
+//! Editor session state is not a preference: it changes on every file open,
+//! and it records what the user was doing rather than how the application
+//! should behave. It still needs the same persistence guarantees as the
+//! settings file, so it lives in this crate with the same protocols:
+//!
+//! - [`SessionStore`] keeps recent files and the last session in a separate
+//!   `session.toml` beside the settings file (see [`crate::user_session_file`]);
+//! - writes go through the same atomic replace protocol as
+//!   [`crate::PreferencesStore::save`];
+//! - a missing file yields [`LoadedSession::Defaults`] and is not created
+//!   until the first save;
+//! - a malformed or newer-schema file is refused and left untouched, never
+//!   silently overwritten ([`crate::SettingsError`]);
+//! - the recent-files list is bounded by the caller's
+//!   [`crate::GeneralPreferences::recent_files_limit`], so the file grows
+//!   with the preference, not forever.
+//!
+//! Paths are stored as TOML strings, which are UTF-8. Paths that are not
+//! valid Unicode on the platform are stored with a lossy conversion; the
+//! editor cannot open them anyway without the same conversion.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::SettingsError;
+use crate::migrate::{self, CURRENT_SCHEMA_VERSION, schema_version_key};
+use crate::store::atomic_write;
+
+/// Hard cap on the remembered last-session file list, independent of the
+/// recent-files preference. Restoring hundreds of tabs at once is a future
+/// feature; until then the snapshot stays bounded.
+const LAST_OPEN_FILES_MAX: usize = 256;
+
+/// Recent-file history and the last-session snapshot.
+///
+/// `recent_files` is most-recent-first with no duplicates;
+/// [`SessionState::remember_file`] maintains that invariant.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionState {
+    /// Recently opened files, most recent first. Bounded by the caller's
+    /// recent-files limit.
+    pub recent_files: Vec<PathBuf>,
+    /// The files open when the application last exited, in tab order. Empty
+    /// when the previous run ended without documents.
+    pub last_open_files: Vec<PathBuf>,
+}
+
+impl SessionState {
+    /// An empty session state.
+    pub fn new() -> Self {
+        SessionState::default()
+    }
+
+    /// Records `path` as the most recently used file.
+    ///
+    /// A path already in the list moves to the front instead of being added
+    /// twice, and the list is truncated to `limit` entries. The path is
+    /// stored as given; callers decide whether to canonicalize.
+    pub fn remember_file(&mut self, path: impl Into<PathBuf>, limit: u32) {
+        let path = path.into();
+        self.recent_files.retain(|known| known != &path);
+        self.recent_files.insert(0, path);
+        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+        self.recent_files.truncate(limit);
+    }
+
+    /// Replaces the remembered last-session snapshot. The order is the tab
+    /// order the application wants to restore; duplicates are preserved.
+    pub fn set_last_open_files(&mut self, files: Vec<PathBuf>) {
+        self.last_open_files = files;
+    }
+
+    /// `true` when there is nothing to persist or restore.
+    pub fn is_empty(&self) -> bool {
+        self.recent_files.is_empty() && self.last_open_files.is_empty()
+    }
+}
+
+/// The outcome of loading the session file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadedSession {
+    /// No session file existed, so there is nothing to restore. The file is
+    /// not created until the first save.
+    Defaults,
+    /// Session state was restored from disk.
+    Restored {
+        /// The restored session state, already clamped to the caller's limit.
+        session: SessionState,
+    },
+}
+
+impl LoadedSession {
+    /// Takes the session state in effect, whatever the outcome was.
+    pub fn into_session(self) -> SessionState {
+        match self {
+            LoadedSession::Defaults => SessionState::default(),
+            LoadedSession::Restored { session } => session,
+        }
+    }
+
+    /// `true` when the state came from built-in defaults because no file
+    /// existed.
+    pub fn is_defaults(&self) -> bool {
+        matches!(self, LoadedSession::Defaults)
+    }
+}
+
+/// A session file at a fixed path.
+///
+/// The store is stateless: every [`load`](Self::load) and
+/// [`save`](Self::save) call works directly on the file at
+/// [`path`](Self::path).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionStore {
+    path: PathBuf,
+}
+
+impl SessionStore {
+    /// Builds a store for the platform's per-user session file (see
+    /// [`crate::user_session_file`]).
+    pub fn user_default() -> Result<Self, SettingsError> {
+        crate::user_session_file().map(|path| SessionStore { path })
+    }
+
+    /// Builds a store for an explicit path. Tests and portable installs use
+    /// this to avoid touching the user's real configuration.
+    pub fn at(path: impl Into<PathBuf>) -> Self {
+        SessionStore { path: path.into() }
+    }
+
+    /// The file this store reads and writes.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Loads the session file.
+    ///
+    /// `recent_limit` bounds the restored recent-files list; the stored list
+    /// may be longer when the preference has been lowered since the last
+    /// save.
+    ///
+    /// - Missing file: [`LoadedSession::Defaults`].
+    /// - Valid file: [`LoadedSession::Restored`].
+    /// - Malformed TOML, wrong-typed values, or a newer schema:
+    ///   [`SettingsError`]; the file on disk is never modified.
+    pub fn load(&self, recent_limit: u32) -> Result<LoadedSession, SettingsError> {
+        let raw = match std::fs::read_to_string(&self.path) {
+            Ok(raw) => raw,
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(LoadedSession::Defaults);
+            }
+            // read_to_string reports undecodable bytes as InvalidData; the
+            // file exists but is not text this crate can read.
+            Err(source) if source.kind() == std::io::ErrorKind::InvalidData => {
+                return Err(SettingsError::Malformed {
+                    path: self.path.clone(),
+                    reason: "the file is not valid UTF-8 (session files are always UTF-8 encoded)"
+                        .to_string(),
+                });
+            }
+            Err(source) => {
+                return Err(SettingsError::io(
+                    format!("failed to read {}", self.path.display()),
+                    source,
+                ));
+            }
+        };
+
+        let session = self.parse(raw, recent_limit)?;
+        Ok(LoadedSession::Restored { session })
+    }
+
+    /// Convenience wrapper for callers that can proceed without a session:
+    /// loads the file, or returns the built-in defaults plus the error so
+    /// the application can show it. A broken file is never rewritten here;
+    /// only an explicit `save` replaces it.
+    pub fn load_or_default(&self, recent_limit: u32) -> (SessionState, Option<SettingsError>) {
+        match self.load(recent_limit) {
+            Ok(outcome) => (outcome.into_session(), None),
+            Err(error) => (SessionState::default(), Some(error)),
+        }
+    }
+
+    /// Writes `session` to the session file.
+    ///
+    /// The recent-files list is clamped to `recent_limit` and the
+    /// last-session list to a fixed internal bound before serialization, then
+    /// written atomically: a uniquely named temporary file in the destination
+    /// directory is written, fsynced, closed, and renamed over the
+    /// destination. A failed save leaves the previous file byte-identical and
+    /// deletes the partial temporary file.
+    pub fn save(&self, session: &SessionState, recent_limit: u32) -> Result<(), SettingsError> {
+        let payload = render(session, recent_limit)?;
+        atomic_write(&self.path, payload.as_bytes())
+    }
+
+    /// Parses raw file contents and clamps the result to the caller's limit.
+    fn parse(&self, raw: String, recent_limit: u32) -> Result<SessionState, SettingsError> {
+        let malformed = |reason: String| SettingsError::Malformed {
+            path: self.path.clone(),
+            reason,
+        };
+
+        let parsed: Result<toml::Table, toml::de::Error> = raw.parse();
+        let mut document = parsed.map_err(|error| malformed(error.to_string()))?;
+
+        let version = migrate::schema_version(&document).map_err(malformed)?;
+        if version > CURRENT_SCHEMA_VERSION {
+            return Err(SettingsError::NewerSchema {
+                path: self.path.clone(),
+                found: version,
+                supported: CURRENT_SCHEMA_VERSION,
+            });
+        }
+
+        document.remove(schema_version_key());
+
+        let file: StoredSessionFile = toml::Value::Table(document)
+            .try_into()
+            .map_err(|error| malformed(error.to_string()))?;
+        Ok(file.session.into_session(recent_limit))
+    }
+}
+
+/// The on-disk session file: one `session` section so future kinds of
+/// session state can be added without reshaping the file.
+#[derive(Debug, Deserialize)]
+struct StoredSessionFile {
+    /// The session payload.
+    session: SessionDocument,
+}
+
+/// The session payload itself.
+#[derive(Debug, Deserialize, Serialize, Default)]
+#[serde(default)]
+struct SessionDocument {
+    /// Recently opened files, most recent first, as UTF-8 strings.
+    recent_files: Vec<String>,
+    /// Files open at the end of the last run, in tab order.
+    last_open_files: Vec<String>,
+}
+
+impl SessionDocument {
+    /// Converts the stored strings into session state, dropping empty
+    /// entries and clamping both lists to their bounds.
+    fn into_session(self, recent_limit: u32) -> SessionState {
+        let recent_limit = usize::try_from(recent_limit).unwrap_or(usize::MAX);
+        let recent_files = self
+            .recent_files
+            .into_iter()
+            .filter(|entry| !entry.is_empty())
+            .map(PathBuf::from)
+            .take(recent_limit)
+            .collect();
+        let last_open_files = self
+            .last_open_files
+            .into_iter()
+            .filter(|entry| !entry.is_empty())
+            .map(PathBuf::from)
+            .take(LAST_OPEN_FILES_MAX)
+            .collect();
+        SessionState {
+            recent_files,
+            last_open_files,
+        }
+    }
+
+    /// Collects the strings to persist from `session`, clamped to the same
+    /// bounds the loader applies so save and load agree on the file's shape.
+    fn from_session(session: &SessionState, recent_limit: u32) -> Self {
+        let recent_limit = usize::try_from(recent_limit).unwrap_or(usize::MAX);
+        SessionDocument {
+            recent_files: session
+                .recent_files
+                .iter()
+                .take(recent_limit)
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+            last_open_files: session
+                .last_open_files
+                .iter()
+                .take(LAST_OPEN_FILES_MAX)
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+        }
+    }
+}
+
+/// Serializes `session` in the current schema, with a one-line header so a
+/// hand-opened file identifies itself.
+fn render(session: &SessionState, recent_limit: u32) -> Result<String, SettingsError> {
+    #[derive(Serialize)]
+    struct StoredSession {
+        schema_version: u32,
+        session: SessionDocument,
+    }
+
+    let body = toml::to_string_pretty(&StoredSession {
+        schema_version: CURRENT_SCHEMA_VERSION,
+        session: SessionDocument::from_session(session, recent_limit),
+    })
+    .map_err(|error| {
+        SettingsError::io(
+            "failed to serialize the session state as TOML",
+            std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()),
+        )
+    })?;
+
+    Ok(format!(
+        "# Notepad++++ recent files and session state. The application\n\
+         # rewrites this file; hand edits are lost when the list changes.\n\n{body}"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn store(dir: &TempDir) -> SessionStore {
+        SessionStore::at(dir.path().join("session.toml"))
+    }
+
+    fn state(recent: &[&str], last: &[&str]) -> SessionState {
+        SessionState {
+            recent_files: recent.iter().map(PathBuf::from).collect(),
+            last_open_files: last.iter().map(PathBuf::from).collect(),
+        }
+    }
+
+    #[test]
+    fn missing_file_yields_defaults() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let outcome = store.load(10).expect("load on a missing file");
+        assert!(outcome.is_defaults());
+        assert!(outcome.into_session().is_empty());
+        assert!(!store.path().exists(), "load must not create the file");
+    }
+
+    #[test]
+    fn round_trip_preserves_both_lists() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let original = state(
+            &["/docs/notes.txt", "/src/main.rs"],
+            &["/src/main.rs", "/docs/notes.txt", "/todo.md"],
+        );
+        store.save(&original, 10).expect("save the session state");
+
+        let restored = store.load(10).expect("reload the session state");
+        assert_eq!(restored.into_session(), original);
+    }
+
+    #[test]
+    fn remember_file_deduplicates_and_reorders() {
+        let mut session = SessionState::new();
+        session.remember_file("/a.txt", 10);
+        session.remember_file("/b.txt", 10);
+        session.remember_file("/a.txt", 10);
+        assert_eq!(
+            session.recent_files,
+            vec![PathBuf::from("/a.txt"), PathBuf::from("/b.txt")]
+        );
+
+        session.remember_file("/c.txt", 2);
+        assert_eq!(
+            session.recent_files,
+            vec![PathBuf::from("/c.txt"), PathBuf::from("/a.txt")]
+        );
+    }
+
+    #[test]
+    fn load_clamps_recent_files_to_the_limit() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let paths: Vec<String> = (0..20).map(|n| format!("/f{n}.txt")).collect();
+        let document = SessionDocument {
+            recent_files: paths.clone(),
+            last_open_files: vec![],
+        };
+        // Write in the current schema so `load` exercises its own clamping.
+        let body = toml::to_string_pretty(&StoredSchemaProbe {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            session: document,
+        })
+        .expect("serialize probe");
+        std::fs::write(store.path(), body).expect("write probe file");
+
+        let restored = store.load(10).expect("load the probe");
+        let session = restored.into_session();
+        assert_eq!(session.recent_files.len(), 10);
+        assert_eq!(session.recent_files[0], PathBuf::from("/f0.txt"));
+    }
+
+    /// Probe struct mirroring the stored layout; test-only.
+    #[derive(Serialize)]
+    struct StoredSchemaProbe {
+        schema_version: u32,
+        session: SessionDocument,
+    }
+
+    #[test]
+    fn malformed_file_is_reported_and_left_untouched() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let broken = "not [ toml at all =====";
+        std::fs::write(store.path(), broken).expect("write the broken file");
+
+        let (session, error) = store.load_or_default(10);
+        assert!(session.is_empty());
+        let error = error.expect("malformed content must surface");
+        assert!(matches!(error, SettingsError::Malformed { .. }));
+        assert_eq!(
+            std::fs::read(store.path()).expect("the broken file survives"),
+            broken.as_bytes(),
+            "a failed load must not touch the file"
+        );
+    }
+
+    #[test]
+    fn newer_schema_is_refused() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let document = StoredSchemaProbe {
+            schema_version: CURRENT_SCHEMA_VERSION + 1,
+            session: SessionDocument::default(),
+        };
+        std::fs::write(
+            store.path(),
+            toml::to_string_pretty(&document).expect("serialize probe"),
+        )
+        .expect("write probe file");
+
+        let error = store.load(10).expect_err("a newer schema must be refused");
+        match error {
+            SettingsError::NewerSchema { found, .. } => {
+                assert_eq!(found, CURRENT_SCHEMA_VERSION + 1);
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn save_replaces_a_broken_file_and_leaves_no_temporaries() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        std::fs::write(store.path(), "garbage").expect("write garbage");
+
+        let session = state(&["/kept.txt"], &["/kept.txt"]);
+        store.save(&session, 10).expect("save over the garbage");
+
+        let restored = store.load(10).expect("reload");
+        assert_eq!(restored.into_session(), session);
+
+        let mut entries = std::fs::read_dir(dir.path()).expect("list the directory");
+        let leftovers = entries.any(|entry| {
+            entry
+                .expect("readable entry")
+                .file_name()
+                .to_string_lossy()
+                .contains(".tmp-")
+        });
+        assert!(!leftovers, "no temporary files may survive a save");
+    }
+
+    #[test]
+    fn save_clamps_recent_files_to_the_limit() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let paths: Vec<PathBuf> = (0..20)
+            .map(|n| PathBuf::from(format!("/f{n}.txt")))
+            .collect();
+        let mut session = SessionState::new();
+        session.set_last_open_files(paths.clone());
+
+        // remember_file would clamp, but the store must defend its own file.
+        session.recent_files = paths;
+        store.save(&session, 5).expect("save with a smaller limit");
+
+        let restored = store.load(5).expect("reload");
+        let clamped = restored.into_session();
+        assert_eq!(clamped.recent_files.len(), 5);
+        assert_eq!(clamped.recent_files[0], PathBuf::from("/f0.txt"));
+        assert_eq!(clamped.last_open_files.len(), 20);
+    }
+
+    #[test]
+    fn empty_entries_are_dropped_on_load() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let document = StoredSchemaProbe {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            session: SessionDocument {
+                recent_files: vec!["/real.txt".to_string(), String::new()],
+                last_open_files: vec![String::new(), "/last.txt".to_string()],
+            },
+        };
+        std::fs::write(
+            store.path(),
+            toml::to_string_pretty(&document).expect("serialize probe"),
+        )
+        .expect("write probe file");
+
+        let restored = store.load(10).expect("load the probe");
+        let session = restored.into_session();
+        assert_eq!(session.recent_files, vec![PathBuf::from("/real.txt")]);
+        assert_eq!(session.last_open_files, vec![PathBuf::from("/last.txt")]);
+    }
+
+    #[test]
+    fn explicit_paths_need_no_platform_config_dir() {
+        // The store must work with `at()` alone; user_default() is exercised
+        // by paths.rs where the platform allows it.
+        let dir = TempDir::new().expect("temp dir");
+        let store = SessionStore::at(dir.path().join("nested").join("session.toml"));
+        store
+            .save(&state(&["/x.txt"], &[]), 10)
+            .expect("save creates the directory on demand");
+        assert!(store.path().exists());
+    }
+}
