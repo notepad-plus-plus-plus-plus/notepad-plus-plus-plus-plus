@@ -10,7 +10,10 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{
     component::button::Button,
-    component::input::{Editor, EditorState, Input, InputEvent, InputState},
+    component::input::{
+        Copy, Cut, Editor, EditorState, Input, InputEvent, InputState, Paste, Redo, Search,
+        SelectAll, Undo,
+    },
     component::menu::AppMenuBar,
     component::status_bar::StatusBar,
     component::{ActiveTheme, TitleBar},
@@ -32,9 +35,112 @@ actions!(
         SaveAs,
         Quit,
         ToggleLineNumbers,
-        ToggleWordWrap
+        ToggleWordWrap,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset
     ]
 );
+
+/// Opens a file chosen from the File → Open Recent submenu.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct OpenRecentFile {
+    /// The file to open.
+    pub path: PathBuf,
+}
+
+/// How many recent files the File menu lists.
+const RECENT_MENU_LIMIT: usize = 10;
+
+/// The root font size at 100% zoom (gpui's default).
+const BASE_REM: f32 = 16.0;
+
+/// Multiplicative zoom step per Zoom In / Zoom Out command.
+const ZOOM_STEP: f32 = 1.1;
+
+/// Smallest allowed zoom level.
+const ZOOM_MIN: f32 = 0.5;
+
+/// Largest allowed zoom level.
+const ZOOM_MAX: f32 = 2.0;
+
+/// Builds and installs the application menu bar.
+///
+/// Called at startup with the restored session's recent files and again
+/// whenever the recent list changes. The in-application menu bar reads the
+/// global menu set, so the caller reloads it after installing.
+pub fn install_menus(recent_files: &[PathBuf], cx: &mut App) {
+    let recent: Vec<MenuItem> = recent_files
+        .iter()
+        .take(RECENT_MENU_LIMIT)
+        .map(|path| {
+            MenuItem::action(
+                path.display().to_string(),
+                OpenRecentFile { path: path.clone() },
+            )
+        })
+        .collect();
+
+    let mut file_items = vec![
+        MenuItem::action("New", NewFile),
+        MenuItem::action("Open…", OpenFile),
+        MenuItem::separator(),
+    ];
+    if !recent.is_empty() {
+        file_items.push(MenuItem::submenu(Menu {
+            name: "Open Recent".into(),
+            disabled: false,
+            items: recent,
+        }));
+        file_items.push(MenuItem::separator());
+    }
+    file_items.extend([
+        MenuItem::action("Save", Save),
+        MenuItem::action("Save As…", SaveAs),
+        MenuItem::separator(),
+        MenuItem::action("Exit", Quit),
+    ]);
+
+    cx.set_menus(vec![
+        Menu {
+            name: "File".into(),
+            disabled: false,
+            items: file_items,
+        },
+        Menu {
+            name: "Edit".into(),
+            disabled: false,
+            items: vec![
+                MenuItem::action("Undo", Undo),
+                MenuItem::action("Redo", Redo),
+                MenuItem::separator(),
+                MenuItem::action("Cut", Cut),
+                MenuItem::action("Copy", Copy),
+                MenuItem::action("Paste", Paste),
+                MenuItem::separator(),
+                MenuItem::action("Select All", SelectAll),
+            ],
+        },
+        Menu {
+            name: "Search".into(),
+            disabled: false,
+            items: vec![MenuItem::action("Search…", Search)],
+        },
+        Menu {
+            name: "View".into(),
+            disabled: false,
+            items: vec![
+                MenuItem::action("Zoom In", ZoomIn),
+                MenuItem::action("Zoom Out", ZoomOut),
+                MenuItem::action("Reset Zoom", ZoomReset),
+                MenuItem::separator(),
+                MenuItem::action("Line Numbers", ToggleLineNumbers),
+                MenuItem::action("Word Wrap", ToggleWordWrap),
+            ],
+        },
+    ]);
+}
 
 pub const APP_NAME: &str = "Notepad++++";
 
@@ -127,6 +233,8 @@ pub struct AppShell {
     preferences: Preferences,
     session: SessionState,
     session_store: Option<SessionStore>,
+    /// Window zoom level; 1.0 is 100%, applied to the window's rem size.
+    zoom_level: f32,
 }
 
 impl AppShell {
@@ -172,6 +280,7 @@ impl AppShell {
             preferences,
             session,
             session_store,
+            zoom_level: 1.0,
         };
 
         cx.observe(&editor, |_, _, cx| cx.notify()).detach();
@@ -279,28 +388,51 @@ impl AppShell {
     /// Asks for a path with the in-window prompt and opens it when the user
     /// confirms.
     fn open_via_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.modified {
-            let receiver = window.prompt(
-                PromptLevel::Warning,
-                "The current document has unsaved changes. Opening another file discards them.",
-                None,
-                &["Cancel", "Open"],
-                cx,
-            );
-            cx.spawn(async move |this, cx| {
-                if receiver.await == Ok(1) {
-                    this.update(cx, |shell, cx| {
-                        shell.dialog = Some(DialogKind::Open);
-                        cx.notify();
-                    })
-                    .ok();
-                }
-            })
-            .detach();
-        } else {
-            self.dialog = Some(DialogKind::Open);
-            cx.notify();
+        self.confirm_discard_changes(
+            |shell, _window, cx| {
+                shell.dialog = Some(DialogKind::Open);
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Opens a file from the recent list, honoring the unsaved-changes guard.
+    fn open_recent(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_discard_changes(
+            |shell, window, cx| shell.open_path(path, window, cx),
+            window,
+            cx,
+        );
+    }
+
+    /// Runs `proceed` immediately when the current buffer has no unsaved
+    /// changes; otherwise asks first, because the operation discards them.
+    fn confirm_discard_changes(
+        &mut self,
+        proceed: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.modified {
+            proceed(self, window, cx);
+            return;
         }
+        let receiver = window.prompt(
+            PromptLevel::Warning,
+            "The current document has unsaved changes. Continuing discards them.",
+            None,
+            &["Cancel", "Continue"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if receiver.await == Ok(1) {
+                this.update_in(cx, |shell, window, cx| proceed(shell, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
     }
 
     /// Saves the current document to its known path.
@@ -400,6 +532,11 @@ impl AppShell {
         {
             eprintln!("could not save session state: {error}");
         }
+        // The recent list the File menu shows comes from the session; a
+        // change must rebuild the menus before the next time the user looks.
+        let recent = self.session.recent_files.clone();
+        install_menus(&recent, cx);
+        self.menu_bar.update(cx, |bar, cx| bar.reload(cx));
         cx.notify();
     }
 
@@ -423,6 +560,38 @@ impl AppShell {
         });
         self.persist_preferences();
         cx.notify();
+    }
+
+    /// Applies a multiplicative zoom step, clamped to the allowed range.
+    fn zoom_by(&mut self, factor: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let next = (self.zoom_level * factor).clamp(ZOOM_MIN, ZOOM_MAX);
+        if next != self.zoom_level {
+            self.zoom_level = next;
+            window.set_rem_size(px(BASE_REM * next));
+            cx.notify();
+        }
+    }
+
+    /// Zooms in one step.
+    fn zoom_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.zoom_by(ZOOM_STEP, window, cx);
+    }
+
+    /// Zooms out one step.
+    fn zoom_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.zoom_by(1.0 / ZOOM_STEP, window, cx);
+    }
+
+    /// Restores 100% zoom.
+    fn zoom_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.zoom_level = 1.0;
+        window.set_rem_size(px(BASE_REM));
+        cx.notify();
+    }
+
+    /// The current zoom level as a whole percentage.
+    fn zoom_percent(&self) -> u32 {
+        (self.zoom_level * 100.0).round() as u32
     }
 
     /// Persists the preferences file, reporting failures to the terminal
@@ -500,6 +669,7 @@ impl AppShell {
             .flex()
             .gap_4()
             .text_size(px(12.))
+            .child(format!("{}%", self.zoom_percent()))
             .child(describe_endings(&self.census))
             .child(describe_encoding(self.document.as_ref()));
         if let Some(language) = self
@@ -603,6 +773,12 @@ impl Render for AppShell {
                     this.toggle_word_wrap(window, cx)
                 }),
             )
+            .on_action(cx.listener(|this, _: &ZoomIn, window, cx| this.zoom_in(window, cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, window, cx| this.zoom_out(window, cx)))
+            .on_action(cx.listener(|this, _: &ZoomReset, window, cx| this.zoom_reset(window, cx)))
+            .on_action(cx.listener(|this, action: &OpenRecentFile, window, cx| {
+                this.open_recent(action.path.clone(), window, cx)
+            }))
             .relative()
             .size_full()
             .flex()

@@ -6,19 +6,14 @@ mod shell;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{
-    assets::Assets,
-    component::TitleBar,
-    component::input::{Copy, Cut, Paste, Redo, Search, SelectAll, Undo},
-    *,
-};
+use gpui_kit::{assets::Assets, component::TitleBar, *};
 
 use npp_core::{Document, DocumentError};
 use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore};
 
 use shell::{
     APP_NAME, AppShell, NewFile, OpenFile, OpenedDocument, Quit, Save, SaveAs, StartupDocument,
-    ToggleLineNumbers, ToggleWordWrap,
+    ToggleLineNumbers, ToggleWordWrap, ZoomIn, ZoomOut, ZoomReset, install_menus,
 };
 
 /// Load the file named on the command line, if any.
@@ -151,53 +146,9 @@ fn register_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-o", OpenFile, None),
         KeyBinding::new("ctrl-s", Save, None),
         KeyBinding::new("ctrl-shift-s", SaveAs, None),
-    ]);
-}
-
-/// The application menu bar. On platforms without a native menu bar the
-/// in-application `AppMenuBar` renders these definitions.
-fn register_menus(cx: &mut App) {
-    cx.set_menus(vec![
-        Menu {
-            name: "File".into(),
-            disabled: false,
-            items: vec![
-                MenuItem::action("New", NewFile),
-                MenuItem::action("Open…", OpenFile),
-                MenuItem::separator(),
-                MenuItem::action("Save", Save),
-                MenuItem::action("Save As…", SaveAs),
-                MenuItem::separator(),
-                MenuItem::action("Exit", Quit),
-            ],
-        },
-        Menu {
-            name: "Edit".into(),
-            disabled: false,
-            items: vec![
-                MenuItem::action("Undo", Undo),
-                MenuItem::action("Redo", Redo),
-                MenuItem::separator(),
-                MenuItem::action("Cut", Cut),
-                MenuItem::action("Copy", Copy),
-                MenuItem::action("Paste", Paste),
-                MenuItem::separator(),
-                MenuItem::action("Select All", SelectAll),
-            ],
-        },
-        Menu {
-            name: "Search".into(),
-            disabled: false,
-            items: vec![MenuItem::action("Search…", Search)],
-        },
-        Menu {
-            name: "View".into(),
-            disabled: false,
-            items: vec![
-                MenuItem::action("Line Numbers", ToggleLineNumbers),
-                MenuItem::action("Word Wrap", ToggleWordWrap),
-            ],
-        },
+        KeyBinding::new("ctrl-=", ZoomIn, None),
+        KeyBinding::new("ctrl--", ZoomOut, None),
+        KeyBinding::new("ctrl-0", ZoomReset, None),
     ]);
 }
 
@@ -219,7 +170,7 @@ fn main() {
         gpui_kit::init(cx);
         cx.activate(true);
         register_keybindings(cx);
-        register_menus(cx);
+        install_menus(&session.recent_files, cx);
 
         let mut options = TitleBar::window_options();
         options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(
