@@ -2,4 +2,75 @@
 
 //! Typed, platform-aware application settings and persistence.
 //!
-//! Keep preferences independent of GPUI and use safe, atomic persistence.
+//! This crate owns everything a preference needs before it reaches the UI:
+//! the typed [`Preferences`] model with explicit defaults, the
+//! platform-dependent configuration directory, TOML persistence with atomic
+//! writes, recovery rules for missing and malformed files, and schema
+//! versioning with forward migrations. It does not depend on GPUI.
+//!
+//! # Typed preferences with explicit defaults
+//!
+//! [`Preferences`] is a plain data struct; every field has a documented
+//! default, and [`Preferences::default`] constructs them explicitly rather
+//! than deriving them. Unknown keys in a settings file are ignored, and
+//! missing keys or whole missing sections fall back to their defaults, so a
+//! hand-trimmed file still loads.
+//!
+//! # Platform-aware configuration paths
+//!
+//! [`user_config_dir`] resolves the per-user configuration directory on
+//! Windows, macOS, and Unix conventions, and [`user_settings_file`] names the
+//! settings file inside it. [`PreferencesStore::user_default`] builds a store
+//! for that file; [`PreferencesStore::at`] pins an explicit path for tests
+//! and portable use.
+//!
+//! # Safe persistence
+//!
+//! [`PreferencesStore::save`] follows the same protocol as document saving
+//! in `npp-core`: write a uniquely named temporary file in the destination
+//! directory, flush and fsync it, close it, and rename it over the
+//! destination. A failed save leaves the previous settings file
+//! byte-identical and removes the partial temporary file.
+//!
+//! # Malformed-file recovery
+//!
+//! Loading never destroys data:
+//!
+//! - a missing file yields [`LoadedPreferences::Defaults`] and is not created
+//!   until the first save;
+//! - malformed TOML, wrong-typed values, and out-of-range values surface as
+//!   [`SettingsError`] variants that name the file and the problem;
+//! - a file written by a newer schema ([`SettingsError::NewerSchema`]) is
+//!   refused instead of being silently downgraded or overwritten.
+//!
+//! [`PreferencesStore::load_or_default`] wraps this into a
+//! fallible-but-convenient result: defaults plus the error for the caller to
+//! display. The broken file on disk stays untouched; replacing it is an
+//! explicit user action through [`PreferencesStore::save`].
+//!
+//! # Schema versioning and migration
+//!
+//! Files carry a `schema_version` key. Version 0 is the unversioned flat
+//! layout written by pre-release builds; [`crate::migrate`] upgrades it to
+//! the current layout. The migration chain is a list of per-step functions,
+//! so future schema changes append a step and old files keep loading.
+//!
+//! # No secrets
+//!
+//! The schema deliberately contains no credential, token, or key fields, and
+//! none may be added: application settings must never store authentication
+//! data.
+
+pub use error::SettingsError;
+pub use paths::{user_config_dir, user_settings_file};
+pub use prefs::{
+    DefaultEncoding, EditorPreferences, FilePreferences, GeneralPreferences, LineEndingPreference,
+    Preferences, SearchMode, SearchPreferences, Theme,
+};
+pub use store::{LoadedPreferences, PreferencesStore};
+
+mod error;
+mod migrate;
+mod paths;
+mod prefs;
+mod store;
