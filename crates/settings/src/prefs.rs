@@ -12,6 +12,11 @@ pub const FONT_SIZE_MAX: f64 = 72.0;
 pub const TAB_SIZE_MIN: u8 = 1;
 /// Allowed inclusive maximum for [`EditorPreferences::tab_size`].
 pub const TAB_SIZE_MAX: u8 = 16;
+/// Allowed inclusive range for [`EditorPreferences::zoom_level`], where 1.0
+/// is 100%.
+pub const ZOOM_LEVEL_MIN: f64 = 0.5;
+/// Allowed inclusive maximum for [`EditorPreferences::zoom_level`].
+pub const ZOOM_LEVEL_MAX: f64 = 2.0;
 /// Allowed inclusive range for [`GeneralPreferences::recent_files_limit`].
 pub const RECENT_FILES_LIMIT_MIN: u32 = 1;
 /// Allowed inclusive maximum for [`GeneralPreferences::recent_files_limit`].
@@ -124,6 +129,12 @@ pub struct EditorPreferences {
     ///
     /// Default: `false`.
     pub word_wrap: bool,
+    /// Interface zoom factor, between [`ZOOM_LEVEL_MIN`] and
+    /// [`ZOOM_LEVEL_MAX`]. 1.0 is 100%; the value scales the window's root
+    /// font size.
+    ///
+    /// Default: `1.0`.
+    pub zoom_level: f64,
     /// Colour scheme.
     ///
     /// Default: [`Theme::System`].
@@ -140,6 +151,7 @@ impl Default for EditorPreferences {
             show_line_numbers: true,
             highlight_current_line: true,
             word_wrap: false,
+            zoom_level: 1.0,
             theme: Theme::System,
         }
     }
@@ -173,6 +185,21 @@ impl EditorPreferences {
             f64::from(u32::from(self.tab_size)),
             f64::from(u32::from(TAB_SIZE_MIN)),
             f64::from(u32::from(TAB_SIZE_MAX)),
+        )?;
+        if !self.zoom_level.is_finite() {
+            return Err(SettingsError::InvalidValue {
+                field: "editor.zoom_level",
+                problem: format!(
+                    "the zoom level must be a finite number between {ZOOM_LEVEL_MIN} and \
+                     {ZOOM_LEVEL_MAX}"
+                ),
+            });
+        }
+        check_range(
+            "editor.zoom_level",
+            self.zoom_level,
+            ZOOM_LEVEL_MIN,
+            ZOOM_LEVEL_MAX,
         )
     }
 }
@@ -350,9 +377,23 @@ mod tests {
         const _: () = {
             assert!(FONT_SIZE_MIN > 0.0 && FONT_SIZE_MIN < FONT_SIZE_MAX);
             assert!(TAB_SIZE_MIN >= 1 && TAB_SIZE_MIN < TAB_SIZE_MAX);
+            assert!(ZOOM_LEVEL_MIN > 0.0 && ZOOM_LEVEL_MIN < ZOOM_LEVEL_MAX);
             assert!(RECENT_FILES_LIMIT_MIN >= 1 && RECENT_FILES_LIMIT_MIN < RECENT_FILES_LIMIT_MAX);
             assert!(SEARCH_MAX_RESULTS_MIN >= 1 && SEARCH_MAX_RESULTS_MIN < SEARCH_MAX_RESULTS_MAX);
         };
+    }
+
+    #[test]
+    fn non_finite_zoom_level_is_rejected() {
+        let mut prefs = Preferences::default();
+        prefs.editor.zoom_level = f64::NAN;
+        assert!(prefs.validate().is_err());
+        prefs.editor.zoom_level = f64::INFINITY;
+        assert!(prefs.validate().is_err());
+        prefs.editor.zoom_level = 0.0;
+        assert!(prefs.validate().is_err());
+        prefs.editor.zoom_level = 1.0;
+        assert!(prefs.validate().is_ok());
     }
 
     #[test]
