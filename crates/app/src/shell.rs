@@ -324,11 +324,11 @@ impl AppShell {
     /// Writes the editor buffer to `path` through the document core's
     /// atomic save protocol.
     ///
-    /// The buffer lives in the editor's rope, so a save builds a fresh
-    /// `Document` from a clone of that rope. A UTF-8 file whose bytes began
-    /// with a BOM has the BOM re-expressed as text in the cloned rope; the
-    /// streaming save writes it back byte-for-byte while the live buffer
-    /// stays free of the invisible character.
+    /// The buffer lives in the editor's rope, so a save rebuilds a
+    /// `Document` from a clone of that rope, carrying the format metadata
+    /// recorded when the file was loaded (`Document::from_rope_with`).
+    /// `save_to` then re-emits the BOM and encoding exactly as loaded, and
+    /// the live buffer never holds the invisible BOM character.
     fn write_document(
         &mut self,
         path: &Path,
@@ -336,21 +336,21 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (encoding, had_bom) = self
-            .document
-            .as_ref()
-            .map_or((Encoding::Utf8, false), |document| {
-                (document.encoding(), document.detection.had_bom)
-            });
+        let (encoding, detection, selected) = self.document.as_ref().map_or(
+            (
+                Encoding::Utf8,
+                Detection {
+                    encoding: Encoding::Utf8,
+                    had_bom: false,
+                    confident: true,
+                },
+                None,
+            ),
+            |document| (document.encoding(), document.detection, document.selected),
+        );
 
         let rope = self.editor.read(cx).text().clone();
-        let document = if had_bom && encoding == Encoding::Utf8 {
-            let mut rope_with_bom = rope;
-            rope_with_bom.insert(0, "\u{feff}");
-            Document::from_rope(rope_with_bom)
-        } else {
-            Document::from_rope(rope)
-        };
+        let document = Document::from_rope_with(rope, detection, selected);
 
         let normalize = match policy {
             EndOfLinePolicy::Preserve => None,
@@ -362,12 +362,8 @@ impl AppShell {
                 let was_untitled = self.document.is_none();
                 self.document = Some(OpenedDocument {
                     path: path.to_path_buf(),
-                    detection: Detection {
-                        encoding,
-                        had_bom,
-                        confident: true,
-                    },
-                    selected: None,
+                    detection,
+                    selected,
                 });
                 self.modified = false;
                 if was_untitled {
