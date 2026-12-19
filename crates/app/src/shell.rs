@@ -16,7 +16,7 @@ use gpui_kit::{
     },
     component::menu::AppMenuBar,
     component::status_bar::StatusBar,
-    component::{ActiveTheme, TitleBar},
+    component::{ActiveTheme, GlobalState, TitleBar},
     *,
 };
 
@@ -68,8 +68,10 @@ const ZOOM_MAX: f32 = 2.0;
 /// Builds and installs the application menu bar.
 ///
 /// Called at startup with the restored session's recent files and again
-/// whenever the recent list changes. The in-application menu bar reads the
-/// global menu set, so the caller reloads it after installing.
+/// whenever the recent list changes. The menus are installed twice: on the
+/// platform (`App::set_menus`, used by native menu bars) and in the
+/// `GlobalState` the in-application `AppMenuBar` renders from; the caller
+/// reloads that bar after installing.
 pub fn install_menus(recent_files: &[PathBuf], cx: &mut App) {
     let recent: Vec<MenuItem> = recent_files
         .iter()
@@ -102,7 +104,7 @@ pub fn install_menus(recent_files: &[PathBuf], cx: &mut App) {
         MenuItem::action("Exit", Quit),
     ]);
 
-    cx.set_menus(vec![
+    let menus = vec![
         Menu {
             name: "File".into(),
             disabled: false,
@@ -139,7 +141,13 @@ pub fn install_menus(recent_files: &[PathBuf], cx: &mut App) {
                 MenuItem::action("Word Wrap", ToggleWordWrap),
             ],
         },
-    ]);
+    ];
+
+    cx.set_menus(menus.clone());
+    // The in-application menu bar does not read the platform menu set; it
+    // renders from this global. Without the mirror the bar stays empty.
+    GlobalState::global_mut(cx)
+        .set_app_menus(menus.into_iter().map(gpui_kit::Menu::owned).collect());
 }
 
 pub const APP_NAME: &str = "Notepad++++";
