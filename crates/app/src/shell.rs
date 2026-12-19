@@ -23,6 +23,7 @@ use gpui_kit::{
 use npp_core::{Detection, Document, Encoding, LineEnding, LineEndingCensus, Rope};
 use npp_settings::{
     LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
+    ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
 
 // Actions dispatched by the menu bar and keyboard shortcuts.
@@ -276,6 +277,12 @@ impl AppShell {
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("File path"));
         let menu_bar = AppMenuBar::new(cx);
 
+        // The saved zoom applies to the whole window from the first frame.
+        let zoom_level = preferences
+            .editor
+            .zoom_level
+            .clamp(ZOOM_LEVEL_MIN, ZOOM_LEVEL_MAX) as f32;
+
         let shell = AppShell {
             editor: editor.clone(),
             menu_bar,
@@ -288,8 +295,9 @@ impl AppShell {
             preferences,
             session,
             session_store,
-            zoom_level: 1.0,
+            zoom_level,
         };
+        window.set_rem_size(px(BASE_REM * zoom_level));
 
         cx.observe(&editor, |_, _, cx| cx.notify()).detach();
         cx.subscribe(
@@ -575,6 +583,8 @@ impl AppShell {
         let next = (self.zoom_level * factor).clamp(ZOOM_MIN, ZOOM_MAX);
         if next != self.zoom_level {
             self.zoom_level = next;
+            self.preferences.editor.zoom_level = f64::from(next);
+            self.persist_preferences();
             window.set_rem_size(px(BASE_REM * next));
             cx.notify();
         }
@@ -593,6 +603,8 @@ impl AppShell {
     /// Restores 100% zoom.
     fn zoom_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.zoom_level = 1.0;
+        self.preferences.editor.zoom_level = 1.0;
+        self.persist_preferences();
         window.set_rem_size(px(BASE_REM));
         cx.notify();
     }

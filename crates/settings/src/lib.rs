@@ -72,7 +72,7 @@ pub use error::SettingsError;
 pub use paths::{user_config_dir, user_session_file, user_settings_file};
 pub use prefs::{
     DefaultEncoding, EditorPreferences, FilePreferences, GeneralPreferences, LineEndingPreference,
-    Preferences, SearchMode, SearchPreferences, Theme,
+    Preferences, SearchMode, SearchPreferences, Theme, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
 pub use session::{LoadedSession, SessionState, SessionStore};
 pub use store::{LoadedPreferences, PreferencesStore};
