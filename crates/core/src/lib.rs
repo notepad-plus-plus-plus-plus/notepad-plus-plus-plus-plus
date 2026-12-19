@@ -4,9 +4,9 @@
 //!
 //! This crate owns everything a document needs before it reaches the editor
 //! UI: decoding bytes into text, detecting encodings and byte-order marks,
-//! counting line endings, transforming text on demand (case, trailing
-//! whitespace, line order, line endings), and saving text back to disk
-//! safely. It does not depend on GPUI.
+//! counting line endings, transforming text on demand (case, whitespace,
+//! blank lines, line order, line endings), summarizing documents, and saving
+//! text back to disk safely. It does not depend on GPUI.
 //!
 //! # One rope per document
 //!
@@ -55,18 +55,24 @@
 //! a [`LineEndingCensus`] computed by scanning rope chunks, without
 //! materializing the text.
 
+pub use blank_ops::{
+    collapse_blank_lines, remove_blank_lines, trim_all_whitespace, trim_leading_whitespace,
+};
 pub use encoding::{Detection, Encoding, detect_encoding};
 pub use error::DocumentError;
 pub use line_ending::{LineEnding, LineEndingCensus};
+pub use stats::{DocumentStats, document_stats};
 pub use transform::{
     SortOptions, SortOrder, convert_line_endings, remove_duplicate_lines, sort_lines, to_lower,
     to_upper, trim_trailing_whitespace,
 };
 
+mod blank_ops;
 mod document;
 mod encoding;
 mod error;
 mod line_ending;
+mod stats;
 mod transform;
 
 pub use document::Document;
