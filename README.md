@@ -52,7 +52,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] External change detection (files changed or removed outside the editor ask before the tab is reloaded or closed)
 - [x] Session snapshot & periodic backup (buffers with unsaved work snapshot to the per-user backup directory; the next start offers them back after a crash)
 - [x] Open Containing Folder (reveals the saved file in Explorer, Finder, or the desktop file manager)
-- [ ] Drag & drop files onto the window
+- [x] Drag & drop files onto the window (each dropped file opens in its own tab; directories are skipped)
 - [ ] Folder as Workspace panel
 - [ ] Workspace and project panels
 - [x] Read-only mode (Edit → Read-Only, per document, session-only)
