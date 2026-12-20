@@ -81,6 +81,7 @@ actions!(
         PreviousBookmark,
         ClearBookmarks,
         ToggleShowWhitespace,
+        ToggleDarkMode,
         // Case conversions and whole-buffer text operations (Edit menu).
         Uppercase,
         Lowercase,
@@ -710,6 +711,7 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Line Numbers", ToggleLineNumbers),
                 MenuItem::action("Word Wrap", ToggleWordWrap),
                 MenuItem::action("Show Whitespace", ToggleShowWhitespace),
+                MenuItem::action("Dark Mode", ToggleDarkMode),
             ],
         },
         Menu {
@@ -3388,6 +3390,32 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Switches between the dark and light colour schemes and persists the
+    /// choice. Like the reference's dark-mode toolbar toggle, an explicit
+    /// switch replaces the startup System preference until the user picks
+    /// System again through the settings file.
+    fn toggle_dark_mode(&mut self, cx: &mut Context<Self>) {
+        use gpui_kit::component::theme::{Theme as UiTheme, ThemeMode};
+
+        let going_dark = !UiTheme::global(cx).mode.is_dark();
+        self.preferences.editor.theme = if going_dark {
+            npp_settings::Theme::Dark
+        } else {
+            npp_settings::Theme::Light
+        };
+        self.persist_preferences();
+        UiTheme::change(
+            if going_dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            None,
+            cx,
+        );
+        cx.notify();
+    }
+
     /// Applies a multiplicative zoom step, clamped to the allowed range.
     fn zoom_by(&mut self, factor: f32, window: &mut Window, cx: &mut Context<Self>) {
         let next = (self.zoom_level * factor).clamp(ZOOM_MIN, ZOOM_MAX);
@@ -4697,6 +4725,7 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, _: &ToggleShowWhitespace, window, cx| {
                 this.toggle_show_whitespace(window, cx)
             }))
+            .on_action(cx.listener(|this, _: &ToggleDarkMode, _, cx| this.toggle_dark_mode(cx)))
             .on_action(cx.listener(|this, _: &Uppercase, window, cx| {
                 this.run_case_operation(CaseKind::Upper, window, cx)
             }))
