@@ -412,3 +412,18 @@ fn large_generated_document_is_searched_and_replaced() {
         .collect();
     assert_eq!(new_text.to_string(), expected);
 }
+
+#[test]
+fn match_byte_ranges_are_absolute_and_multibyte_safe() {
+    let text = rope("日本語 needle 語\nneedle again\n日本 needle");
+    let matches = find_in_buffer(&text, &literal("needle"), None).expect("valid query");
+    assert_eq!(matches.len(), 3);
+
+    // Byte offsets index the rope directly, independent of the line model.
+    let (first, second, third) = (&matches[0], &matches[1], &matches[2]);
+    assert_eq!(&text.slice(first.byte_range.clone()).to_string(), "needle");
+    assert_eq!(&text.slice(second.byte_range.clone()).to_string(), "needle");
+    assert_eq!(&text.slice(third.byte_range.clone()).to_string(), "needle");
+    assert!(first.byte_range.start < second.byte_range.start);
+    assert!(second.byte_range.start < third.byte_range.start);
+}

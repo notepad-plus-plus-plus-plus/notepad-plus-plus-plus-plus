@@ -23,6 +23,10 @@
 //!   (one per Unicode scalar value), inclusive start, exclusive end — never
 //!   byte offsets, so multi-byte text is handled without splitting UTF-8
 //!   sequences.
+//! * [`BufferMatch::byte_range`] carries the same match as absolute rope
+//!   **byte** offsets, so callers that index the rope directly (decorations,
+//!   cursor placement) do not have to map lines themselves; the byte range is
+//!   independent of the line terminator model the line numbers use.
 //!
 //! # Replacement semantics
 //!
@@ -129,6 +133,11 @@ pub struct BufferMatch {
     /// end). The range never spans a line break and never includes a line
     /// terminator.
     pub char_range: Range<usize>,
+    /// The same match as absolute rope byte offsets (inclusive start,
+    /// exclusive end). Unlike the line number this is independent of which
+    /// terminator styles the rope contains, which makes it the right form
+    /// for callers that index the rope directly.
+    pub byte_range: Range<usize>,
 }
 
 /// The result of an in-buffer replacement performed by [`replace_in_buffer`].
@@ -156,6 +165,7 @@ pub fn find_in_buffer(
     let matcher = build_query_matcher(query)?;
     let mut matches = Vec::new();
     let mut line_start = 0usize;
+    let mut line_start_bytes = 0usize;
 
     for (idx, line) in text.lines(LineType::LF_CR).enumerate() {
         let raw = line.to_string();
@@ -171,6 +181,7 @@ pub fn find_in_buffer(
                 matches.push(BufferMatch {
                     line_number: (idx + 1) as u64,
                     char_range: start..end,
+                    byte_range: line_start_bytes + m.start()..line_start_bytes + m.end(),
                 });
                 max_matches.is_none_or(|cap| matches.len() < cap)
             })
@@ -180,6 +191,7 @@ pub fn find_in_buffer(
             break;
         }
         line_start += line.len_chars();
+        line_start_bytes += raw.len();
     }
 
     Ok(matches)
@@ -303,6 +315,7 @@ pub fn find_next(
     let mut first_in_doc: Option<BufferMatch> = None;
     let mut found: Option<BufferMatch> = None;
     let mut line_start = 0usize;
+    let mut line_start_bytes = 0usize;
 
     for (idx, line) in text.lines(LineType::LF_CR).enumerate() {
         let raw = line.to_string();
@@ -316,6 +329,7 @@ pub fn find_next(
                 let m = BufferMatch {
                     line_number: (idx + 1) as u64,
                     char_range: start..end,
+                    byte_range: line_start_bytes + m.start()..line_start_bytes + m.end(),
                 };
                 if first_in_doc.is_none() {
                     first_in_doc = Some(m.clone());
@@ -333,6 +347,7 @@ pub fn find_next(
             break;
         }
         line_start += line.len_chars();
+        line_start_bytes += raw.len();
     }
 
     if found.is_none() && wrap {
@@ -371,6 +386,7 @@ pub fn find_previous(
     let mut last_before: Option<BufferMatch> = None;
     let mut last_in_doc: Option<BufferMatch> = None;
     let mut line_start = 0usize;
+    let mut line_start_bytes = 0usize;
 
     for (idx, line) in text.lines(LineType::LF_CR).enumerate() {
         let raw = line.to_string();
@@ -384,6 +400,7 @@ pub fn find_previous(
                 let m = BufferMatch {
                     line_number,
                     char_range: start..end,
+                    byte_range: line_start_bytes + m.start()..line_start_bytes + m.end(),
                 };
                 last_in_doc = Some(m.clone());
                 if start < from {
@@ -394,6 +411,7 @@ pub fn find_previous(
             .map_err(|e| SearchError::InvalidPattern(e.to_string()))?;
 
         line_start += line.len_chars();
+        line_start_bytes += raw.len();
         if !wrap && line_start > from {
             // Later lines cannot contain a match starting before `from`.
             break;
