@@ -49,7 +49,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Document tab bar (click to switch, modified indicators, one editor state per document)
 - [ ] Full tab interface polish (tab colors, tab locking, vertical tabs)
 - [x] Reload from disk (File → Reload from Disk, with an unsaved-changes prompt)
-- [ ] External change detection (file watching)
+- [x] External change detection (files changed or removed outside the editor ask before the tab is reloaded or closed)
 - [ ] Session snapshot & periodic backup (auto-save on a timer, crash recovery)
 - [ ] Open Containing Folder / shell integration
 - [ ] Drag & drop files onto the window
