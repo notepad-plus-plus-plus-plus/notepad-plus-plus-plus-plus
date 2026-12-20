@@ -24,9 +24,10 @@ use gpui_kit::{
         RangeDecorationStyle, Redo, Replace, RopeExt, Search, SelectAll, Undo,
     },
     component::menu::AppMenuBar,
+    component::notification::Notification,
     component::status_bar::StatusBar,
     component::tab::{Tab, TabBar},
-    component::{ActiveTheme, GlobalState, Selectable, TitleBar},
+    component::{ActiveTheme, GlobalState, Selectable, TitleBar, WindowExt},
     *,
 };
 
@@ -79,6 +80,10 @@ actions!(
         RemoveStyledOccurrences,
         FindInFiles,
         ReplaceInFiles,
+        // Search → Find Next / Find Previous (F3 / Shift+F3): repeat the
+        // last search in one direction with wrap-around.
+        FindNext,
+        FindPrevious,
         OpenDocumentSwitcher,
         ToggleBookmark,
         NextBookmark,
@@ -191,6 +196,17 @@ actions!(
         CloseAllButThis,
         NextTab,
         PreviousTab,
+        // File → Open Recent's session commands, the reference's
+        // Restore Recent Closed File / Open All Recent Files /
+        // Empty Recent Files List.
+        RestoreClosedFile,
+        OpenAllRecentFiles,
+        EmptyRecentFilesList,
+        // File → Open Containing Folder: reveal the current file's folder
+        // in the platform file manager.
+        OpenContainingFolder,
+        // View → Summary: the document's file identity and counts.
+        ShowSummary,
         // Search → Mark All / Clear All Marks.
         MarkAll,
         ClearAllMarks,
@@ -506,13 +522,31 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
     let mut file_items = vec![
         MenuItem::action("New", NewFile),
         MenuItem::action("Open…", OpenFile),
+        MenuItem::action("Open Containing Folder", OpenContainingFolder),
         MenuItem::separator(),
     ];
     if !recent.is_empty() {
+        // The reference's Recent Files submenu closes with the three session
+        // commands; like them, the submenu disappears once the list is
+        // empty.
+        let mut items = recent;
+        items.push(MenuItem::separator());
+        items.push(MenuItem::action(
+            "Restore Recent Closed File",
+            RestoreClosedFile,
+        ));
+        items.push(MenuItem::action(
+            "Open All Recent Files",
+            OpenAllRecentFiles,
+        ));
+        items.push(MenuItem::action(
+            "Empty Recent Files List",
+            EmptyRecentFilesList,
+        ));
         file_items.push(MenuItem::submenu(Menu {
             name: "Open Recent".into(),
             disabled: false,
-            items: recent,
+            items,
         }));
         file_items.push(MenuItem::separator());
     }
@@ -702,6 +736,8 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
             disabled: false,
             items: vec![
                 MenuItem::action("Find…", Search),
+                MenuItem::action("Find Next", FindNext),
+                MenuItem::action("Find Previous", FindPrevious),
                 MenuItem::action("Replace…", Replace),
                 MenuItem::separator(),
                 MenuItem::action("Find in Files…", FindInFiles),
@@ -757,6 +793,7 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 }),
                 MenuItem::separator(),
                 MenuItem::action("Dark Mode", ToggleDarkMode),
+                MenuItem::action("Summary…", ShowSummary),
             ],
         },
         Menu {
@@ -1200,6 +1237,15 @@ impl ToolOperation {
             ToolOperation::HslColorToRgb => hsl_color_to_rgb(text),
         }
     }
+}
+
+/// The two directions Find Next and Find Previous step in.
+#[derive(Clone, Copy)]
+enum SearchStep {
+    /// From the caret towards the end of the document, wrapping around.
+    Next,
+    /// From the caret towards the start of the document, wrapping around.
+    Previous,
 }
 
 /// Which operation the path prompt is performing.
@@ -3085,6 +3131,76 @@ impl AppShell {
         }
     }
 
+    /// Jumps to the next occurrence of the last search (the reference's F3).
+    fn find_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.repeat_search(SearchStep::Next, window, cx);
+    }
+
+    /// Jumps to the previous occurrence of the last search (the reference's
+    /// Shift+F3).
+    fn find_previous(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.repeat_search(SearchStep::Previous, window, cx);
+    }
+
+    /// Repeats the last search in one direction, selecting the match it
+    /// lands on.
+    ///
+    /// With an active search this steps to the next or previous match with
+    /// wrap-around, the reference's default Wrap Around. Without an active
+    /// search a non-empty selection starts one, mirroring what the editor's
+    /// search panel does on Ctrl+F; the reference then searches after the
+    /// selection rather than re-selecting it, so the first step skips a
+    /// match that only reproduces the seed. An empty query without a
+    /// selection does nothing, and a miss is reported as a transient
+    /// notification — the reference uses a status-bar message, not a modal.
+    fn repeat_search(&mut self, step: SearchStep, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = self.tab().editor.clone();
+        let query = editor.read(cx).search_session().query.clone();
+        let found = editor.update(cx, |state, cx| {
+            // Everything the seed depends on is read before the state is
+            // mutated: the session's query and case mode, the selection's
+            // range, and the selected text.
+            let session = state.search_session();
+            let needs_seed = !session.is_active() || session.query.is_empty();
+            let case_insensitive = session.case_insensitive;
+            let selection = state.selected_range();
+            let seed = state.selected_text().to_string();
+
+            if needs_seed {
+                if seed.is_empty() {
+                    return None;
+                }
+                state.set_search_query(seed.clone(), case_insensitive, cx);
+            }
+            let mut step_once = || match step {
+                SearchStep::Next => state.next_search_match(cx),
+                SearchStep::Previous => state.previous_search_match(cx),
+            };
+            let mut range = step_once();
+            if needs_seed && range.as_ref() == Some(&selection) {
+                range = step_once();
+            }
+            range
+        });
+
+        match found {
+            Some(range) => {
+                editor.update(cx, |state, cx| {
+                    state.set_selected_range(range, cx);
+                    state.focus(window, cx);
+                });
+                cx.notify();
+            }
+            None if !query.is_empty() => {
+                window.push_notification(
+                    Notification::warning(format!("Can't find the text \"{query}\"")),
+                    cx,
+                );
+            }
+            None => {}
+        }
+    }
+
     /// Asks for the Find in Files parameters with the in-window prompt,
     /// pre-filling the directory with the current document's folder.
     fn open_find_in_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3987,6 +4103,161 @@ impl AppShell {
         install_menus(&recent, cx);
         self.menu_bar.update(cx, |bar, cx| bar.reload(cx));
         cx.notify();
+    }
+
+    /// Reopens the most recent entry of the recent list (the reference's
+    /// Restore Recent Closed File, Ctrl+Shift+T). The recent list keeps
+    /// every closed file because opening one records it, so the first
+    /// entry is the file the reference's getFirstItem would return, and an
+    /// entry that is already open simply comes to the front.
+    fn restore_recent_closed_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.session.recent_files.first().cloned() else {
+            return;
+        };
+        self.open_path(path, window, cx);
+    }
+
+    /// Opens every recent file that still exists, oldest first, like the
+    /// reference's Open All Recent Files. The walk ends on the most recent
+    /// entry, and a file that is already open just comes to the front.
+    /// Entries whose file is gone are skipped: the reference reports each
+    /// missing file with its own dialog, which would stack here.
+    fn open_all_recent_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let oldest_first: Vec<PathBuf> = self.session.recent_files.iter().rev().cloned().collect();
+        for path in oldest_first {
+            if !path.exists() {
+                continue;
+            }
+            self.open_path(path, window, cx);
+        }
+    }
+
+    /// Clears the recent list and refreshes the File menu (the reference's
+    /// Empty Recent Files List). The list stays empty until a file opens
+    /// again; the session store records the cleared list immediately.
+    fn empty_recent_files_list(&mut self, cx: &mut Context<Self>) {
+        if self.session.recent_files.is_empty() {
+            return;
+        }
+        self.session.recent_files.clear();
+        self.sync_session();
+        let recent = self.session.recent_files.clone();
+        install_menus(&recent, cx);
+        self.menu_bar.update(cx, |bar, cx| bar.reload(cx));
+        cx.notify();
+    }
+
+    /// Reveals the current file's folder in the platform file manager (the
+    /// reference's Open Containing Folder): Explorer selects the file,
+    /// Finder reveals it, and other desktops open the folder. Untitled
+    /// documents have no folder to open.
+    fn open_containing_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = self.opened() else {
+            return;
+        };
+        let path = document.path.clone();
+        let folder = path
+            .parent()
+            .map(|parent| parent.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from("."));
+        // The per-platform commands mirror the reference's Explorer reveal:
+        // Explorer with a file path selects it, `open -R` is Finder's
+        // reveal, and xdg-open has no selection concept.
+        let spawned = match std::env::consts::OS {
+            "windows" => std::process::Command::new("explorer").arg(&path).spawn(),
+            "macos" => std::process::Command::new("open")
+                .arg("-R")
+                .arg(&path)
+                .spawn(),
+            _ => std::process::Command::new("xdg-open").arg(&folder).spawn(),
+        };
+        if let Err(error) = spawned {
+            report_problem(
+                "Open Containing Folder",
+                &format!("could not open {}: {error}", folder.display()),
+                window,
+                cx,
+            );
+        }
+    }
+
+    /// Shows the reference's View → Summary dialog: the file's identity
+    /// and timestamps when it has been saved, then the document counts and
+    /// the selection totals.
+    ///
+    /// Characters count the reference's "without line endings" figure, the
+    /// line count follows the editor's raw line model (a trailing
+    /// terminator ends a final empty line), and the selection section sums
+    /// every selection the editor holds.
+    fn show_summary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rope = self.editor().read(cx).text().clone();
+        let selections = self.editor().read(cx).selections();
+        let stats = self.tab().stats;
+        let census = self.tab().census;
+        let path = self
+            .tab()
+            .document
+            .as_ref()
+            .map(|document| document.path.clone());
+
+        let mut summary = String::new();
+        if let Some(path) = &path {
+            summary.push_str(&format!("Full file path: {}\n", path.display()));
+            if let Ok(metadata) = std::fs::metadata(path) {
+                if let Ok(created) = metadata.created() {
+                    summary.push_str(&format!("Created: {}\n", describe_file_time(created)));
+                }
+                if let Ok(modified) = metadata.modified() {
+                    summary.push_str(&format!("Modified: {}\n", describe_file_time(modified)));
+                }
+            }
+        }
+
+        // The reference counts characters without line endings; the census
+        // already totalled the terminators this document carries.
+        let terminators = census.lf + census.crlf + census.cr;
+        let terminators = usize::try_from(terminators).unwrap_or(usize::MAX);
+        let characters = stats.chars.saturating_sub(terminators);
+        summary.push_str(&format!(
+            "Characters (without line endings): {}\n",
+            with_thousands_separators(characters)
+        ));
+        summary.push_str(&format!(
+            "Words: {}\n",
+            with_thousands_separators(stats.words)
+        ));
+        // The reference's SCI_GETLINECOUNT always reports at least one
+        // line and counts a trailing terminator's empty final line.
+        summary.push_str(&format!(
+            "Lines: {}\n",
+            with_thousands_separators(rope.lines_len())
+        ));
+        summary.push_str(&format!(
+            "Document length: {}\n",
+            with_thousands_separators(rope.len())
+        ));
+
+        // Selection totals across every selection region.
+        let (selected_chars, selected_bytes) = selections
+            .iter()
+            .map(|(range, _)| {
+                let chars =
+                    rope.offset_to_char_index(range.end) - rope.offset_to_char_index(range.start);
+                let bytes = range.end - range.start;
+                (chars, bytes)
+            })
+            .fold((0, 0), |(chars, bytes), (more_chars, more_bytes)| {
+                (chars + more_chars, bytes + more_bytes)
+            });
+        summary.push_str(&format!(
+            "{} selected characters ({} bytes) in {} range{}",
+            with_thousands_separators(selected_chars),
+            with_thousands_separators(selected_bytes),
+            with_thousands_separators(selections.len()),
+            if selections.len() == 1 { "" } else { "s" },
+        ));
+
+        report_info("Summary", &summary, window, cx);
     }
 
     /// Toggles line numbers and persists the choice.
@@ -5357,6 +5628,10 @@ impl Render for AppShell {
             .on_action(
                 cx.listener(|this, _: &MarkAll, window, cx| this.open_mark_dialog(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &FindNext, window, cx| this.find_next(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &FindPrevious, window, cx| this.find_previous(window, cx)),
+            )
             .on_action(
                 cx.listener(|this, _: &FindInFiles, window, cx| {
                     this.open_find_in_files(window, cx)
@@ -5402,6 +5677,23 @@ impl Render for AppShell {
             )
             .on_action(
                 cx.listener(|this, _: &PreviousTab, window, cx| this.cycle_tab(false, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &RestoreClosedFile, window, cx| {
+                this.restore_recent_closed_file(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenAllRecentFiles, window, cx| {
+                this.open_all_recent_files(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &EmptyRecentFilesList, _, cx| {
+                    this.empty_recent_files_list(cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &OpenContainingFolder, window, cx| {
+                this.open_containing_folder(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &ShowSummary, window, cx| this.show_summary(window, cx)),
             )
             .on_action(cx.listener(|this, _: &RenameFile, window, cx| this.rename_file(window, cx)))
             .on_action(
@@ -5782,6 +6074,26 @@ fn tool_preview(text: &str) -> String {
     }
     let head: String = text.chars().take(PREVIEW_LIMIT).collect();
     format!("{head}… ({total} characters)")
+}
+
+/// A file timestamp in local time, as the Summary dialog shows it.
+fn describe_file_time(time: SystemTime) -> String {
+    DateTime::<Local>::from(time)
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string()
+}
+
+/// A count with the thousands separators the reference's commafyInt uses.
+fn with_thousands_separators(value: usize) -> String {
+    let digits = value.to_string();
+    let mut separated = String::with_capacity(digits.len() + (digits.len().max(1) - 1) / 3);
+    for (index, character) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            separated.push(',');
+        }
+        separated.push(character);
+    }
+    separated
 }
 
 /// The line-ending description for the status bar.
