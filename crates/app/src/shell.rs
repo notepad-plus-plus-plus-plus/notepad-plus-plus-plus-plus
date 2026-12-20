@@ -449,6 +449,15 @@ const SMART_COLOR: Hsla = Hsla {
     a: 0.30,
 };
 
+/// The brace-match fill color: a soft violet on both brackets of the pair
+/// around the caret, quiet enough to live under every keystroke.
+const BRACE_COLOR: Hsla = Hsla {
+    h: 0.75,
+    s: 0.55,
+    l: 0.62,
+    a: 0.40,
+};
+
 /// The root font size at 100% zoom (gpui's default).
 const BASE_REM: f32 = 16.0;
 
@@ -1013,6 +1022,12 @@ struct DocumentTab {
     bookmark_decorations: Option<GutterDecorationCollection>,
     /// The Mark All marks in the gutter, or `None` until first used.
     mark_decorations: Option<GutterDecorationCollection>,
+    /// The fill on the bracket pair around the caret, or `None` until the
+    /// caret first sits next to a bracket.
+    brace_decorations: Option<RangeDecorationCollection>,
+    /// The bracket pair currently highlighted, so a caret move that leaves
+    /// the pair unchanged does not touch the decorations.
+    brace_pair: Option<(usize, usize)>,
 }
 
 impl DocumentTab {
@@ -1054,11 +1069,16 @@ impl DocumentTab {
         if let Some(handle) = &self.mark_decorations {
             handle.dispose(cx);
         }
+        if let Some(handle) = &self.brace_decorations {
+            handle.dispose(cx);
+        }
         self.style_decorations = None;
         self.smart_decorations = None;
         self.smart_term = None;
         self.bookmark_decorations = None;
         self.mark_decorations = None;
+        self.brace_decorations = None;
+        self.brace_pair = None;
     }
 }
 
@@ -1643,13 +1663,22 @@ impl AppShell {
             smart_term: None,
             bookmark_decorations: None,
             mark_decorations: None,
+            brace_decorations: None,
+            brace_pair: None,
         }
     }
 
-    /// Marks the shell for repaint on every editor event and flips the
-    /// owning tab's modified flag on content changes. Attached once per tab.
+    /// Marks the shell for repaint on every editor event and keeps the
+    /// tab's state in step with the buffer: the modified flag on content
+    /// changes, and the brace-match fill on every caret move. Attached once
+    /// per tab.
     fn watch_editor(&mut self, editor: Entity<EditorState>, cx: &mut Context<Self>) {
-        cx.observe(&editor, |_, _, cx| cx.notify()).detach();
+        let entity_id = editor.entity_id();
+        cx.observe(&editor, move |this, _, cx| {
+            this.update_brace_highlight(entity_id, cx);
+            cx.notify();
+        })
+        .detach();
         cx.subscribe(
             &editor,
             |this: &mut Self, editor, event: &InputEvent, cx: &mut Context<Self>| {
@@ -1788,6 +1817,8 @@ impl AppShell {
                         smart_term: None,
                         bookmark_decorations: None,
                         mark_decorations: None,
+                        brace_decorations: None,
+                        brace_pair: None,
                     })
                 };
                 let opened = OpenedDocument {
@@ -1892,6 +1923,10 @@ impl AppShell {
             handle.clear(cx);
         }
         if let Some(handle) = &tab.mark_decorations {
+            handle.clear(cx);
+        }
+        tab.brace_pair = None;
+        if let Some(handle) = &tab.brace_decorations {
             handle.clear(cx);
         }
         tab.smart_term = None;
@@ -3984,6 +4019,62 @@ impl AppShell {
             state.set_show_whitespaces(enabled, window, cx);
         });
         self.persist_preferences();
+        cx.notify();
+    }
+
+    /// Updates the bracket-pair fill for one editor, from the caret the
+    /// editor currently reports.
+    ///
+    /// Both brackets get a soft fill while the caret sits next to a bracket
+    /// pair it can match, and the fill disappears when it does not. The scan
+    /// is skipped on documents past the per-keystroke census limit, so a
+    /// huge generated file pays nothing for the feature. A caret move that
+    /// leaves the pair unchanged touches nothing, which also stops the
+    /// observe/update cycle this runs in from repeating.
+    fn update_brace_highlight(&mut self, entity_id: EntityId, cx: &mut Context<Self>) {
+        let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.editor.entity_id() == entity_id)
+        else {
+            return;
+        };
+        let rope = self.tabs[index].editor.read(cx).text().clone();
+        // Rope::len is the byte length (matching_brace's own unit).
+        if rope.len() > CENSUS_INLINE_LIMIT {
+            return;
+        }
+        let caret = self.tabs[index].editor.read(cx).cursor();
+        let pair = matching_brace(&rope, caret);
+        if self.tabs[index].brace_pair == pair {
+            return;
+        }
+
+        let decorations = pair
+            .map(|(at, opposite)| {
+                vec![
+                    RangeDecoration::new(at..at + 1)
+                        .with_style(RangeDecorationStyle::Fill)
+                        .with_color(BRACE_COLOR),
+                    RangeDecoration::new(opposite..opposite + 1)
+                        .with_style(RangeDecorationStyle::Fill)
+                        .with_color(BRACE_COLOR),
+                ]
+            })
+            .unwrap_or_default();
+
+        let editor = self.tabs[index].editor.clone();
+        editor.update(cx, |state, cx| {
+            let tab = &mut self.tabs[index];
+            tab.brace_pair = pair;
+            match &tab.brace_decorations {
+                Some(handle) => handle.set(decorations, cx),
+                None => {
+                    tab.brace_decorations =
+                        Some(state.create_range_decorations_collection(decorations, cx));
+                }
+            }
+        });
         cx.notify();
     }
 
