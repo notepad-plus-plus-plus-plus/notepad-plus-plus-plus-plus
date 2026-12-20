@@ -174,7 +174,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] URL encode/decode, Base64 encode/decode (results shown and copied to the clipboard)
 - [x] HEX/ASCII conversion tools
 - [ ] Hex editor view
-- [ ] IPv4/IPv6 and color conversion utilities
+- [x] IPv4/IPv6 and color conversion utilities (Tools → IPv4 / IPv6 / Color submenus, RFC 5952 compression, HSL round trips)
 
 ### Macros and automation
 
