@@ -41,12 +41,13 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Open files (in-window path prompt; native dialogs pending)
 - [x] Save and Save As with safe atomic writes
 - [x] Recent files history
-- [x] Last-session restore (reopens the previous document at startup)
+- [x] Last-session restore (reopens every document of the previous session at startup)
 - [x] Command-line file arguments (a path passed on the command line opens)
 - [x] Save back in the format the file was loaded with (encoding and BOM kept)
 - [x] Close, Save a Copy As, and Rename
-- [ ] Save All, Close All, Close All But This (multi-tab document handling)
-- [ ] Multi-tab document interface (tab bar, tab colors, tab locking, vertical tabs)
+- [x] Save All, Close All, Close All But This
+- [x] Document tab bar (click to switch, modified indicators, one editor state per document)
+- [ ] Full tab interface polish (tab colors, tab locking, vertical tabs)
 - [x] Reload from disk (File → Reload from Disk, with an unsaved-changes prompt)
 - [ ] External change detection (file watching)
 - [ ] Session snapshot & periodic backup (auto-save on a timer, crash recovery)
@@ -66,7 +67,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Multi-caret and multi-selection editing (editor foundation)
 - [x] Column (rectangular) selection (editor foundation)
 - [x] Word wrap toggle
-- [ ] Column Editor (insert text or numbers down a rectangular selection)
+- [x] Column Editor (insert text or numbers down a selection's lines)
 - [x] Line operations: duplicate, delete, move up/down, join, split
 - [x] Trim trailing whitespace
 - [x] Blank operations: trim leading whitespace, trim all whitespace, remove empty lines, collapse consecutive blank lines
@@ -79,7 +80,8 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Character panel and character insertion
 - [ ] URL detection with clickable links
 - [x] Line indent increase / decrease (tab or space units, from the saved preferences)
-- [ ] Smart indent, tab / space conversion
+- [x] Tab to Space and Space to Tab (Blank Operations, column-aware)
+- [ ] Smart indent
 - [ ] Ghost typing (scripted typing playback)
 - [ ] Virtual space editing in column mode
 
@@ -96,7 +98,8 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Replace in Files (with confirmation and undo-safe batching)
 - [ ] Find in Projects
 - [ ] Search result panel (dockable, double-click to jump)
-- [ ] Smart highlighting of all occurrences of the selected token
+- [ ] Smart highlighting of all occurrences of the selected token (command-driven; automatic on selection pending an editor event)
+- [x] Highlight Occurrences: fill every occurrence of the token at the caret (toggle, capped like the other marks)
 - [x] Style all occurrences (colored marking, plus removal)
 - [x] Go to line (Ctrl+G prompt)
 - [x] Go to matching brace (plus select both braces)
@@ -138,12 +141,12 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 ### Syntax highlighting and languages
 
 - [ ] Syntax highlighting for the ~80 languages Notepad++ covers
-- [ ] Language menu and per-file language selection
-- [ ] Language auto-detection by file type
-- [ ] Tree-sitter based highlighting for the first languages
+- [x] Language menu and per-document language selection (explicit picks stick to the tab)
+- [x] Language auto-detection by file type (for the shipped languages)
+- [x] Tree-sitter based highlighting for the first languages (Rust, Python, JavaScript, TypeScript, C/C++, TOML, YAML)
 - [ ] User Defined Languages (UDL): custom syntax definitions
 - [ ] Auto-completion: word completion, function hints, API files
-- [ ] Comment/uncomment toggling per language
+- [x] Comment/uncomment toggling per language (Ctrl+Q, mixed selection like the reference)
 - [ ] Brace matching and highlighting
 - [ ] Function call tips
 - [ ] Export source as RTF/HTML
