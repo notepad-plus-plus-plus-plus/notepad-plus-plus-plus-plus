@@ -6,13 +6,15 @@
 //! accepts an absolute or relative path and reports filesystem errors
 //! through a dialog.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
     component::button::Button,
     component::input::{
-        Copy, Cut, Editor, EditorState, Input, InputEvent, InputState, Paste, Position, Redo,
-        Replace, RopeExt, Search, SelectAll, Undo,
+        Copy, Cut, Editor, EditorState, GutterDecoration, GutterDecorationCollection, Input,
+        InputEvent, InputState, Paste, Position, RangeDecoration, RangeDecorationCollection,
+        RangeDecorationStyle, Redo, Replace, RopeExt, Search, SelectAll, Undo,
     },
     component::menu::AppMenuBar,
     component::status_bar::StatusBar,
@@ -30,7 +32,7 @@ use npp_core::{
     to_title_case, to_upper, trim_all_whitespace, trim_leading_whitespace,
     trim_trailing_whitespace,
 };
-use npp_search::{BufferQuery, SearchMode, count_matches};
+use npp_search::{BufferQuery, SearchMode, count_matches, find_in_buffer};
 use npp_settings::{
     LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
     ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
@@ -55,6 +57,12 @@ actions!(
         GoToMatchingBrace,
         SelectMatchingBraces,
         CountAll,
+        StyleAllOccurrences,
+        RemoveStyledOccurrences,
+        ToggleBookmark,
+        NextBookmark,
+        PreviousBookmark,
+        ClearBookmarks,
         ToggleShowWhitespace,
         // Case conversions and whole-buffer text operations (Edit menu).
         Uppercase,
@@ -113,6 +121,28 @@ pub struct OpenRecentFile {
 
 /// How many recent files the File menu lists.
 const RECENT_MENU_LIMIT: usize = 10;
+
+/// The most occurrences Style All Occurrences decorates, bounding the
+/// decoration memory for pathological documents (the reference marks
+/// everything; a marker storm on a generated file is not useful).
+const MAX_STYLED_OCCURRENCES: usize = 10_000;
+
+/// The bookmark mark color, a steady blue like the reference's bookmark
+/// sidebar.
+const BOOKMARK_COLOR: Hsla = Hsla {
+    h: 0.58,
+    s: 0.86,
+    l: 0.55,
+    a: 0.9,
+};
+
+/// The styled-occurrence fill color: a soft amber highlight.
+const STYLE_COLOR: Hsla = Hsla {
+    h: 0.11,
+    s: 0.95,
+    l: 0.62,
+    a: 0.38,
+};
 
 /// The root font size at 100% zoom (gpui's default).
 const BASE_REM: f32 = 16.0;
@@ -319,6 +349,20 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Go to Matching Brace", GoToMatchingBrace),
                 MenuItem::action("Select Matching Braces", SelectMatchingBraces),
+                MenuItem::separator(),
+                MenuItem::action("Style All Occurrences", StyleAllOccurrences),
+                MenuItem::action("Remove Styled Occurrences", RemoveStyledOccurrences),
+                MenuItem::separator(),
+                MenuItem::submenu(Menu {
+                    name: "Bookmark".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("Toggle Bookmark", ToggleBookmark),
+                        MenuItem::action("Next Bookmark", NextBookmark),
+                        MenuItem::action("Previous Bookmark", PreviousBookmark),
+                        MenuItem::action("Clear All Bookmarks", ClearBookmarks),
+                    ],
+                }),
                 MenuItem::separator(),
                 MenuItem::action("Count All…", CountAll),
                 MenuItem::action("Go to Line…", GoToLine),
@@ -534,6 +578,12 @@ pub struct AppShell {
     goto_input: Entity<InputState>,
     split_input: Entity<InputState>,
     count_input: Entity<InputState>,
+    /// Highlights from Style All Occurrences, or `None` until first used.
+    style_decorations: Option<RangeDecorationCollection>,
+    /// The bookmark marks in the gutter, or `None` until first used.
+    bookmark_decorations: Option<GutterDecorationCollection>,
+    /// Bookmarked lines as byte ranges, one per line, in document order.
+    bookmarks: Vec<Range<usize>>,
     document: Option<OpenedDocument>,
     modified: bool,
     /// Suppresses the modified flag while the buffer is being replaced
@@ -600,6 +650,9 @@ impl AppShell {
             goto_input,
             split_input,
             count_input,
+            style_decorations: None,
+            bookmark_decorations: None,
+            bookmarks: Vec::new(),
             document: startup.opened,
             modified: false,
             restoring: false,
@@ -676,6 +729,15 @@ impl AppShell {
         self.restoring = false;
         self.document = opened;
         self.modified = false;
+        // Styled occurrences and bookmarks belong to the replaced text; the
+        // collections are emptied so no stale mark survives a document swap.
+        if let Some(handle) = &self.style_decorations {
+            handle.clear(cx);
+        }
+        self.bookmarks.clear();
+        if let Some(handle) = &self.bookmark_decorations {
+            handle.clear(cx);
+        }
         self.census = census_for(self.editor.read(cx).text());
         self.stats = document_stats(self.editor.read(cx).text());
         cx.notify();
@@ -796,6 +858,182 @@ impl AppShell {
             }
         });
         cx.notify();
+    }
+
+    /// Highlights every occurrence of the selected text with a colored
+    /// fill, replacing any previous styling.
+    ///
+    /// Like the reference's Style All Occurrences command this requires a
+    /// selection — with none there is no token and the command does
+    /// nothing. Occurrences match the reference's default find settings:
+    /// literal and case-insensitive. The count is capped, because a
+    /// pathological document can produce more marks than any screen is
+    /// going to show; the cap keeps the decoration memory bounded.
+    fn style_all_occurrences(&mut self, cx: &mut Context<Self>) {
+        let editor = self.editor.read(cx);
+        let selected = editor.selected_value().to_string();
+        let rope = editor.text().clone();
+        let _ = editor;
+        if selected.is_empty() {
+            return;
+        }
+
+        let query = BufferQuery {
+            pattern: selected,
+            mode: SearchMode::Literal,
+            case_sensitive: false,
+            whole_word: false,
+        };
+        let Ok(matches) = find_in_buffer(&rope, &query, Some(MAX_STYLED_OCCURRENCES)) else {
+            return;
+        };
+        let decorations = matches
+            .into_iter()
+            .map(|m| {
+                RangeDecoration::new(m.byte_range)
+                    .with_style(RangeDecorationStyle::Fill)
+                    .with_color(STYLE_COLOR)
+            })
+            .collect();
+
+        self.editor
+            .update(cx, |state, cx| match &self.style_decorations {
+                Some(handle) => handle.set(decorations, cx),
+                None => {
+                    self.style_decorations =
+                        Some(state.create_range_decorations_collection(decorations, cx));
+                }
+            });
+        cx.notify();
+    }
+
+    /// Removes every styled occurrence, keeping the collection usable.
+    fn remove_styled_occurrences(&mut self, cx: &mut Context<Self>) {
+        if let Some(handle) = &self.style_decorations {
+            handle.clear(cx);
+            cx.notify();
+        }
+    }
+
+    /// The line range the bookmark commands act on.
+    ///
+    /// A selection toggles each line it spans (a selection ending at a line
+    /// start belongs to the previous line, as everywhere else); without a
+    /// selection the current line toggles.
+    fn bookmark_line_range(&self, cx: &Context<Self>) -> (usize, usize) {
+        let editor = self.editor.read(cx);
+        let rope = editor.text();
+        let range = editor.selected_range();
+        let _ = editor;
+        let lines = line_count(rope);
+        if lines == 0 {
+            return (0, 0);
+        }
+        let last = lines - 1;
+        if range.is_empty() {
+            let line = self.cursor_line(cx);
+            return (line, line);
+        }
+
+        let from_line = rope.offset_to_point(range.start).row;
+        let mut to_line = rope.offset_to_point(range.end).row;
+        if from_line != to_line && rope.line_start_offset(to_line) == range.end {
+            to_line -= 1;
+        }
+        let from_line = from_line.min(last);
+        let to_line = to_line.min(last).max(from_line);
+        (from_line, to_line)
+    }
+
+    /// Toggles a bookmark on each line of the range and repaints the
+    /// gutter marks.
+    fn toggle_bookmark(&mut self, cx: &mut Context<Self>) {
+        let (from_line, to_line) = self.bookmark_line_range(cx);
+        let rope = self.editor.read(cx).text().clone();
+        for line in from_line..=to_line {
+            let range = rope.line_start_offset(line)..rope.line_end_offset(line);
+            if self
+                .bookmarks
+                .iter()
+                .any(|marked| marked.start == range.start)
+            {
+                self.bookmarks.retain(|marked| marked.start != range.start);
+            } else {
+                self.bookmarks.push(range);
+            }
+        }
+        self.bookmarks.sort_by_key(|marked| marked.start);
+        self.repaint_bookmarks(cx);
+        cx.notify();
+    }
+
+    /// Rebuilds the gutter marks from the bookmark list.
+    fn repaint_bookmarks(&mut self, cx: &mut Context<Self>) {
+        let decorations = self
+            .bookmarks
+            .iter()
+            .map(|range| GutterDecoration::new(range.clone()).with_color(BOOKMARK_COLOR))
+            .collect();
+        self.editor
+            .update(cx, |state, cx| match &self.bookmark_decorations {
+                Some(handle) => handle.set(decorations, cx),
+                None => {
+                    self.bookmark_decorations =
+                        Some(state.create_gutter_decorations_collection(decorations, cx));
+                }
+            });
+    }
+
+    /// Jumps to the next or previous bookmarked line, wrapping at the
+    /// document ends like the reference.
+    fn jump_bookmark(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.bookmarks.is_empty() {
+            report_info(
+                "Bookmark",
+                if forward {
+                    "No next bookmark."
+                } else {
+                    "No previous bookmark."
+                },
+                window,
+                cx,
+            );
+            return;
+        }
+        let current = self.cursor_line(cx);
+        let lines: Vec<usize> = self
+            .bookmarks
+            .iter()
+            .map(|range| self.editor.read(cx).text().offset_to_point(range.start).row)
+            .collect();
+
+        let target = if forward {
+            lines.iter().copied().find(|line| *line > current)
+        } else {
+            lines.iter().copied().rev().find(|line| *line < current)
+        }
+        .or(if forward {
+            lines.first().copied()
+        } else {
+            lines.last().copied()
+        });
+
+        if let Some(line) = target {
+            let offset = self.editor.read(cx).text().line_start_offset(line);
+            self.editor.update(cx, |state, cx| {
+                state.set_selected_range(offset..offset, cx);
+            });
+            cx.notify();
+        }
+    }
+
+    /// Clears every bookmark.
+    fn clear_bookmarks(&mut self, cx: &mut Context<Self>) {
+        if !self.bookmarks.is_empty() {
+            self.bookmarks.clear();
+            self.repaint_bookmarks(cx);
+            cx.notify();
+        }
     }
 
     /// Counts the occurrences of the prompted term in the current document
@@ -1668,6 +1906,20 @@ impl Render for AppShell {
             .on_action(
                 cx.listener(|this, _: &CountAll, window, cx| this.open_count_dialog(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &StyleAllOccurrences, _, cx| this.style_all_occurrences(cx)),
+            )
+            .on_action(cx.listener(|this, _: &RemoveStyledOccurrences, _, cx| {
+                this.remove_styled_occurrences(cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBookmark, _, cx| this.toggle_bookmark(cx)))
+            .on_action(cx.listener(|this, _: &NextBookmark, window, cx| {
+                this.jump_bookmark(true, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PreviousBookmark, window, cx| {
+                this.jump_bookmark(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ClearBookmarks, _, cx| this.clear_bookmarks(cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| this.save(window, cx)))
             .on_action(cx.listener(|this, _: &SaveAs, window, cx| this.save_as(window, cx)))
             .on_action(cx.listener(|_this, _: &Quit, _, cx| cx.quit()))

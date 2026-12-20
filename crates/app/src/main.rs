@@ -14,9 +14,10 @@ use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore};
 
 use shell::{
     APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, GoToLine, GoToMatchingBrace, JoinLines,
-    Lowercase, MoveLinesDown, MoveLinesUp, NewFile, OpenFile, OpenedDocument, ReloadFile, Save,
-    SaveAs, SelectMatchingBraces, SentenceCase, SentenceCaseBlend, SplitLines, StartupDocument,
-    TitleCase, TitleCaseBlend, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
+    Lowercase, MoveLinesDown, MoveLinesUp, NewFile, NextBookmark, OpenFile, OpenedDocument,
+    PreviousBookmark, ReloadFile, Save, SaveAs, SelectMatchingBraces, SentenceCase,
+    SentenceCaseBlend, SplitLines, StartupDocument, TitleCase, TitleCaseBlend, ToggleBookmark,
+    Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
 };
 
 /// Load the file named on the command line, if any.
@@ -160,6 +161,10 @@ fn register_keybindings(cx: &mut App) {
         // matching brace, Ctrl+Alt+B selects both braces.
         KeyBinding::new("ctrl-b", GoToMatchingBrace, None),
         KeyBinding::new("ctrl-alt-b", SelectMatchingBraces, None),
+        // Bookmark defaults from the reference's shortcut table.
+        KeyBinding::new("ctrl-f2", ToggleBookmark, None),
+        KeyBinding::new("f2", NextBookmark, None),
+        KeyBinding::new("shift-f2", PreviousBookmark, None),
         // Case conversion defaults, matching the reference's shortcut table.
         KeyBinding::new("ctrl-shift-u", Uppercase, None),
         KeyBinding::new("ctrl-u", Lowercase, None),
