@@ -101,8 +101,8 @@ impl SearchRun {
 }
 
 /// Marks the run as finished on every exit path, including panics.
-struct FinishGuard {
-    finished: Arc<AtomicBool>,
+pub(crate) struct FinishGuard {
+    pub(crate) finished: Arc<AtomicBool>,
 }
 
 impl Drop for FinishGuard {
@@ -129,7 +129,7 @@ pub fn spawn_search(
     }
 
     let matcher = build_matcher(&options)?;
-    let overrides = build_overrides(&root, &options)?;
+    let overrides = build_overrides(&root, &options.include_globs, &options.exclude_globs)?;
 
     let (tx, rx) = sync_channel::<SearchEvent>(CHANNEL_BOUND);
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -161,21 +161,37 @@ pub fn spawn_search(
 /// Builds the regex matcher according to the requested mode and flags.
 ///
 /// Literal patterns are escaped so every metacharacter matches itself.
-/// Whole-word matching wraps the pattern in `\b(?:...)\b`.
-fn build_matcher(options: &SearchOptions) -> Result<RegexMatcher, SearchError> {
-    let pattern = match options.mode {
-        SearchMode::Literal => escape_regex_literal(&options.pattern),
-        SearchMode::Regex => options.pattern.clone(),
+/// Whole-word matching wraps the pattern in `\b(?:...)\b`. Shared with the
+/// Replace in Files engine, which must apply exactly the same matching
+/// semantics as a search with the same flags.
+pub(crate) fn compile_pattern(
+    pattern: &str,
+    mode: SearchMode,
+    whole_word: bool,
+    case_sensitive: bool,
+) -> Result<RegexMatcher, SearchError> {
+    let pattern = match mode {
+        SearchMode::Literal => escape_regex_literal(pattern),
+        SearchMode::Regex => pattern.to_owned(),
     };
-    let pattern = if options.whole_word {
+    let pattern = if whole_word {
         format!("\\b(?:{pattern})\\b")
     } else {
         pattern
     };
     RegexMatcherBuilder::new()
-        .case_insensitive(!options.case_sensitive)
+        .case_insensitive(!case_sensitive)
         .build(&pattern)
         .map_err(|e| SearchError::InvalidPattern(e.to_string()))
+}
+
+fn build_matcher(options: &SearchOptions) -> Result<RegexMatcher, SearchError> {
+    compile_pattern(
+        &options.pattern,
+        options.mode,
+        options.whole_word,
+        options.case_sensitive,
+    )
 }
 
 /// Escapes every regular-expression metacharacter for literal matching.
@@ -200,18 +216,23 @@ pub(crate) fn escape_regex_literal(pattern: &str) -> String {
 ///
 /// Include globs become whitelist entries: when any whitelist entry exists,
 /// only files matching at least one of them are searched. Exclude globs
-/// become `!`-prefixed entries and always exclude their matches.
-fn build_overrides(root: &Path, options: &SearchOptions) -> Result<Option<Override>, SearchError> {
-    if options.include_globs.is_empty() && options.exclude_globs.is_empty() {
+/// become `!`-prefixed entries and always exclude their matches. Shared with
+/// the Replace in Files engine.
+pub(crate) fn build_overrides(
+    root: &Path,
+    include_globs: &[String],
+    exclude_globs: &[String],
+) -> Result<Option<Override>, SearchError> {
+    if include_globs.is_empty() && exclude_globs.is_empty() {
         return Ok(None);
     }
     let mut builder = OverrideBuilder::new(root);
-    for glob in &options.include_globs {
+    for glob in include_globs {
         builder
             .add(glob)
             .map_err(|e| SearchError::InvalidGlob(e.to_string()))?;
     }
-    for glob in &options.exclude_globs {
+    for glob in exclude_globs {
         let excluded = format!("!{glob}");
         builder
             .add(&excluded)
@@ -221,6 +242,28 @@ fn build_overrides(root: &Path, options: &SearchOptions) -> Result<Option<Overri
         .build()
         .map(Some)
         .map_err(|e| SearchError::InvalidGlob(e.to_string()))
+}
+
+/// Configures the tree walker: ignore files, hidden entries, and the
+/// deterministic sort order shared by Find in Files and Replace in Files.
+pub(crate) fn build_walk_builder(
+    root: &Path,
+    respect_ignore_files: bool,
+    include_hidden: bool,
+) -> WalkBuilder {
+    let mut walk_builder = WalkBuilder::new(root);
+    if !respect_ignore_files {
+        walk_builder.standard_filters(false);
+    } else {
+        // Honour .gitignore even outside a git repository; skip the
+        // machine-global gitignore for predictable results.
+        walk_builder.require_git(false);
+        walk_builder.git_global(false);
+    }
+    // Hidden-file skipping is independent of ignore-file handling.
+    walk_builder.hidden(!include_hidden);
+    walk_builder.sort_by_file_path(|a, b| a.cmp(b));
+    walk_builder
 }
 
 /// Executes the search on the worker thread: streams the tree, searches each
@@ -241,21 +284,11 @@ fn run_search(
         .binary_detection(BinaryDetection::quit(b'\0'))
         .build();
 
-    let mut walk_builder = WalkBuilder::new(&root);
-    if !options.respect_ignore_files {
-        walk_builder.standard_filters(false);
-    } else {
-        // Honour .gitignore even outside a git repository; skip the
-        // machine-global gitignore for predictable results.
-        walk_builder.require_git(false);
-        walk_builder.git_global(false);
-    }
-    // Hidden-file skipping is independent of ignore-file handling.
-    walk_builder.hidden(!options.include_hidden);
+    let mut walk_builder =
+        build_walk_builder(&root, options.respect_ignore_files, options.include_hidden);
     if let Some(overrides) = overrides {
         walk_builder.overrides(overrides);
     }
-    walk_builder.sort_by_file_path(|a, b| a.cmp(b));
 
     for entry in walk_builder.build() {
         if run.stop_requested() {
@@ -482,7 +515,7 @@ fn send_event(run: &mut SearchRun, event: SearchEvent) -> bool {
 /// Files whose content starts with a UTF-16 byte-order mark are never treated
 /// as binary: their NUL bytes are consumed by the searcher's BOM sniffing and
 /// transcoding, and the file is searched as text.
-fn file_is_binary(path: &Path, cancelled: &AtomicBool) -> io::Result<bool> {
+pub(crate) fn file_is_binary(path: &Path, cancelled: &AtomicBool) -> io::Result<bool> {
     let mut file = File::open(path)?;
     let mut header = [0u8; 2];
     let mut header_len = 0;
