@@ -61,6 +61,7 @@ pub use blank_ops::{
     collapse_blank_lines, remove_blank_lines, remove_empty_lines, trim_all_whitespace,
     trim_leading_whitespace,
 };
+pub use braces::matching_brace;
 pub use encoding::{Detection, Encoding, detect_encoding};
 pub use error::DocumentError;
 pub use line_ending::{LineEnding, LineEndingCensus};
@@ -76,6 +77,7 @@ pub use transform::{
 };
 
 mod blank_ops;
+mod braces;
 mod document;
 mod encoding;
 mod error;
