@@ -1613,7 +1613,11 @@ impl AppShell {
                 .line_number(preferences.editor.show_line_numbers)
                 .soft_wrap(preferences.editor.word_wrap)
                 .show_whitespaces(preferences.editor.show_whitespace)
-                .folding(true);
+                .folding(true)
+                // The editor's built-in search panel answers the Search and
+                // Replace actions (Ctrl+F / Ctrl+H): find, replace, whole
+                // word, and match case, matching as the query is typed.
+                .searchable(true);
             if let Some(language) = language {
                 state = state.language(language.highlighter());
             }
@@ -1765,7 +1769,8 @@ impl AppShell {
                                 .line_number(self.preferences.editor.show_line_numbers)
                                 .soft_wrap(self.preferences.editor.word_wrap)
                                 .show_whitespaces(self.preferences.editor.show_whitespace)
-                                .folding(true);
+                                .folding(true)
+                                .searchable(true);
                             state.set_value(String::new(), window, cx);
                             state
                         }),

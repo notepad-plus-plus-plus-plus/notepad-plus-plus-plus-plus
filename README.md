@@ -89,10 +89,10 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 
 - [x] Find in Files engine: literal and regex modes, case and whole-word matching, include/exclude filters, ignore-file rules, context lines, result caps
 - [x] Bounded, streaming search results with cancellation and per-file grouping
-- [x] Find dialog in the editor UI (current document, editor search panel: find, replace, whole word, match case)
+- [x] Find dialog in the editor UI (current document, editor search panel: find, replace, whole word, match case; the panel is reachable through the Search and Replace actions)
 - [x] Find in Files in the editor UI (Search → Find in Files, with directory, filters, and match flags)
 - [x] Find Next / Find Previous
-- [ ] Incremental search (as-you-type)
+- [x] Incremental search (Ctrl+F opens the editor's search panel; matches update as the query is typed, with whole-word and match-case toggles)
 - [x] Replace and Replace All in the current document
 - [x] Count All in the current document (literal, case-insensitive term)
 - [x] Mark All (literal, case-insensitive term, gutter marks) plus Clear All Marks
