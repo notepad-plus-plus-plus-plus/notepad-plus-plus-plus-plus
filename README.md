@@ -148,7 +148,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] User Defined Languages (UDL): custom syntax definitions
 - [ ] Auto-completion: word completion, function hints, API files
 - [x] Comment/uncomment toggling per language (Ctrl+Q, mixed selection like the reference)
-- [ ] Brace matching and highlighting
+- [x] Brace matching and highlighting (both brackets of the pair at the caret fill while the caret is adjacent; Go to Matching Brace jumps or selects the pair)
 - [ ] Function call tips
 - [ ] Export source as RTF/HTML
 
