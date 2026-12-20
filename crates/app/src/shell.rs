@@ -9,6 +9,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Local};
@@ -51,6 +52,8 @@ use npp_settings::{
     LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
     ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
+
+use crate::watch::{FileStamp, FileWatchEvent, SharedWatchRegistry, WatchRegistry, run_watcher};
 
 // Actions dispatched by the menu bar and keyboard shortcuts.
 actions!(
@@ -879,6 +882,8 @@ const REPLACE_RESULT_FILE_CAP: usize = 200;
 const EVENT_BATCH: usize = 256;
 /// How long the event bridge sleeps when the engine channel is empty.
 const BRIDGE_POLL_INTERVAL: Duration = Duration::from_millis(60);
+/// How often the file watcher re-stats the open documents' files.
+const WATCH_POLL_INTERVAL: Duration = Duration::from_millis(1500);
 /// Fixed height of the bottom-docked results panels.
 const RESULTS_PANEL_HEIGHT: f32 = 280.0;
 
@@ -1354,6 +1359,9 @@ pub struct AppShell {
     preferences: Preferences,
     session: SessionState,
     session_store: Option<SessionStore>,
+    /// The open files' last-known on-disk identity, shared with the watcher
+    /// thread. Empty when nothing is open.
+    watch_registry: SharedWatchRegistry,
     /// Suppresses the modified flag while a buffer is being replaced
     /// programmatically (open, new, restore).
     restoring: bool,
@@ -1399,6 +1407,15 @@ impl AppShell {
             cx.new(|cx| InputState::new(window, cx).placeholder("Excluded filters"));
         let menu_bar = AppMenuBar::new(cx);
 
+        // Watches the open files for changes made outside the editor: the
+        // registry starts empty and fills from the tab set below.
+        let (watch_tx, watch_rx) = std::sync::mpsc::channel();
+        let watch_registry: SharedWatchRegistry = Arc::new(Mutex::new(WatchRegistry::new()));
+        {
+            let registry = watch_registry.clone();
+            std::thread::spawn(move || run_watcher(registry, watch_tx, WATCH_POLL_INTERVAL));
+        }
+
         // The saved zoom applies to the whole window from the first frame.
         let zoom_level = preferences
             .editor
@@ -1432,6 +1449,7 @@ impl AppShell {
             preferences,
             session,
             session_store,
+            watch_registry,
             restoring: false,
             zoom_level,
         };
@@ -1447,6 +1465,31 @@ impl AppShell {
         for index in 0..shell.tabs.len() {
             shell.restore_session_bookmarks(index, cx);
         }
+
+        shell.sync_watch_registry();
+
+        // Forwards watcher events into the shell: one real file change
+        // becomes one prompt, drained between short async sleeps like the
+        // search bridge. The receiving end lives in this loop; the watcher
+        // thread stops when the application exits.
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                match watch_rx.try_recv() {
+                    Ok(event) => {
+                        this.update_in(cx, |shell, window, cx| {
+                            shell.handle_watch_event(event, window, cx);
+                        })
+                        .ok();
+                    }
+                    Err(TryRecvError::Empty) => {}
+                    Err(TryRecvError::Disconnected) => return,
+                }
+                cx.background_executor()
+                    .timer(WATCH_POLL_INTERVAL / 4)
+                    .await;
+            }
+        })
+        .detach();
 
         shell
     }
@@ -1752,6 +1795,7 @@ impl AppShell {
         // The bookmarks the session remembered for this file come back with
         // the document; lines the file no longer has are dropped.
         self.restore_session_bookmarks(index, cx);
+        self.sync_watch_registry();
         cx.notify();
     }
 
@@ -1874,6 +1918,128 @@ impl AppShell {
         {
             eprintln!("could not save session state: {error}");
         }
+        self.sync_watch_registry();
+    }
+
+    /// Re-points the watcher at exactly the files the open tabs hold.
+    ///
+    /// Files no longer open stop being watched and files opened since the
+    /// last call start being watched from their current on-disk state;
+    /// stamps of files that stayed open are left alone, so a change the
+    /// watcher has not scanned yet cannot be masked by an unrelated
+    /// open/close. An explicit save refreshes its own stamp through
+    /// [`Self::refresh_watch_stamp`] instead.
+    fn sync_watch_registry(&mut self) {
+        let open: std::collections::BTreeSet<PathBuf> = self.open_paths().into_iter().collect();
+        if let Ok(mut registry) = self.watch_registry.lock() {
+            for path in registry.watched_paths() {
+                if !open.contains(&path) {
+                    registry.remove(&path);
+                }
+            }
+            for path in open {
+                if registry.stamp(&path).is_none() {
+                    registry.insert(path);
+                }
+            }
+        }
+    }
+
+    /// Records the file's current on-disk identity as the watcher baseline.
+    ///
+    /// Called after the application itself wrote the file (a save), so the
+    /// watcher does not report the application's own write as an external
+    /// change, and when the user chooses to keep an externally changed
+    /// version, so the same change is not reported again.
+    fn refresh_watch_stamp(&mut self, path: &Path) {
+        if let Ok(mut registry) = self.watch_registry.lock() {
+            registry.set_stamp(path.to_path_buf(), FileStamp::of(path));
+        }
+    }
+
+    /// Acts on one file change the watcher thread observed.
+    ///
+    /// A modified file asks whether to reload it or keep the editor's
+    /// version, like the reference's change notification; a removed file
+    /// asks whether to close its tab or keep the buffer. Files nobody has
+    /// open are ignored, and tabs with the file already gone are skipped.
+    fn handle_watch_event(
+        &mut self,
+        event: FileWatchEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = event.path().to_path_buf();
+        let index = self.tabs.iter().position(|tab| {
+            tab.document
+                .as_ref()
+                .is_some_and(|document| document.path == path)
+        });
+        let Some(index) = index else {
+            return;
+        };
+
+        match event {
+            FileWatchEvent::Modified(_) => {
+                let modified = self.tabs[index].modified;
+                let (message, detail) = if modified {
+                    (
+                        "This file has changed on disk.".to_string(),
+                        Some("This tab has unsaved changes. Reloading the file discards them."),
+                    )
+                } else {
+                    (
+                        "This file has changed on disk. Reload it?".to_string(),
+                        None,
+                    )
+                };
+                let receiver = window.prompt(
+                    PromptLevel::Warning,
+                    &message,
+                    detail,
+                    &["Keep", "Reload"],
+                    cx,
+                );
+                cx.spawn_in(window, async move |this, cx| {
+                    if receiver.await == Ok(1) {
+                        this.update_in(cx, |shell, window, cx| {
+                            shell.reload_tab(index, window, cx);
+                        })
+                        .ok();
+                    } else {
+                        this.update(cx, |shell, _cx| {
+                            shell.refresh_watch_stamp(&path);
+                        })
+                        .ok();
+                    }
+                })
+                .detach();
+            }
+            FileWatchEvent::Removed(_) => {
+                let receiver = window.prompt(
+                    PromptLevel::Warning,
+                    "This file was removed on disk.",
+                    None,
+                    &["Keep", "Close"],
+                    cx,
+                );
+                cx.spawn_in(window, async move |this, cx| {
+                    if receiver.await == Ok(1) {
+                        this.update_in(cx, |shell, window, cx| {
+                            shell.close_tab(index, window, cx);
+                        })
+                        .ok();
+                    } else {
+                        this.update(cx, |shell, _cx| {
+                            shell.refresh_watch_stamp(&path);
+                        })
+                        .ok();
+                    }
+                })
+                .detach();
+            }
+        }
+        cx.notify();
     }
 
     /// Runs `proceed` immediately when the tab at `index` has no unsaved
@@ -2001,12 +2167,22 @@ impl AppShell {
     /// buffer's encoding setting), while an auto-detected file is detected
     /// fresh from the new bytes. The recent-files list is untouched.
     fn reload_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(document) = self.opened().cloned() else {
+        let index = self.active;
+        self.reload_tab(index, window, cx);
+    }
+
+    /// Re-reads the tab at `index` from its file, asking about unsaved
+    /// changes first like Reload from Disk. The file is decoded the way it
+    /// was read, so an explicit encoding selection survives the reload.
+    /// The watcher also reuses this for its Reload answer.
+    fn reload_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = self.tabs[index].document.clone() else {
             return;
         };
         let path = document.path.clone();
         let selected = document.selected;
-        self.confirm_discard_changes(
+        self.confirm_discard_changes_for(
+            index,
             move |shell, window, cx| {
                 let loaded = std::fs::read(&path).map_err(|error| {
                     format!("could not read {}: {error}", path.display()).into_boxed_str()
@@ -2025,7 +2201,6 @@ impl AppShell {
                     Ok(new_document) => {
                         let detection = new_document.detection();
                         let rope = new_document.into_rope();
-                        let index = shell.active;
                         shell.load_tab_content(
                             index,
                             rope.to_string(),
@@ -3455,6 +3630,7 @@ impl AppShell {
                 self.tabs[index].census = census_for(&census_rope);
                 self.tabs[index].stats = document_stats(&census_rope);
                 self.record_recent(path, cx);
+                self.refresh_watch_stamp(path);
                 cx.notify();
             }
             Err(error) => {

@@ -23,5 +23,9 @@ npp-core = { path = "../core" }
 npp-search = { path = "../search" }
 npp-settings = { path = "../settings" }
 
+[dev-dependencies]
+# The file-watcher tests create temporary files to watch.
+tempfile = "3"
+
 [lints]
 workspace = true

@@ -2,6 +2,7 @@
 //! the main window.
 
 mod shell;
+mod watch;
 
 use std::env;
 use std::path::{Path, PathBuf};
