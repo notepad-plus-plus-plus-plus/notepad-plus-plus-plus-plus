@@ -55,7 +55,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Drag & drop files onto the window
 - [ ] Folder as Workspace panel
 - [ ] Workspace and project panels
-- [ ] Read-only mode and per-file locking
+- [x] Read-only mode (Edit → Read-Only, per document, session-only)
 - [ ] Print and print preview (color printing, line numbers, header/footer options)
 - [ ] File association configuration
 - [ ] Document write-protection warnings on save

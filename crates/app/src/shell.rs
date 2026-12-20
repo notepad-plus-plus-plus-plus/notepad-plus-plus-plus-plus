@@ -87,6 +87,9 @@ actions!(
         // level 2 every candidate inside a level-1 candidate, and so on.
         FoldAll,
         UnfoldAll,
+        // Read-only mode (Edit menu). A per-session flag on the active
+        // document: the buffer refuses edits until it is cleared.
+        ToggleReadOnly,
         // Case conversions and whole-buffer text operations (Edit menu).
         Uppercase,
         Lowercase,
@@ -535,6 +538,7 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
                 MenuItem::action("Toggle Line Comment", ToggleLineComment),
+                MenuItem::action("Read-Only", ToggleReadOnly),
                 MenuItem::action("Column Editor…", OpenColumnEditor),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
@@ -957,6 +961,9 @@ struct DocumentTab {
     /// The encoding an untitled document converts to before it has a path;
     /// the next save applies it, and opening a file clears it.
     pending_encoding: Option<EncodingChoice>,
+    /// Whether this tab refuses edits (Edit → Read-Only). A per-session
+    /// flag on the buffer; it is not written to disk or to the session.
+    read_only: bool,
     modified: bool,
     census: LineEndingCensus,
     /// Line, word, and character totals shown in the status bar.
@@ -1472,6 +1479,7 @@ impl AppShell {
             document: startup.opened.clone(),
             language: None,
             pending_encoding: None,
+            read_only: false,
             modified: false,
             census,
             stats,
@@ -1614,6 +1622,7 @@ impl AppShell {
                         document: None,
                         language: None,
                         pending_encoding: None,
+                        read_only: false,
                         modified: false,
                         census: LineEndingCensus::default(),
                         stats: DocumentStats::default(),
@@ -3420,6 +3429,20 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Switches the active document between editable and read-only modes.
+    ///
+    /// The flag lives on the tab (and on the editor buffer) for the running
+    /// session, like the reference's Edit → Set Read-Only command; it is
+    /// not persisted to disk or to the saved session.
+    fn toggle_read_only(&mut self, cx: &mut Context<Self>) {
+        let read_only = !self.tab().read_only;
+        self.tab_mut().read_only = read_only;
+        self.editor().update(cx, |state, cx| {
+            state.set_readonly(read_only, cx);
+        });
+        cx.notify();
+    }
+
     /// Switches between the dark and light colour schemes and persists the
     /// choice. Like the reference's dark-mode toolbar toggle, an explicit
     /// switch replaces the startup System preference until the user picks
@@ -4312,6 +4335,9 @@ impl AppShell {
         if tab.modified {
             left = left.child("Modified");
         }
+        if tab.read_only {
+            left = left.child("Read-Only");
+        }
         left = left.child(format!(
             "{} lines · {} words · {} chars",
             tab.stats.lines, tab.stats.words, tab.stats.chars
@@ -4756,6 +4782,7 @@ impl Render for AppShell {
                 this.toggle_show_whitespace(window, cx)
             }))
             .on_action(cx.listener(|this, _: &ToggleDarkMode, _, cx| this.toggle_dark_mode(cx)))
+            .on_action(cx.listener(|this, _: &ToggleReadOnly, _, cx| this.toggle_read_only(cx)))
             .on_action(cx.listener(|this, _: &FoldAll, _, cx| {
                 this.editor().update(cx, |state, cx| state.fold_all(cx));
                 cx.notify();
