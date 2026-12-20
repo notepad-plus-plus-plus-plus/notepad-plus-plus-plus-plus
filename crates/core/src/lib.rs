@@ -65,7 +65,7 @@ pub use blank_ops::{
 pub use braces::matching_brace;
 pub use encoding::{Detection, Encoding, detect_encoding};
 pub use error::DocumentError;
-pub use indent::{IndentUnit, decrease_indent, increase_indent};
+pub use indent::{IndentUnit, decrease_indent, increase_indent, spaces_to_tabs, tabs_to_spaces};
 pub use line_ending::{LineEnding, LineEndingCensus};
 pub use line_ops::{
     delete_lines, duplicate_lines, insert_blank_line_above, insert_blank_line_below, join_lines,

@@ -112,6 +112,101 @@ fn remove_one_indent(line_text: &str, space_width: usize) -> &str {
     }
 }
 
+/// The tab width the conversion commands work with; a zero width is
+/// nonsense and gets one space per tab instead of dividing by nothing.
+fn tab_width(width: usize) -> usize {
+    width.max(1)
+}
+
+/// Expands every tab in the document into spaces, keeping the following
+/// character on the same tab-stop column: a tab advances to the next
+/// multiple of `width`, so a tab at column 2 with width 4 becomes two
+/// spaces and one at column 4 becomes four.
+///
+/// This is the Blank Operations "Tab to Space" command. The result aligns
+/// exactly like the tabbed text under the same tab width — round-tripping
+/// the other command's output reproduces the leading layout, while tabs
+/// inside a line keep the visual position of everything after them.
+pub fn tabs_to_spaces(rope: &Rope, width: usize) -> Rope {
+    let width = tab_width(width);
+    rewrite_lines(rope, 0, usize::MAX, |line| {
+        let mut out = String::with_capacity(line.len());
+        let mut column = 0usize;
+        for character in line.chars() {
+            match character {
+                '\t' => {
+                    let run = width - (column % width);
+                    out.push_str(&" ".repeat(run));
+                    column += run;
+                }
+                _ => {
+                    out.push(character);
+                    column += 1;
+                }
+            }
+        }
+        out
+    })
+}
+
+/// Compresses runs of spaces into tabs.
+///
+/// With `leading_only` (Blank Operations "Space to Tab (Leading)") only the
+/// whitespace before a line's first other character converts, which is what
+/// indentation normally wants; otherwise ("Space to Tab (All)") every
+/// aligned run of `width` spaces anywhere in the line becomes a tab. A
+/// space run that does not start on a tab stop cannot round-trip through a
+/// tab, so it is left as spaces — the conversion never shifts a following
+/// character onto a different column.
+pub fn spaces_to_tabs(rope: &Rope, width: usize, leading_only: bool) -> Rope {
+    let width = tab_width(width);
+    rewrite_lines(rope, 0, usize::MAX, |line| {
+        let mut out = String::with_capacity(line.len());
+        let mut column = 0usize;
+        let mut chars = line.chars().peekable();
+        let mut leading = true;
+        while let Some(character) = chars.next() {
+            match character {
+                ' ' => {
+                    let mut run = 1usize;
+                    while chars.peek() == Some(&' ') {
+                        chars.next();
+                        run += 1;
+                    }
+                    // A run can compress only from a tab stop: an aligned
+                    // stretch of width spaces becomes one tab per width.
+                    while run >= width && column.is_multiple_of(width) {
+                        out.push('\t');
+                        column += width;
+                        run -= width;
+                    }
+                    out.push_str(&" ".repeat(run));
+                    column += run;
+                    leading = false;
+                }
+                '\t' => {
+                    out.push('\t');
+                    column += width - (column % width);
+                }
+                _ => {
+                    out.push(character);
+                    column += 1;
+                    leading = false;
+                }
+            }
+            if leading_only && !leading {
+                // Everything after the line's first real character is off
+                // limits; copy the rest verbatim.
+                for rest in chars {
+                    out.push(rest);
+                }
+                break;
+            }
+        }
+        out
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,5 +306,78 @@ mod tests {
             decrease_indent(&text, 0, 0, IndentUnit::Tab).to_string(),
             ""
         );
+    }
+
+    #[test]
+    fn tabs_expand_to_the_next_tab_stop() {
+        // Width 4: a tab in column 0 covers four, one after two spaces
+        // covers the remaining two.
+        let out = tabs_to_spaces(&rope("ab\tc\n\tx\n"), 4).to_string();
+        assert_eq!(out, "ab  c\n    x\n");
+    }
+
+    #[test]
+    fn tabs_expand_to_width_from_a_tab_stop() {
+        let out = tabs_to_spaces(&rope("\t\tx\n"), 4).to_string();
+        assert_eq!(out, "        x\n");
+    }
+
+    #[test]
+    fn tab_expansion_preserves_line_endings() {
+        let out = tabs_to_spaces(&rope("\ta\r\n\tb\n"), 2).to_string();
+        assert_eq!(out, "  a\r\n  b\n");
+    }
+
+    #[test]
+    fn zero_tab_width_still_expands() {
+        let out = tabs_to_spaces(&rope("\tx\n"), 0).to_string();
+        assert_eq!(out, " x\n");
+    }
+
+    #[test]
+    fn leading_space_runs_compress_to_tabs() {
+        let out = spaces_to_tabs(&rope("    a\n        b\n"), 4, true).to_string();
+        assert_eq!(out, "\ta\n\t\tb\n");
+    }
+
+    #[test]
+    fn partial_leading_runs_stay_spaces() {
+        // Two spaces cannot reach the next tab stop from column 0, and the
+        // two spaces after the tab start at column 2 — both stay spaces.
+        let out = spaces_to_tabs(&rope("  ab\n\t  c\n"), 4, true).to_string();
+        assert_eq!(out, "  ab\n\t  c\n");
+    }
+
+    #[test]
+    fn space_to_tab_leading_leaves_interior_runs_alone() {
+        let out = spaces_to_tabs(&rope("    a    b\n"), 4, true).to_string();
+        assert_eq!(out, "\ta    b\n");
+    }
+
+    #[test]
+    fn space_to_tab_all_converts_every_aligned_run() {
+        // "ab\t    cd": after the tab the run starts on column 4, a tab
+        // stop, so "all" compresses it; "leading" stops at the letter a
+        // and leaves interior runs as spaces.
+        let all = spaces_to_tabs(&rope("ab\t    cd\n"), 4, false).to_string();
+        assert_eq!(all, "ab\t\tcd\n");
+        let leading = spaces_to_tabs(&rope("ab\t    cd\n"), 4, true).to_string();
+        assert_eq!(leading, "ab\t    cd\n");
+    }
+
+    #[test]
+    fn misaligned_interior_runs_stay_spaces_even_in_all_mode() {
+        // "ab    " starts the run at column 2, not a tab stop.
+        let out = spaces_to_tabs(&rope("ab    cd\n"), 4, false).to_string();
+        assert_eq!(out, "ab    cd\n");
+    }
+
+    #[test]
+    fn tab_space_conversion_round_trips_leading_layout() {
+        let original = rope("\t\ta\n\tb\n");
+        let as_spaces = tabs_to_spaces(&original, 4);
+        assert_eq!(as_spaces.to_string(), "        a\n    b\n");
+        let back = spaces_to_tabs(&as_spaces, 4, true);
+        assert_eq!(back.to_string(), original.to_string());
     }
 }
