@@ -97,7 +97,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Count All in the current document (literal, case-insensitive term)
 - [x] Mark All (literal, case-insensitive term, gutter marks) plus Clear All Marks
 - [x] Search results panel (bottom dock, streaming results, click a match to jump; dockable layouts pending)
-- [x] Replace in Files (atomic per-file rewrites, streaming results, cancellation; undecodable files are skipped, not corrupted — a confirmation prompt is pending)
+- [x] Replace in Files (atomic per-file rewrites, streaming results, cancellation; undecodable files are skipped, not corrupted; a confirmation prompt names the directory and terms before any file is rewritten)
 - [ ] Find in Projects
 - [ ] Smart highlighting of all occurrences of the selected token (command-driven; automatic on selection pending an editor event)
 - [x] Highlight Occurrences: fill every occurrence of the token at the caret (toggle, capped like the other marks)

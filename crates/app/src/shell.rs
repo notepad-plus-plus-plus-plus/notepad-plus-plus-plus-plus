@@ -2889,9 +2889,10 @@ impl AppShell {
         self.bridge_search_events(rx, cx);
     }
 
-    /// Reads the dialog fields and starts a Replace in Files run. Files are
-    /// rewritten atomically by the engine; failures keep the originals and
-    /// are listed in the panel.
+    /// Reads the Replace in Files dialog fields and asks for confirmation
+    /// before touching the disk: the command rewrites every matching file
+    /// in the directory tree, so the reference's confirmation step stands
+    /// between the dialog and the engine.
     fn confirm_replace_in_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pattern = self.fif_pattern_input.read(cx).value().trim().to_string();
         if pattern.is_empty() {
@@ -2907,10 +2908,11 @@ impl AppShell {
         let replacement = self.fif_replacement_input.read(cx).value().to_string();
         let filters = self.fif_filters_input.read(cx).value().trim().to_string();
         let excluded = self.fif_excluded_input.read(cx).value().trim().to_string();
+        let mode = self.fif_mode();
         let options = ReplaceInFilesOptions {
-            pattern,
+            pattern: pattern.clone(),
             replacement,
-            mode: self.fif_mode(),
+            mode,
             case_sensitive: self.fif_case_sensitive,
             whole_word: self.fif_whole_word,
             include_globs: parse_filter_globs(&filters),
@@ -2919,6 +2921,42 @@ impl AppShell {
             include_hidden: false,
         };
 
+        // The confirmation names the scope so a wrong directory or filter
+        // is caught before any file is rewritten.
+        let detail = format!(
+            "Directory: {}\nFind what: {}\nReplace with: {}",
+            directory.display(),
+            pattern,
+            options.replacement
+        );
+        let receiver = window.prompt(
+            PromptLevel::Warning,
+            "Replace in Files rewrites matching files on disk. Continue?",
+            Some(&detail),
+            &["Cancel", "Replace All"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if receiver.await == Ok(1) {
+                this.update_in(cx, |shell, window, cx| {
+                    shell.start_replace_in_files(directory, options, window, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Spawns the Replace in Files engine for confirmed options and opens
+    /// the streaming results panel. Files are rewritten atomically by the
+    /// engine; failures keep the originals and are listed in the panel.
+    fn start_replace_in_files(
+        &mut self,
+        directory: PathBuf,
+        options: ReplaceInFilesOptions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (rx, handle) = match spawn_replace_in_files(directory, options) {
             Ok(pair) => pair,
             Err(error) => {
