@@ -72,6 +72,18 @@
 //! clamped instead of panicking. [`SearchDirection`] names the two
 //! directions for callers that model next/previous commands.
 //!
+//! # Replace in Files
+//!
+//! [`spawn_replace_in_files`] applies an in-file replacement across a whole
+//! directory tree with the same matching semantics and traversal rules as
+//! Find in Files. Every rewritten file is saved atomically (temporary file
+//! in the destination directory, flush, then rename over the original), and
+//! files that cannot be decoded exactly (invalid UTF-8, BOM-less UTF-16,
+//! legacy encodings) are skipped and counted instead of lossily
+//! transcoded. Per-file results stream through the same bounded-channel
+//! design; files without matches are never touched. See the
+//! [`replace_files`] module for the full contract.
+//!
 //! # Traversal, ignore files, and binary files
 //!
 //! Traversal streams the tree with `ignore::WalkBuilder`; no full file list is
@@ -125,6 +137,7 @@ mod collector;
 mod engine;
 mod error;
 mod model;
+mod replace_files;
 
 pub use buffer::{
     BufferMatch, BufferQuery, ReplaceResult, SearchDirection, count_matches, find_in_buffer,
@@ -137,4 +150,8 @@ pub use model::{
     CHANNEL_BOUND, CHANNEL_FULL_TIMEOUT, MAX_CONTEXT_LINES, MAX_LINE_BYTES, MAX_LINE_CHARS,
     MAX_SUBMATCHES_PER_LINE, SearchEvent, SearchHandle, SearchMatch, SearchMode, SearchOptions,
     SearchSummary,
+};
+pub use replace_files::{
+    MAX_REPLACE_FILE_BYTES, ReplaceEvent, ReplaceFileResult, ReplaceInFilesOptions, ReplaceOutcome,
+    ReplaceSkip, ReplaceSummary, spawn_replace_in_files,
 };

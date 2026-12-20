@@ -5,10 +5,12 @@ use std::path::PathBuf;
 /// Errors that can prevent a search from starting.
 ///
 /// The engine never surfaces per-file errors mid-run: unreadable or malformed
-/// files are skipped during traversal. Only the validations performed by
-/// [`crate::spawn_search`] before the worker starts, and the validations
-/// performed by [`crate::find_in_buffer`] / [`crate::replace_in_buffer`]
-/// before scanning, produce `SearchError`.
+/// files are skipped during traversal (Replace in Files reports them as
+/// [`crate::ReplaceOutcome::Failed`] outcomes instead). Only the validations
+/// performed by [`crate::spawn_search`] and [`crate::spawn_replace_in_files`]
+/// before the worker starts, and the validations performed by
+/// [`crate::find_in_buffer`] / [`crate::replace_in_buffer`] before scanning,
+/// produce `SearchError`.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SearchError {

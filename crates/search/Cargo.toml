@@ -14,6 +14,9 @@ ignore = "0.4"
 # Same pin as npp-core: in-buffer search and replace operate on the editor's
 # rope without materializing the document.
 ropey = { version = "=2.0.0-beta.1", features = ["metric_chars"] }
+# Atomic rewrites for Replace in Files: temporary files in the destination
+# directory, flushed and renamed over the original.
+tempfile = "3"
 thiserror = "2"
 
 [dev-dependencies]
