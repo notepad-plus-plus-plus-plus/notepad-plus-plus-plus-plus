@@ -44,7 +44,8 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Last-session restore (reopens the previous document at startup)
 - [x] Command-line file arguments (a path passed on the command line opens)
 - [x] Save back in the format the file was loaded with (encoding and BOM kept)
-- [ ] Save All, Save Copy, Rename, Close, Close All, Close All But This
+- [x] Close, Save a Copy As, and Rename
+- [ ] Save All, Close All, Close All But This (multi-tab document handling)
 - [ ] Multi-tab document interface (tab bar, tab colors, tab locking, vertical tabs)
 - [x] Reload from disk (File → Reload from Disk, with an unsaved-changes prompt)
 - [ ] External change detection (file watching)
@@ -73,11 +74,12 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Case conversion: title case, sentence case, inverted
 - [x] Sort lines ascending / descending; remove duplicate lines
 - [x] Sort lines integer and decimal (plus reverse, shuffle, and by-length orders)
-- [ ] Insert date and time, insert file path
+- [x] Insert date and time (short, long, and customized format), insert file path and file name
 - [ ] Clipboard history and paste special
 - [ ] Character panel and character insertion
 - [ ] URL detection with clickable links
-- [ ] Smart indent, line indent increase/decrease (tab / space conversion)
+- [x] Line indent increase / decrease (tab or space units, from the saved preferences)
+- [ ] Smart indent, tab / space conversion
 - [ ] Ghost typing (scripted typing playback)
 - [ ] Virtual space editing in column mode
 
@@ -90,7 +92,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Incremental search (as-you-type)
 - [x] Replace and Replace All in the current document
 - [x] Count All in the current document (literal, case-insensitive term)
-- [ ] Mark All
+- [x] Mark All (literal, case-insensitive term, gutter marks) plus Clear All Marks
 - [ ] Replace in Files (with confirmation and undo-safe batching)
 - [ ] Find in Projects
 - [ ] Search result panel (dockable, double-click to jump)
@@ -129,8 +131,8 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] LF, CRLF, and CR line-ending preservation, including mixed endings
 - [x] Optional line-ending normalization as an explicit save choice
 - [ ] Broader legacy encoding set (ANSI/Windows-1252 and other code pages)
-- [ ] Re-open with a different encoding
-- [ ] Save with an explicitly chosen encoding via dialog
+- [x] Re-open with a different encoding
+- [x] Save in an explicitly chosen encoding (Encoding → Convert to; takes effect at the next save)
 - [ ] Character encoding panel and hex value insertion
 
 ### Syntax highlighting and languages
@@ -164,9 +166,9 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 
 ### Tools
 
-- [ ] MD5 / SHA-1 / SHA-256 hash generation
-- [ ] URL encode/decode, Base64 encode/decode
-- [ ] HEX/ASCII conversion tools
+- [x] MD5 / SHA-1 / SHA-256 / SHA-512 hash generation (Generate dialog, and selection into clipboard)
+- [x] URL encode/decode, Base64 encode/decode (results shown and copied to the clipboard)
+- [x] HEX/ASCII conversion tools
 - [ ] Hex editor view
 - [ ] IPv4/IPv6 and color conversion utilities
 
