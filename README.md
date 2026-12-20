@@ -121,9 +121,9 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Synchronized vertical/horizontal scrolling between views
 - [ ] Document Map (minimap)
 - [ ] Function List panel
-- [ ] Find results panel in the UI
+- [x] Find results panel in the UI (bottom dock of the Find in Files / Replace in Files panels)
 - [ ] Full screen, always-on-top, post-it mode
-- [ ] Document switcher (Window dialog)
+- [x] Document switcher (Window dialog, Window → Windows…, Alt+W)
 - [ ] Customizable toolbar
 
 ### Encoding and line endings
