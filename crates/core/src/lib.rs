@@ -5,8 +5,10 @@
 //! This crate owns everything a document needs before it reaches the editor
 //! UI: decoding bytes into text, detecting encodings and byte-order marks,
 //! counting line endings, transforming text on demand (case, whitespace,
-//! blank lines, line order, line endings), summarizing documents, and saving
-//! text back to disk safely. It does not depend on GPUI.
+//! blank lines, line order, line endings), editing lines as units
+//! (duplicating, deleting, moving, joining, splitting, blank insertion),
+//! summarizing documents, and saving text back to disk safely. It does not
+//! depend on GPUI.
 //!
 //! # One rope per document
 //!
@@ -56,15 +58,21 @@
 //! materializing the text.
 
 pub use blank_ops::{
-    collapse_blank_lines, remove_blank_lines, trim_all_whitespace, trim_leading_whitespace,
+    collapse_blank_lines, remove_blank_lines, remove_empty_lines, trim_all_whitespace,
+    trim_leading_whitespace,
 };
 pub use encoding::{Detection, Encoding, detect_encoding};
 pub use error::DocumentError;
 pub use line_ending::{LineEnding, LineEndingCensus};
+pub use line_ops::{
+    delete_lines, duplicate_lines, insert_blank_line_above, insert_blank_line_below, join_lines,
+    line_count, move_lines_down, move_lines_up, split_lines,
+};
 pub use stats::{DocumentStats, document_stats};
 pub use transform::{
-    SortOptions, SortOrder, convert_line_endings, remove_duplicate_lines, sort_lines, to_lower,
-    to_upper, trim_trailing_whitespace,
+    DecimalSeparator, SortMode, SortOptions, SortOrder, convert_line_endings,
+    remove_duplicate_lines, sort_lines, sort_lines_decimal, to_invert_case, to_lower,
+    to_random_case, to_sentence_case, to_title_case, to_upper, trim_trailing_whitespace,
 };
 
 mod blank_ops;
@@ -72,6 +80,7 @@ mod document;
 mod encoding;
 mod error;
 mod line_ending;
+mod line_ops;
 mod stats;
 mod transform;
 
