@@ -237,7 +237,18 @@ fn main() {
 
         gpui_kit::open_window(options, cx, move |window, cx| {
             let session_store = SessionStore::user_default().ok();
-            cx.new(|cx| AppShell::new(startup, preferences, session, session_store, window, cx))
+            let backup = npp_settings::BackupStore::user_default().ok();
+            cx.new(|cx| {
+                AppShell::new(
+                    startup,
+                    preferences,
+                    session,
+                    session_store,
+                    backup,
+                    window,
+                    cx,
+                )
+            })
         })
         .detach_and_log_err(cx);
     });

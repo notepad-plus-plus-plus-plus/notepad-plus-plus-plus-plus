@@ -8,9 +8,10 @@
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local};
 
@@ -49,8 +50,8 @@ use npp_search::{
     SearchOptions, count_matches, find_in_buffer, spawn_replace_in_files, spawn_search,
 };
 use npp_settings::{
-    LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
-    ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
+    BackupStore, LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
+    SnapshotDocument, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
 
 use crate::watch::{FileStamp, FileWatchEvent, SharedWatchRegistry, WatchRegistry, run_watcher};
@@ -884,8 +885,31 @@ const EVENT_BATCH: usize = 256;
 const BRIDGE_POLL_INTERVAL: Duration = Duration::from_millis(60);
 /// How often the file watcher re-stats the open documents' files.
 const WATCH_POLL_INTERVAL: Duration = Duration::from_millis(1500);
+/// Counts generated snapshot keys. Uniqueness within a run is all a key
+/// needs: a recovered tab keeps the key of its old snapshots.
+static SNAPSHOT_KEY_COUNTER: AtomicU64 = AtomicU64::new(1);
 /// Fixed height of the bottom-docked results panels.
 const RESULTS_PANEL_HEIGHT: f32 = 280.0;
+
+/// The document-core encoding with this display label, used to decode the
+/// encoding metadata of a crash-recovery snapshot.
+fn encoding_from_label(label: &str) -> Option<Encoding> {
+    let all = [
+        Encoding::Utf8,
+        Encoding::Utf16Le,
+        Encoding::Utf16Be,
+        Encoding::Latin1,
+        Encoding::Windows1252,
+        Encoding::Windows1250,
+        Encoding::Windows1251,
+        Encoding::Koi8R,
+        Encoding::ShiftJis,
+        Encoding::EucKr,
+        Encoding::Gbk,
+        Encoding::Big5,
+    ];
+    all.into_iter().find(|encoding| encoding.label() == label)
+}
 
 /// Splits the reference's filter box contents into glob patterns: entries
 /// are separated by whitespace or commas, and empty entries are dropped.
@@ -969,6 +993,10 @@ struct DocumentTab {
     /// Whether this tab refuses edits (Edit → Read-Only). A per-session
     /// flag on the buffer; it is not written to disk or to the session.
     read_only: bool,
+    /// The crash-recovery snapshot key this tab writes under, assigned on
+    /// the first snapshot pass that needs one. `None` for tabs with nothing
+    /// unsaved and for files whose work has been saved since.
+    snapshot_key: Option<String>,
     modified: bool,
     census: LineEndingCensus,
     /// Line, word, and character totals shown in the status bar.
@@ -1362,6 +1390,9 @@ pub struct AppShell {
     /// The open files' last-known on-disk identity, shared with the watcher
     /// thread. Empty when nothing is open.
     watch_registry: SharedWatchRegistry,
+    /// Crash-recovery snapshots of unsaved buffers. `None` when the
+    /// platform has no usable configuration directory.
+    backup: Option<BackupStore>,
     /// Suppresses the modified flag while a buffer is being replaced
     /// programmatically (open, new, restore).
     restoring: bool,
@@ -1378,6 +1409,7 @@ impl AppShell {
         preferences: Preferences,
         session: SessionState,
         session_store: Option<SessionStore>,
+        backup: Option<BackupStore>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -1450,6 +1482,7 @@ impl AppShell {
             session,
             session_store,
             watch_registry,
+            backup,
             restoring: false,
             zoom_level,
         };
@@ -1491,6 +1524,74 @@ impl AppShell {
         })
         .detach();
 
+        // Crash recovery: snapshots a previous run left behind mean it did
+        // not end cleanly. The user decides before anything is restored.
+        if let Some(backup) = shell.backup.clone() {
+            let snapshots = backup.load_all();
+            if !snapshots.is_empty() {
+                let count = snapshots.len();
+                let receiver = window.prompt(
+                    PromptLevel::Info,
+                    &format!("Unsaved work from the previous session was found ({count} buffer(s)). Restore it?"),
+                    None,
+                    &["Discard", "Restore"],
+                    cx,
+                );
+                cx.spawn_in(window, async move |this, cx| {
+                    let restore = receiver.await == Ok(1);
+                    this.update_in(cx, |shell, window, cx| {
+                        if restore {
+                            shell.restore_snapshots(snapshots, window, cx);
+                        } else if let Some(backup) = shell.backup.clone() {
+                            let _ = backup.clear_all();
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+        }
+
+        // The snapshot pass: every interval, buffers with unsaved work are
+        // written to the backup directory off the UI thread; buffers whose
+        // work has been saved since the last pass drop their snapshots.
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let interval = this
+                    .update(cx, |shell, _cx| {
+                        Duration::from_secs(u64::from(
+                            shell.preferences.general.snapshot_interval_seconds,
+                        ))
+                    })
+                    .unwrap_or(Duration::from_secs(130));
+                cx.background_executor().timer(interval).await;
+
+                let Some(backup) = this
+                    .update(cx, |shell, _cx| shell.backup.clone())
+                    .ok()
+                    .flatten()
+                else {
+                    return;
+                };
+                let work = this
+                    .update_in(cx, |shell, _window, cx| shell.collect_snapshots(cx))
+                    .ok();
+                if let Some((documents, removed)) = work {
+                    cx.background_executor()
+                        .spawn(async move {
+                            for key in removed {
+                                let _ = backup.remove(&key);
+                            }
+                            for document in documents {
+                                let _ = backup.save(&document);
+                            }
+                        })
+                        .detach();
+                }
+            }
+        })
+        .detach();
+
         shell
     }
 
@@ -1528,6 +1629,7 @@ impl AppShell {
             language: None,
             pending_encoding: None,
             read_only: false,
+            snapshot_key: None,
             modified: false,
             census,
             stats,
@@ -1671,6 +1773,7 @@ impl AppShell {
                         language: None,
                         pending_encoding: None,
                         read_only: false,
+                        snapshot_key: None,
                         modified: false,
                         census: LineEndingCensus::default(),
                         stats: DocumentStats::default(),
@@ -1734,6 +1837,7 @@ impl AppShell {
             opened: None,
         };
         let preferences = self.preferences.clone();
+        self.remove_tab_snapshot(index);
         self.tabs[index].dispose_decorations(&mut *cx);
         self.tabs[index] = Self::build_tab(&startup, &preferences, window, cx);
         self.watch_editor(self.tabs[index].editor.clone(), cx);
@@ -1796,6 +1900,9 @@ impl AppShell {
         // the document; lines the file no longer has are dropped.
         self.restore_session_bookmarks(index, cx);
         self.sync_watch_registry();
+        // The buffer content was replaced from disk, so any snapshot of
+        // the previous content is stale.
+        self.discard_tab_snapshot(index);
         cx.notify();
     }
 
@@ -1816,6 +1923,7 @@ impl AppShell {
                     return;
                 }
                 shell.tabs[index].dispose_decorations(&mut *cx);
+                shell.remove_tab_snapshot(index);
                 shell.tabs.remove(index);
                 shell.active = index.min(shell.tabs.len() - 1);
                 shell.sync_session();
@@ -1833,6 +1941,7 @@ impl AppShell {
                 let count = shell.tabs.len();
                 for index in (0..count).rev() {
                     shell.tabs[index].dispose_decorations(&mut *cx);
+                    shell.remove_tab_snapshot(index);
                 }
                 shell.tabs.clear();
                 shell.reset_tab(0, window, cx);
@@ -1856,6 +1965,7 @@ impl AppShell {
                 for index in (0..count).rev() {
                     if index != keep {
                         shell.tabs[index].dispose_decorations(&mut *cx);
+                        shell.remove_tab_snapshot(index);
                         shell.tabs.remove(index);
                     }
                 }
@@ -1919,6 +2029,146 @@ impl AppShell {
             eprintln!("could not save session state: {error}");
         }
         self.sync_watch_registry();
+    }
+
+    /// Collects the crash-recovery work the snapshot pass performs.
+    ///
+    /// Returns the buffers with unsaved work as snapshot documents, and the
+    /// keys whose snapshots should be removed because their work has been
+    /// saved since. Snapshots are skipped while the feature is disabled,
+    /// and keys of tabs that no longer need one are cleaned up in both
+    /// cases.
+    fn collect_snapshots(&mut self, cx: &Context<Self>) -> (Vec<SnapshotDocument>, Vec<String>) {
+        let mut documents = Vec::new();
+        let mut removed = Vec::new();
+        if self.backup.is_none() {
+            return (documents, removed);
+        }
+        let enabled = self.preferences.general.snapshot_enabled;
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or(Duration::from_secs(0))
+            .as_secs() as i64;
+
+        for index in 0..self.tabs.len() {
+            let text = self.tabs[index].editor.read(cx).text().clone();
+            let metadata = self.tabs[index].document.as_ref().map(|document| {
+                (
+                    document.path.clone(),
+                    document.encoding(),
+                    document.detection.had_bom,
+                    document.selected,
+                )
+            });
+            let unsaved = self.tabs[index].modified || (metadata.is_none() && text.len_chars() > 0);
+            if enabled && unsaved {
+                let key = self.snapshot_key_for(index);
+                let (path, encoding, had_bom, selected) = metadata
+                    .map(|(path, encoding, had_bom, selected)| {
+                        (Some(path), Some(encoding), had_bom, selected)
+                    })
+                    .unwrap_or((None, Some(Encoding::Utf8), false, None));
+                documents.push(SnapshotDocument {
+                    key,
+                    path,
+                    encoding: encoding.unwrap_or(Encoding::Utf8).label().to_string(),
+                    had_bom,
+                    selected: selected.map(|encoding| encoding.label().to_string()),
+                    text: text.to_string(),
+                    saved_at: now,
+                });
+            } else if let Some(key) = self.tabs[index].snapshot_key.take() {
+                removed.push(key);
+            }
+        }
+        (documents, removed)
+    }
+
+    /// The tab's snapshot key, generated on first use.
+    fn snapshot_key_for(&mut self, index: usize) -> String {
+        if let Some(key) = self.tabs[index].snapshot_key.clone() {
+            return key;
+        }
+        let key = format!(
+            "unsaved-{}",
+            SNAPSHOT_KEY_COUNTER.fetch_add(1, Ordering::Relaxed)
+        );
+        self.tabs[index].snapshot_key = Some(key.clone());
+        key
+    }
+
+    /// Removes the tab's snapshot file and forgets the key. Used when the
+    /// buffer's unsaved work ends: the tab is closed or reset.
+    fn remove_tab_snapshot(&mut self, index: usize) {
+        self.discard_tab_snapshot(index);
+        self.tabs[index].snapshot_key = None;
+    }
+
+    /// Removes the tab's snapshot file but keeps the key, for when the
+    /// buffer content is replaced from disk (open, reload) and the tab
+    /// lives on.
+    fn discard_tab_snapshot(&mut self, index: usize) {
+        if let (Some(key), Some(backup)) =
+            (self.tabs[index].snapshot_key.clone(), self.backup.as_ref())
+        {
+            let _ = backup.remove(&key);
+        }
+    }
+
+    /// Restores crash-recovery snapshots as tabs, in the order the store
+    /// returned them (newest first).
+    ///
+    /// Every recovered buffer opens marked modified, exactly as it was:
+    /// the snapshot's text is what the editor held, and the file it came
+    /// from (when any) is re-attached as the document so Save writes back
+    /// where the work belongs.
+    fn restore_snapshots(
+        &mut self,
+        snapshots: Vec<SnapshotDocument>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for snapshot in snapshots {
+            let encoding = encoding_from_label(&snapshot.encoding).unwrap_or(Encoding::Utf8);
+            let selected = snapshot.selected.as_deref().and_then(encoding_from_label);
+            let opened = snapshot.path.map(|path| OpenedDocument {
+                path,
+                detection: Detection {
+                    encoding,
+                    had_bom: snapshot.had_bom,
+                    confident: true,
+                },
+                selected,
+            });
+            let startup = StartupDocument {
+                text: snapshot.text,
+                opened,
+            };
+            let tab = Self::build_tab(&startup, &self.preferences.clone(), window, cx);
+            let index = self.push_tab(tab);
+            self.tabs[index].modified = true;
+            self.tabs[index].snapshot_key = Some(snapshot.key);
+            self.watch_editor(self.tabs[index].editor.clone(), cx);
+            self.switch_tab(index, window, cx);
+        }
+        self.sync_session();
+        cx.notify();
+    }
+
+    /// Saves the final snapshot state and ends the application: buffers
+    /// with unsaved work keep (or gain) a snapshot, so the next start
+    /// offers them back; saved work drops its snapshot.
+    fn handle_quit(&mut self, cx: &mut Context<Self>) {
+        if let Some(backup) = self.backup.clone() {
+            let (documents, removed) = self.collect_snapshots(cx);
+            for key in removed {
+                let _ = backup.remove(&key);
+            }
+            for document in documents {
+                let _ = backup.save(&document);
+            }
+        }
+        cx.quit();
     }
 
     /// Re-points the watcher at exactly the files the open tabs hold.
@@ -3669,6 +3919,8 @@ impl AppShell {
                 self.tabs[index].stats = document_stats(&census_rope);
                 self.record_recent(path, cx);
                 self.refresh_watch_stamp(path);
+                // The buffer is saved now, so its crash snapshot retires.
+                self.remove_tab_snapshot(index);
                 cx.notify();
             }
             Err(error) => {
@@ -5064,7 +5316,7 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, action: &ConvertToEncoding, _, cx| {
                 this.convert_to_encoding(action.choice, cx)
             }))
-            .on_action(cx.listener(|_this, _: &Quit, _, cx| cx.quit()))
+            .on_action(cx.listener(|this, _: &Quit, _, cx| this.handle_quit(cx)))
             .on_action(cx.listener(|this, _: &ToggleLineNumbers, window, cx| {
                 this.toggle_line_numbers(window, cx)
             }))

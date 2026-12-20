@@ -46,6 +46,15 @@ pub fn user_session_file() -> Result<PathBuf, SettingsError> {
     user_config_dir().map(|dir| dir.join("session.toml"))
 }
 
+/// Returns the full path of the per-user crash-recovery backup directory:
+/// `<user_config_dir>/backups`.
+///
+/// The directory is not created; [`crate::BackupStore::save`] creates it on
+/// demand, the same way the settings file appears only on first save.
+pub fn user_backup_dir() -> Result<PathBuf, SettingsError> {
+    user_config_dir().map(|dir| dir.join("backups"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
