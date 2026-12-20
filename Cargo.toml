@@ -16,3 +16,10 @@ repository = "https://github.com/notepad-plus-plus-plus-plus/notepad-plus-plus-p
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# Full debug info for the GPUI stack measures in gigabytes per developer
+# checkout and slows every rebuild; line tables keep file/line backtraces
+# while keeping the target directory tractable.
+[profile.dev]
+debug = "line-tables-only"
+
