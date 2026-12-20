@@ -5,8 +5,9 @@
 //! should behave. It still needs the same persistence guarantees as the
 //! settings file, so it lives in this crate with the same protocols:
 //!
-//! - [`SessionStore`] keeps recent files and the last session in a separate
-//!   `session.toml` beside the settings file (see [`crate::user_session_file`]);
+//! - [`SessionStore`] keeps recent files, the last session, and the
+//!   per-file bookmarks in a separate `session.toml` beside the settings
+//!   file (see [`crate::user_session_file`]);
 //! - writes go through the same atomic replace protocol as
 //!   [`crate::PreferencesStore::save`];
 //! - a missing file yields [`LoadedSession::Defaults`] and is not created
@@ -21,6 +22,7 @@
 //! valid Unicode on the platform are stored with a lossy conversion; the
 //! editor cannot open them anyway without the same conversion.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -34,6 +36,14 @@ use crate::store::atomic_write;
 /// feature; until then the snapshot stays bounded.
 const LAST_OPEN_FILES_MAX: usize = 256;
 
+/// Hard cap on the files with remembered bookmarks. The bookmarks belong to
+/// documents the user actually opened; a bound keeps a stray session file
+/// from growing without limit.
+const BOOKMARKED_FILES_MAX: usize = 256;
+
+/// Hard cap on the bookmark lines remembered for one file.
+const BOOKMARKS_PER_FILE_MAX: usize = 1024;
+
 /// Recent-file history and the last-session snapshot.
 ///
 /// `recent_files` is most-recent-first with no duplicates;
@@ -46,6 +56,9 @@ pub struct SessionState {
     /// The files open when the application last exited, in tab order. Empty
     /// when the previous run ended without documents.
     pub last_open_files: Vec<PathBuf>,
+    /// Bookmarked lines per file, keyed by path, as 0-based line numbers in
+    /// ascending order. Files without bookmarks are absent.
+    pub bookmarks: BTreeMap<PathBuf, Vec<u64>>,
 }
 
 impl SessionState {
@@ -73,9 +86,36 @@ impl SessionState {
         self.last_open_files = files;
     }
 
+    /// Replaces the remembered bookmark lines for one file.
+    ///
+    /// The lines are deduplicated, sorted ascending, and clamped to the
+    /// internal bound. An empty list removes the file's entry, so a session
+    /// does not accumulate files whose bookmarks were all cleared.
+    pub fn set_bookmarks(&mut self, path: impl Into<PathBuf>, lines: &[u64]) {
+        let path = path.into();
+        if lines.is_empty() {
+            self.bookmarks.remove(&path);
+            return;
+        }
+        let mut unique: Vec<u64> = lines.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        unique.truncate(BOOKMARKS_PER_FILE_MAX);
+        self.bookmarks.insert(path, unique);
+    }
+
+    /// The remembered bookmark lines for `path`, or an empty slice when the
+    /// file has none.
+    pub fn bookmarks_for(&self, path: &Path) -> &[u64] {
+        self.bookmarks
+            .get(path)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
     /// `true` when there is nothing to persist or restore.
     pub fn is_empty(&self) -> bool {
-        self.recent_files.is_empty() && self.last_open_files.is_empty()
+        self.recent_files.is_empty() && self.last_open_files.is_empty() && self.bookmarks.is_empty()
     }
 }
 
@@ -241,6 +281,10 @@ struct SessionDocument {
     recent_files: Vec<String>,
     /// Files open at the end of the last run, in tab order.
     last_open_files: Vec<String>,
+    /// Per-file bookmarks: the file path as a UTF-8 string mapping to its
+    /// 0-based bookmarked lines, ascending. Absent for files without
+    /// bookmarks.
+    bookmarks: BTreeMap<String, Vec<u64>>,
 }
 
 impl SessionDocument {
@@ -262,9 +306,23 @@ impl SessionDocument {
             .map(PathBuf::from)
             .take(LAST_OPEN_FILES_MAX)
             .collect();
+        let bookmarks = self
+            .bookmarks
+            .into_iter()
+            .filter(|(path, lines)| !path.is_empty() && !lines.is_empty())
+            .map(|(path, lines)| {
+                let mut unique: Vec<u64> = lines;
+                unique.sort_unstable();
+                unique.dedup();
+                unique.truncate(BOOKMARKS_PER_FILE_MAX);
+                (PathBuf::from(path), unique)
+            })
+            .take(BOOKMARKED_FILES_MAX)
+            .collect();
         SessionState {
             recent_files,
             last_open_files,
+            bookmarks,
         }
     }
 
@@ -284,6 +342,17 @@ impl SessionDocument {
                 .iter()
                 .take(LAST_OPEN_FILES_MAX)
                 .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+            bookmarks: session
+                .bookmarks
+                .iter()
+                .take(BOOKMARKED_FILES_MAX)
+                .map(|(path, lines)| {
+                    (
+                        path.to_string_lossy().into_owned(),
+                        lines.iter().take(BOOKMARKS_PER_FILE_MAX).copied().collect(),
+                    )
+                })
                 .collect(),
         }
     }
@@ -328,6 +397,7 @@ mod tests {
         SessionState {
             recent_files: recent.iter().map(PathBuf::from).collect(),
             last_open_files: last.iter().map(PathBuf::from).collect(),
+            bookmarks: BTreeMap::new(),
         }
     }
 
@@ -356,6 +426,93 @@ mod tests {
     }
 
     #[test]
+    fn bookmarks_round_trip_and_normalize() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let mut session = state(&["/src/main.rs"], &["/src/main.rs"]);
+        // Inserted out of order and duplicated; set_bookmarks normalizes.
+        session.set_bookmarks("/src/main.rs", &[40, 8, 8, 15, 16]);
+        session.set_bookmarks("/docs/notes.txt", &[1, 2, 3]);
+        store.save(&session, 10).expect("save the session state");
+
+        let restored = store
+            .load(10)
+            .expect("reload the session state")
+            .into_session();
+        assert_eq!(
+            restored.bookmarks_for(Path::new("/src/main.rs")),
+            &[8, 15, 16, 40]
+        );
+        assert_eq!(
+            restored.bookmarks_for(Path::new("/docs/notes.txt")),
+            &[1, 2, 3]
+        );
+        assert_eq!(restored.bookmarks_for(Path::new("/missing.txt")), &[]);
+        assert_eq!(
+            restored, session,
+            "the normalization matches the stored state"
+        );
+    }
+
+    #[test]
+    fn clearing_bookmarks_removes_the_file_entry() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let mut session = SessionState::new();
+        session.set_bookmarks("/a.txt", &[3, 7]);
+        assert_eq!(session.bookmarks.len(), 1);
+
+        session.set_bookmarks("/a.txt", &[]);
+        assert!(
+            session.bookmarks.is_empty(),
+            "an empty list removes the entry"
+        );
+        assert!(session.is_empty(), "no other state remains either");
+
+        store.save(&session, 10).expect("save the empty state");
+        let restored = store.load(10).expect("reload").into_session();
+        assert!(restored.bookmarks.is_empty());
+    }
+
+    #[test]
+    fn bookmark_load_clamps_and_drops_empty_entries() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let document = StoredSchemaProbe {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            session: SessionDocument {
+                recent_files: vec![],
+                last_open_files: vec![],
+                bookmarks: [
+                    ("/keep.txt".to_string(), (0..2000u64).collect()),
+                    ("/empty.txt".to_string(), Vec::new()),
+                    (String::new(), vec![1]),
+                ]
+                .into_iter()
+                .collect(),
+            },
+        };
+        std::fs::write(
+            store.path(),
+            toml::to_string_pretty(&document).expect("serialize probe"),
+        )
+        .expect("write probe file");
+
+        let restored = store.load(10).expect("load the probe").into_session();
+        assert_eq!(
+            restored.bookmarks.len(),
+            1,
+            "empty paths and lists are dropped"
+        );
+        let lines = restored.bookmarks_for(Path::new("/keep.txt"));
+        assert_eq!(lines.len(), BOOKMARKS_PER_FILE_MAX);
+        assert!(
+            lines.windows(2).all(|pair| pair[0] < pair[1]),
+            "sorted, deduped"
+        );
+    }
+
+    #[test]
     fn remember_file_deduplicates_and_reorders() {
         let mut session = SessionState::new();
         session.remember_file("/a.txt", 10);
@@ -381,6 +538,7 @@ mod tests {
         let document = SessionDocument {
             recent_files: paths.clone(),
             last_open_files: vec![],
+            bookmarks: BTreeMap::new(),
         };
         // Write in the current schema so `load` exercises its own clamping.
         let body = toml::to_string_pretty(&StoredSchemaProbe {
@@ -497,6 +655,7 @@ mod tests {
             session: SessionDocument {
                 recent_files: vec!["/real.txt".to_string(), String::new()],
                 last_open_files: vec![String::new(), "/last.txt".to_string()],
+                bookmarks: BTreeMap::new(),
             },
         };
         std::fs::write(

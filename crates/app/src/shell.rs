@@ -1443,6 +1443,11 @@ impl AppShell {
             shell.watch_editor(editor, cx);
         }
 
+        // Restores the bookmarks the previous session saved for these files.
+        for index in 0..shell.tabs.len() {
+            shell.restore_session_bookmarks(index, cx);
+        }
+
         shell
     }
 
@@ -1743,6 +1748,10 @@ impl AppShell {
         }
         tab.census = census_for(tab.editor.read(cx).text());
         tab.stats = document_stats(tab.editor.read(cx).text());
+
+        // The bookmarks the session remembered for this file come back with
+        // the document; lines the file no longer has are dropped.
+        self.restore_session_bookmarks(index, cx);
         cx.notify();
     }
 
@@ -2331,6 +2340,83 @@ impl AppShell {
         }
         tab.bookmarks.sort_by_key(|marked| marked.start);
         self.repaint_bookmarks(cx);
+        self.persist_bookmarks(cx);
+        cx.notify();
+    }
+
+    /// Remembers the active tab's bookmarked lines in the session state and
+    /// saves the session file.
+    ///
+    /// Untitled documents are skipped: there is no path to key them by, so
+    /// their bookmarks stay session-local. The lines are stored as 0-based
+    /// numbers; the session store normalizes and bounds them.
+    fn persist_bookmarks(&mut self, cx: &Context<Self>) {
+        let Some(document) = self.tab().document.as_ref() else {
+            return;
+        };
+        let path = document.path.clone();
+        let rope = self.editor().read(cx).text().clone();
+        let lines: Vec<u64> = self
+            .tab()
+            .bookmarks
+            .iter()
+            .map(|range| rope.offset_to_point(range.start).row as u64)
+            .collect();
+        self.session.set_bookmarks(path, &lines);
+        self.sync_session();
+    }
+
+    /// Restores the session's remembered bookmarks into the tab at `index`.
+    ///
+    /// Lines the document no longer has (the file changed while the
+    /// application was closed) are dropped; the rest come back as gutter
+    /// marks in document order. A tab without a file, or a file the session
+    /// knows nothing about, keeps its current bookmarks.
+    fn restore_session_bookmarks(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(path) = self.tabs[index]
+            .document
+            .as_ref()
+            .map(|document| document.path.clone())
+        else {
+            return;
+        };
+        let remembered: Vec<usize> = self
+            .session
+            .bookmarks_for(&path)
+            .iter()
+            .map(|line| *line as usize)
+            .collect();
+        if remembered.is_empty() {
+            return;
+        }
+
+        let rope = self.tabs[index].editor.read(cx).text().clone();
+        let lines = line_count(&rope);
+        let ranges: Vec<Range<usize>> = remembered
+            .into_iter()
+            .filter(|line| *line < lines)
+            .map(|line| rope.line_start_offset(line)..rope.line_end_offset(line))
+            .collect();
+        if ranges.is_empty() {
+            return;
+        }
+
+        let decorations = ranges
+            .iter()
+            .map(|range| GutterDecoration::new(range.clone()).with_color(BOOKMARK_COLOR))
+            .collect();
+        let editor = self.tabs[index].editor.clone();
+        editor.update(cx, |state, cx| {
+            let tab = &mut self.tabs[index];
+            tab.bookmarks = ranges;
+            match &tab.bookmark_decorations {
+                Some(handle) => handle.set(decorations, cx),
+                None => {
+                    tab.bookmark_decorations =
+                        Some(state.create_gutter_decorations_collection(decorations, cx));
+                }
+            }
+        });
         cx.notify();
     }
 
@@ -2410,6 +2496,7 @@ impl AppShell {
         if !self.tab().bookmarks.is_empty() {
             self.tab_mut().bookmarks.clear();
             self.repaint_bookmarks(cx);
+            self.persist_bookmarks(cx);
             cx.notify();
         }
     }
