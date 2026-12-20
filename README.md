@@ -46,7 +46,8 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Save back in the format the file was loaded with (encoding and BOM kept)
 - [ ] Save All, Save Copy, Rename, Close, Close All, Close All But This
 - [ ] Multi-tab document interface (tab bar, tab colors, tab locking, vertical tabs)
-- [ ] Reload from disk (including detecting external changes)
+- [x] Reload from disk (File → Reload from Disk, with an unsaved-changes prompt)
+- [ ] External change detection (file watching)
 - [ ] Session snapshot & periodic backup (auto-save on a timer, crash recovery)
 - [ ] Open Containing Folder / shell integration
 - [ ] Drag & drop files onto the window
@@ -88,14 +89,15 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Find Next / Find Previous
 - [ ] Incremental search (as-you-type)
 - [x] Replace and Replace All in the current document
-- [ ] Count All and Mark All
+- [x] Count All in the current document (literal, case-insensitive term)
+- [ ] Mark All
 - [ ] Replace in Files (with confirmation and undo-safe batching)
 - [ ] Find in Projects
 - [ ] Search result panel (dockable, double-click to jump)
 - [ ] Smart highlighting of all occurrences of the selected token
 - [ ] Style all occurrences (colored marking)
 - [x] Go to line (Ctrl+G prompt)
-- [ ] Go to matching brace
+- [x] Go to matching brace (plus select both braces)
 - [ ] Bookmarks: toggle, next/previous, clear all, per-file bookmark persistence
 
 ### Views and interface
