@@ -165,6 +165,14 @@ impl Document {
             }
             Encoding::Utf16Le => Rope::from_str(&decode_strict(payload, Encoding::Utf16Le)?),
             Encoding::Utf16Be => Rope::from_str(&decode_strict(payload, Encoding::Utf16Be)?),
+            Encoding::Windows1252
+            | Encoding::Windows1250
+            | Encoding::Windows1251
+            | Encoding::Koi8R
+            | Encoding::ShiftJis
+            | Encoding::EucKr
+            | Encoding::Gbk
+            | Encoding::Big5 => Rope::from_str(&decode_strict(payload, encoding)?),
         };
         Ok(Document {
             rope,
@@ -379,9 +387,17 @@ fn write_document(
     let write_bom = match encoding {
         // Re-emit a BOM only when the loaded document had one.
         Encoding::Utf8 => document.detection().had_bom,
-        // UTF-16 output always carries a BOM; Latin-1 has none.
+        // UTF-16 output always carries a BOM; the legacy encodings have none.
         Encoding::Utf16Le | Encoding::Utf16Be => true,
-        Encoding::Latin1 => false,
+        Encoding::Latin1
+        | Encoding::Windows1252
+        | Encoding::Windows1250
+        | Encoding::Windows1251
+        | Encoding::Koi8R
+        | Encoding::ShiftJis
+        | Encoding::EucKr
+        | Encoding::Gbk
+        | Encoding::Big5 => false,
     };
     if write_bom {
         let Some(bom) = encoding.bom() else {
@@ -426,8 +442,8 @@ fn write_document(
 /// One instance per save: it owns the transcoder state so the text passes
 /// through chunk by chunk without ever being materialized as a whole.
 enum OutputEncoder {
-    /// encoding_rs has no UTF-8 to UTF-8 pass-through need to be special; the
-    /// encoder handles buffering.
+    /// encoding_rs handles UTF-8 encoding and buffering; the variant exists
+    /// so every save streams through the same push/finish protocol.
     Utf8 {
         encoder: encoding_rs::Encoder,
         dst: Vec<u8>,
@@ -440,6 +456,14 @@ enum OutputEncoder {
     /// unencodable characters can be reported with their exact position.
     Latin1 {
         bytes: Vec<u8>,
+        chars_emitted: usize,
+    },
+    /// The legacy encodings delegate to `encoding_rs` in strict mode, so
+    /// unencodable characters are refused instead of silently replaced.
+    EncodingRs {
+        encoder: encoding_rs::Encoder,
+        which: Encoding,
+        dst: Vec<u8>,
         chars_emitted: usize,
     },
 }
@@ -463,6 +487,22 @@ impl OutputEncoder {
             },
             Encoding::Latin1 => OutputEncoder::Latin1 {
                 bytes: Vec::with_capacity(WRITE_BUF_SIZE),
+                chars_emitted: 0,
+            },
+            Encoding::Windows1252
+            | Encoding::Windows1250
+            | Encoding::Windows1251
+            | Encoding::Koi8R
+            | Encoding::ShiftJis
+            | Encoding::EucKr
+            | Encoding::Gbk
+            | Encoding::Big5 => OutputEncoder::EncodingRs {
+                encoder: encoding
+                    .encoding_rs()
+                    .expect("legacy encodings map to encoding_rs")
+                    .new_encoder(),
+                which: encoding,
+                dst: vec![0u8; WRITE_BUF_SIZE],
                 chars_emitted: 0,
             },
         }
@@ -549,6 +589,51 @@ impl OutputEncoder {
                 flush_bytes(bytes, writer)?;
                 Ok(())
             }
+            OutputEncoder::EncodingRs {
+                encoder,
+                which,
+                dst,
+                chars_emitted,
+            } => {
+                let mut src = segment;
+                loop {
+                    let (result, read, written) =
+                        encoder.encode_from_utf8_without_replacement(src, dst, last);
+                    writer.write_all(&dst[..written]).map_err(|source| {
+                        DocumentError::io("failed to write document contents", source)
+                    })?;
+                    src = &src[read..];
+                    match result {
+                        encoding_rs::EncoderResult::InputEmpty => {
+                            *chars_emitted += segment.chars().count();
+                            return Ok(());
+                        }
+                        encoding_rs::EncoderResult::OutputFull => {
+                            if read == 0 && written == 0 {
+                                // Cannot happen with a 64 KiB output buffer,
+                                // but refuse to spin forever regardless.
+                                return Err(DocumentError::io(
+                                    "text encoder made no progress",
+                                    std::io::Error::other("encoder stalled"),
+                                ));
+                            }
+                            // Chars before `src` were encoded and written;
+                            // count them so a later Unmappable error points
+                            // at the right character index.
+                            let consumed_chars = segment.chars().count() - src.chars().count();
+                            *chars_emitted += consumed_chars;
+                        }
+                        encoding_rs::EncoderResult::Unmappable(ch) => {
+                            let consumed_chars = segment.chars().count() - src.chars().count();
+                            return Err(DocumentError::UnencodableChar {
+                                encoding: *which,
+                                index: *chars_emitted + consumed_chars,
+                                code: u32::from(ch),
+                            });
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -569,6 +654,9 @@ impl OutputEncoder {
             }
             OutputEncoder::Utf16 { bytes, .. } => flush_bytes(bytes, writer),
             OutputEncoder::Latin1 { bytes, .. } => flush_bytes(bytes, writer),
+            // The EncodingRs transcoder holds nothing back across calls:
+            // every segment was fully encoded when it returned InputEmpty.
+            OutputEncoder::EncodingRs { .. } => Ok(()),
         }
     }
 }
@@ -783,6 +871,62 @@ mod tests {
         let path = guard.path().join("out.txt");
         doc.save_to(&path, Encoding::Latin1, None).expect("save");
         assert_eq!(guard.read("out.txt"), bytes);
+    }
+
+    #[test]
+    fn windows_1252_round_trip_is_explicit_and_byte_identical() {
+        let guard = TempDirGuard::new("cp1252");
+        let text = "café naïve\r\nröle\r\n";
+        // 0xE9 é / 0xEF ï / 0xF6 ö are not valid UTF-8, so detection stays
+        // ambiguous and the selection must be explicit.
+        let (bytes, _, had_errors) = encoding_rs::WINDOWS_1252.encode(text);
+        assert!(!had_errors);
+
+        let detection = detect_encoding(&bytes);
+        assert!(!detection.confident);
+        let doc = Document::from_bytes_with_encoding(&bytes, Encoding::Windows1252)
+            .expect("explicit windows-1252 decodes");
+        assert_eq!(doc.rope().to_string(), text);
+
+        let path = guard.path().join("out.txt");
+        doc.save_to(&path, Encoding::Windows1252, None)
+            .expect("save");
+        assert_eq!(guard.read("out.txt"), bytes);
+    }
+
+    #[test]
+    fn shift_jis_round_trip_is_explicit_and_byte_identical() {
+        let guard = TempDirGuard::new("sjis");
+        let text = "日本語のテキスト\r\n二行目\n";
+        let (bytes, _, had_errors) = encoding_rs::SHIFT_JIS.encode(text);
+        assert!(!had_errors);
+
+        let doc = Document::from_bytes_with_encoding(&bytes, Encoding::ShiftJis)
+            .expect("explicit shift-jis decodes");
+        assert_eq!(doc.rope().to_string(), text);
+
+        let path = guard.path().join("out.txt");
+        doc.save_to(&path, Encoding::ShiftJis, None).expect("save");
+        assert_eq!(guard.read("out.txt"), bytes);
+    }
+
+    #[test]
+    fn windows_1252_save_rejects_unencodable_characters() {
+        let guard = TempDirGuard::new("cp1252-unencodable");
+        let doc = Document::from_bytes("café 🎉 party\n".as_bytes()).expect("utf-8 decodes");
+        let err = doc
+            .save_to(guard.path().join("out.txt"), Encoding::Windows1252, None)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            DocumentError::UnencodableChar {
+                encoding: Encoding::Windows1252,
+                code: 0x1F389,
+                ..
+            }
+        ));
+        // Nothing partial was written.
+        assert!(files_in(guard.path()).is_empty());
     }
 
     #[test]
