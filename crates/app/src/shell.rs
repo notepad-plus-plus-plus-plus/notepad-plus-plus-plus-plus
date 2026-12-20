@@ -2265,15 +2265,12 @@ impl AppShell {
 
     /// Asks for a path with the in-window prompt and opens it when the user
     /// confirms.
-    fn open_via_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.confirm_discard_changes(
-            |shell, _window, cx| {
-                shell.dialog = Some(DialogKind::Open);
-                cx.notify();
-            },
-            window,
-            cx,
-        );
+    fn open_via_dialog(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        // Opening no longer discards anything: the file lands in a new tab
+        // (or replaces only a pristine untitled one), so there is nothing
+        // to confirm before the prompt.
+        self.dialog = Some(DialogKind::Open);
+        cx.notify();
     }
 
     /// Opens the hash Generate prompt for `tool` with the field cleared and
@@ -2345,13 +2342,9 @@ impl AppShell {
         }
     }
 
-    /// Opens a file from the recent list, honoring the unsaved-changes guard.
+    /// Opens a file from the recent list in a tab, like Open.
     fn open_recent(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.confirm_discard_changes(
-            |shell, window, cx| shell.open_path(path, window, cx),
-            window,
-            cx,
-        );
+        self.open_path(path, window, cx);
     }
 
     /// Saves the active document to its known path.
