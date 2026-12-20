@@ -9,6 +9,8 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, Local};
+
 use gpui_kit::{
     component::button::Button,
     component::input::{
@@ -23,14 +25,16 @@ use gpui_kit::{
 };
 
 use npp_core::{
-    DecimalSeparator, Detection, Document, DocumentStats, Encoding, LineEnding, LineEndingCensus,
-    Rope, SortMode, SortOptions, SortOrder, collapse_blank_lines, convert_line_endings,
-    delete_lines, document_stats, duplicate_lines, insert_blank_line_above,
-    insert_blank_line_below, join_lines, line_count, matching_brace, move_lines_down,
-    move_lines_up, remove_blank_lines, remove_duplicate_lines, remove_empty_lines, sort_lines,
-    sort_lines_decimal, split_lines, to_invert_case, to_lower, to_random_case, to_sentence_case,
-    to_title_case, to_upper, trim_all_whitespace, trim_leading_whitespace,
-    trim_trailing_whitespace,
+    DecimalSeparator, Detection, Document, DocumentStats, Encoding, IndentUnit, LineEnding,
+    LineEndingCensus, Rope, SortMode, SortOptions, SortOrder, ToolError, ascii_to_hex,
+    base64_decode, base64_encode, collapse_blank_lines, convert_line_endings, decrease_indent,
+    delete_lines, document_stats, duplicate_lines, hex_to_ascii, increase_indent,
+    insert_blank_line_above, insert_blank_line_below, join_lines, line_count, matching_brace,
+    md5_hex, move_lines_down, move_lines_up, remove_blank_lines, remove_duplicate_lines,
+    remove_empty_lines, sha1_hex, sha256_hex, sha512_hex, sort_lines, sort_lines_decimal,
+    split_lines, to_invert_case, to_lower, to_random_case, to_sentence_case, to_title_case,
+    to_upper, trim_all_whitespace, trim_leading_whitespace, trim_trailing_whitespace, url_decode,
+    url_encode,
 };
 use npp_search::{BufferQuery, SearchMode, count_matches, find_in_buffer};
 use npp_settings::{
@@ -107,9 +111,121 @@ actions!(
         // Line-ending conversions (Edit → Convert Line Endings).
         ConvertEolToLf,
         ConvertEolToCrlf,
-        ConvertEolToCr
+        ConvertEolToCr,
+        // Utility tools (Tools menu): transport encodings. The hash tools
+        // carry their algorithm in the GenerateHash / HashSelection payload
+        // actions below.
+        ToolUrlEncode,
+        ToolUrlDecode,
+        ToolBase64Encode,
+        ToolBase64Decode,
+        ToolAsciiToHex,
+        ToolHexToAscii,
+        // Indentation (Edit → Indent).
+        IncreaseLineIndent,
+        DecreaseLineIndent,
+        // Insert submenu: date, time, and file identity.
+        InsertDateTimeShort,
+        InsertDateTimeLong,
+        InsertDateTimeCustomized,
+        InsertFilePath,
+        InsertFileName,
+        // Copy to Clipboard submenu.
+        CopyFullPathToClipboard,
+        CopyFileNameToClipboard,
+        CopyDirPathToClipboard,
+        // File → Close, Save a Copy As, Rename.
+        CloseFile,
+        SaveCopyAs,
+        RenameFile,
+        // Search → Mark All / Clear All Marks.
+        MarkAll,
+        ClearAllMarks
     ]
 );
+
+/// Re-opens the current file decoded with an explicit encoding.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct ReopenWithEncoding {
+    /// The encoding the user picked.
+    pub choice: EncodingChoice,
+}
+
+/// Switches the current document's save format in memory.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct ConvertToEncoding {
+    /// The encoding the user picked.
+    pub choice: EncodingChoice,
+}
+
+/// An encoding the user can pick in the Encoding menu.
+///
+/// UTF-8 exists both with and without a byte-order mark because that is a
+/// real, observable difference for the tools that read the file; UTF-16
+/// always carries its BOM; Latin-1 has no BOM.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EncodingChoice {
+    Utf8,
+    Utf8Bom,
+    Utf16Le,
+    Utf16Be,
+    Latin1,
+}
+
+impl EncodingChoice {
+    /// The document-core encoding this choice decodes and saves with.
+    fn encoding(self) -> Encoding {
+        match self {
+            EncodingChoice::Utf8 | EncodingChoice::Utf8Bom => Encoding::Utf8,
+            EncodingChoice::Utf16Le => Encoding::Utf16Le,
+            EncodingChoice::Utf16Be => Encoding::Utf16Be,
+            EncodingChoice::Latin1 => Encoding::Latin1,
+        }
+    }
+
+    /// Whether saves re-emit the byte-order mark.
+    fn had_bom(self) -> bool {
+        matches!(self, EncodingChoice::Utf8Bom)
+    }
+
+    /// The menu-visible name.
+    fn label(self) -> &'static str {
+        match self {
+            EncodingChoice::Utf8 => "UTF-8",
+            EncodingChoice::Utf8Bom => "UTF-8 with BOM",
+            EncodingChoice::Utf16Le => "UTF-16 LE",
+            EncodingChoice::Utf16Be => "UTF-16 BE",
+            EncodingChoice::Latin1 => "ISO 8859-1 (Latin-1)",
+        }
+    }
+
+    /// Every choice the Encoding menu offers, in display order.
+    const ALL: &'static [EncodingChoice] = &[
+        EncodingChoice::Utf8,
+        EncodingChoice::Utf8Bom,
+        EncodingChoice::Utf16Le,
+        EncodingChoice::Utf16Be,
+        EncodingChoice::Latin1,
+    ];
+}
+
+/// Opens the Generate prompt for a hash tool.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct GenerateHash {
+    /// The hash algorithm the prompt computes.
+    pub tool: ToolOperation,
+}
+
+/// Hashes the selected text into the clipboard for a hash tool.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct HashSelection {
+    /// The hash algorithm to apply.
+    pub tool: ToolOperation,
+}
 
 /// Opens a file chosen from the File → Open Recent submenu.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -132,6 +248,14 @@ const MAX_STYLED_OCCURRENCES: usize = 10_000;
 const BOOKMARK_COLOR: Hsla = Hsla {
     h: 0.58,
     s: 0.86,
+    l: 0.55,
+    a: 0.9,
+};
+
+/// The Mark All mark color: a red dot like the reference's mark margin.
+const MARK_COLOR: Hsla = Hsla {
+    h: 0.0,
+    s: 0.85,
     l: 0.55,
     a: 0.9,
 };
@@ -205,6 +329,10 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
     file_items.extend([
         MenuItem::action("Save", Save),
         MenuItem::action("Save As…", SaveAs),
+        MenuItem::action("Save a Copy As…", SaveCopyAs),
+        MenuItem::separator(),
+        MenuItem::action("Close", CloseFile),
+        MenuItem::action("Rename…", RenameFile),
         MenuItem::separator(),
         MenuItem::action("Reload from Disk", ReloadFile),
         MenuItem::separator(),
@@ -230,6 +358,35 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
                 MenuItem::separator(),
+                MenuItem::submenu(Menu {
+                    name: "Insert".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("Date Time (short)", InsertDateTimeShort),
+                        MenuItem::action("Date Time (long)", InsertDateTimeLong),
+                        MenuItem::action("Date Time (customized)", InsertDateTimeCustomized),
+                        MenuItem::separator(),
+                        MenuItem::action("Current File Path", InsertFilePath),
+                        MenuItem::action("Current File Name", InsertFileName),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Copy to Clipboard".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("Copy Current Full File path", CopyFullPathToClipboard),
+                        MenuItem::action("Copy Current Filename", CopyFileNameToClipboard),
+                        MenuItem::action("Copy Current Dir. Path", CopyDirPathToClipboard),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Indent".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("Increase Line Indent", IncreaseLineIndent),
+                        MenuItem::action("Decrease Line Indent", DecreaseLineIndent),
+                    ],
+                }),
                 MenuItem::submenu(Menu {
                     name: "Convert Case of Text".into(),
                     disabled: false,
@@ -353,6 +510,9 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Style All Occurrences", StyleAllOccurrences),
                 MenuItem::action("Remove Styled Occurrences", RemoveStyledOccurrences),
                 MenuItem::separator(),
+                MenuItem::action("Mark All…", MarkAll),
+                MenuItem::action("Clear All Marks", ClearAllMarks),
+                MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     name: "Bookmark".into(),
                     disabled: false,
@@ -380,6 +540,69 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Word Wrap", ToggleWordWrap),
                 MenuItem::action("Show Whitespace", ToggleShowWhitespace),
             ],
+        },
+        Menu {
+            name: "Encoding".into(),
+            disabled: false,
+            items: vec![
+                MenuItem::submenu(Menu {
+                    name: "Re-open with Encoding".into(),
+                    disabled: false,
+                    items: EncodingChoice::ALL
+                        .iter()
+                        .map(|choice| {
+                            MenuItem::action(choice.label(), ReopenWithEncoding { choice: *choice })
+                        })
+                        .collect(),
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Convert to".into(),
+                    disabled: false,
+                    items: EncodingChoice::ALL
+                        .iter()
+                        .map(|choice| {
+                            MenuItem::action(choice.label(), ConvertToEncoding { choice: *choice })
+                        })
+                        .collect(),
+                }),
+            ],
+        },
+        Menu {
+            name: "Tools".into(),
+            disabled: false,
+            items: [
+                ToolOperation::Md5,
+                ToolOperation::Sha1,
+                ToolOperation::Sha256,
+                ToolOperation::Sha512,
+            ]
+            .into_iter()
+            .flat_map(|tool| {
+                // The reference groups each hash under its own submenu with
+                // the Generate dialog first and the selection shortcut second.
+                vec![MenuItem::submenu(Menu {
+                    name: tool.label().into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("Generate…", GenerateHash { tool }),
+                        MenuItem::action(
+                            "Generate from selection into clipboard",
+                            HashSelection { tool },
+                        ),
+                    ],
+                })]
+            })
+            .chain([
+                MenuItem::separator(),
+                MenuItem::action("URL Encode", ToolUrlEncode),
+                MenuItem::action("URL Decode", ToolUrlDecode),
+                MenuItem::action("Base64 Encode", ToolBase64Encode),
+                MenuItem::action("Base64 Decode", ToolBase64Decode),
+                MenuItem::separator(),
+                MenuItem::action("ASCII → HEX", ToolAsciiToHex),
+                MenuItem::action("HEX → ASCII", ToolHexToAscii),
+            ])
+            .collect(),
         },
     ]
 }
@@ -461,17 +684,79 @@ impl TextOperation {
     }
 }
 
+/// A Tools-menu operation: hashing, or one of the transport encodings.
+///
+/// Crate-visible because the payload actions carry it across the action
+/// system; the `shell` module itself stays private to the binary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ToolOperation {
+    Md5,
+    Sha1,
+    Sha256,
+    Sha512,
+    UrlEncode,
+    UrlDecode,
+    Base64Encode,
+    Base64Decode,
+    AsciiToHex,
+    HexToAscii,
+}
+
+impl ToolOperation {
+    /// The menu-visible name of the tool.
+    fn label(self) -> &'static str {
+        match self {
+            ToolOperation::Md5 => "MD5",
+            ToolOperation::Sha1 => "SHA-1",
+            ToolOperation::Sha256 => "SHA-256",
+            ToolOperation::Sha512 => "SHA-512",
+            ToolOperation::UrlEncode => "URL Encode",
+            ToolOperation::UrlDecode => "URL Decode",
+            ToolOperation::Base64Encode => "Base64 Encode",
+            ToolOperation::Base64Decode => "Base64 Decode",
+            ToolOperation::AsciiToHex => "ASCII to HEX",
+            ToolOperation::HexToAscii => "HEX to ASCII",
+        }
+    }
+
+    /// Applies the tool to `text`. Hashing never fails; the decoders do,
+    /// and their errors are reportable rather than silent rewrites.
+    fn apply(self, text: &str) -> Result<String, ToolError> {
+        match self {
+            ToolOperation::Md5 => Ok(md5_hex(text)),
+            ToolOperation::Sha1 => Ok(sha1_hex(text)),
+            ToolOperation::Sha256 => Ok(sha256_hex(text)),
+            ToolOperation::Sha512 => Ok(sha512_hex(text)),
+            ToolOperation::UrlEncode => Ok(url_encode(text)),
+            ToolOperation::UrlDecode => url_decode(text),
+            ToolOperation::Base64Encode => Ok(base64_encode(text)),
+            ToolOperation::Base64Decode => base64_decode(text),
+            ToolOperation::AsciiToHex => Ok(ascii_to_hex(text)),
+            ToolOperation::HexToAscii => hex_to_ascii(text),
+        }
+    }
+}
+
 /// Which operation the path prompt is performing.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DialogKind {
     Open,
     SaveAs,
+    /// Write the current buffer to a copy without switching to it.
+    SaveCopyAs,
+    /// Save to a new path and remove the old file.
+    Rename,
     /// Jump the cursor to a 1-based line number.
     GoToLine,
     /// Split the selection's lines at a fixed character count.
     SplitLines,
     /// Count the occurrences of a term in the current document.
     CountAll,
+    /// Mark every line that contains a term.
+    MarkAll,
+    /// Hash the prompt's text with the given tool, like the reference's
+    /// Tools → hash → Generate dialogs.
+    GenerateHash(ToolOperation),
 }
 
 impl DialogKind {
@@ -479,9 +764,13 @@ impl DialogKind {
         match self {
             DialogKind::Open => "Open file",
             DialogKind::SaveAs => "Save as",
+            DialogKind::SaveCopyAs => "Save a copy as",
+            DialogKind::Rename => "Rename",
             DialogKind::GoToLine => "Go to line",
             DialogKind::SplitLines => "Split lines",
             DialogKind::CountAll => "Count All",
+            DialogKind::MarkAll => "Mark All",
+            DialogKind::GenerateHash(tool) => tool.label(),
         }
     }
 
@@ -489,9 +778,13 @@ impl DialogKind {
         match self {
             DialogKind::Open => "Open",
             DialogKind::SaveAs => "Save",
+            DialogKind::SaveCopyAs => "Save",
+            DialogKind::Rename => "Rename",
             DialogKind::GoToLine => "Go",
             DialogKind::SplitLines => "Split",
             DialogKind::CountAll => "Count",
+            DialogKind::MarkAll => "Mark",
+            DialogKind::GenerateHash(_) => "Generate",
         }
     }
 }
@@ -578,13 +871,20 @@ pub struct AppShell {
     goto_input: Entity<InputState>,
     split_input: Entity<InputState>,
     count_input: Entity<InputState>,
+    mark_input: Entity<InputState>,
+    hash_input: Entity<InputState>,
     /// Highlights from Style All Occurrences, or `None` until first used.
     style_decorations: Option<RangeDecorationCollection>,
     /// The bookmark marks in the gutter, or `None` until first used.
     bookmark_decorations: Option<GutterDecorationCollection>,
+    /// The Mark All marks in the gutter, or `None` until first used.
+    mark_decorations: Option<GutterDecorationCollection>,
     /// Bookmarked lines as byte ranges, one per line, in document order.
     bookmarks: Vec<Range<usize>>,
     document: Option<OpenedDocument>,
+    /// The encoding an untitled document converts to before it has a path;
+    /// the next save applies it, and opening a file clears it.
+    pending_encoding: Option<EncodingChoice>,
     modified: bool,
     /// Suppresses the modified flag while the buffer is being replaced
     /// programmatically (open, new, restore).
@@ -635,6 +935,8 @@ impl AppShell {
         let split_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Characters per line"));
         let count_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search term"));
+        let mark_input = cx.new(|cx| InputState::new(window, cx).placeholder("Mark term"));
+        let hash_input = cx.new(|cx| InputState::new(window, cx).placeholder("Text"));
         let menu_bar = AppMenuBar::new(cx);
 
         // The saved zoom applies to the whole window from the first frame.
@@ -650,10 +952,14 @@ impl AppShell {
             goto_input,
             split_input,
             count_input,
+            mark_input,
+            hash_input,
             style_decorations: None,
             bookmark_decorations: None,
+            mark_decorations: None,
             bookmarks: Vec::new(),
             document: startup.opened,
+            pending_encoding: None,
             modified: false,
             restoring: false,
             census,
@@ -728,6 +1034,7 @@ impl AppShell {
         });
         self.restoring = false;
         self.document = opened;
+        self.pending_encoding = None;
         self.modified = false;
         // Styled occurrences and bookmarks belong to the replaced text; the
         // collections are emptied so no stale mark survives a document swap.
@@ -736,6 +1043,9 @@ impl AppShell {
         }
         self.bookmarks.clear();
         if let Some(handle) = &self.bookmark_decorations {
+            handle.clear(cx);
+        }
+        if let Some(handle) = &self.mark_decorations {
             handle.clear(cx);
         }
         self.census = census_for(self.editor.read(cx).text());
@@ -832,6 +1142,95 @@ impl AppShell {
             window,
             cx,
         );
+    }
+
+    /// Re-reads the current file decoded with an explicit encoding.
+    ///
+    /// Unsaved changes are asked about first, like Reload from Disk. The
+    /// chosen encoding becomes the document's explicit selection, so the
+    /// next save writes the file in that encoding — choosing "UTF-8 with
+    /// BOM" for a file without one adds the BOM on save, and choosing
+    /// plain UTF-8 for a BOM file drops it. Decoding is strict: bytes the
+    /// chosen encoding cannot represent are reported, not rewritten.
+    fn reopen_with_encoding(
+        &mut self,
+        choice: EncodingChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(document) = self.document.clone() else {
+            return;
+        };
+        let path = document.path.clone();
+        self.confirm_discard_changes(
+            move |shell, window, cx| {
+                let loaded = std::fs::read(&path)
+                    .map_err(|error| {
+                        format!("could not read {}: {error}", path.display()).into_boxed_str()
+                    })
+                    .and_then(|bytes| {
+                        Document::from_bytes_with_encoding(&bytes, choice.encoding()).map_err(
+                            |error| {
+                                format!(
+                                    "could not decode {} as {}: {error}",
+                                    path.display(),
+                                    choice.label()
+                                )
+                                .into_boxed_str()
+                            },
+                        )
+                    });
+
+                match loaded {
+                    Ok(new_document) => {
+                        let detection = Detection {
+                            encoding: choice.encoding(),
+                            had_bom: choice.had_bom(),
+                            confident: true,
+                        };
+                        let rope = new_document.into_rope();
+                        shell.replace_buffer(
+                            rope.to_string(),
+                            Some(OpenedDocument {
+                                path,
+                                detection,
+                                selected: Some(choice.encoding()),
+                            }),
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(problem) => report_problem("Re-open with Encoding", &problem, window, cx),
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Switches the current document's save format in memory.
+    ///
+    /// Like the reference's Encoding menu, the conversion happens on the
+    /// spot and lands on disk at the next save. For an untitled buffer the
+    /// choice waits for the first save (Save As) and then becomes the
+    /// saved document's format.
+    fn convert_to_encoding(&mut self, choice: EncodingChoice, cx: &mut Context<Self>) {
+        match &mut self.document {
+            Some(document) => {
+                document.detection = Detection {
+                    encoding: choice.encoding(),
+                    had_bom: choice.had_bom(),
+                    confident: true,
+                };
+                document.selected = Some(choice.encoding());
+            }
+            None => self.pending_encoding = Some(choice),
+        }
+        // The format changed even though the text did not; the file on
+        // disk no longer matches what a save would write, so the buffer
+        // counts as modified.
+        self.modified = true;
+        cx.notify();
     }
 
     /// Moves the caret to the bracket matching the one at the caret, or
@@ -1071,6 +1470,87 @@ impl AppShell {
         }
     }
 
+    /// Opens the Mark All prompt with the field cleared and focused.
+    fn open_mark_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.mark_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.dialog = Some(DialogKind::MarkAll);
+        self.mark_input
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Marks every line that contains the prompted term with a gutter dot
+    /// and reports the number of marked lines.
+    ///
+    /// The match uses the reference's default Mark settings: a literal,
+    /// case-insensitive, non-whole-word term. Marking replaces the previous
+    /// marks rather than adding to them, and the count is capped like
+    /// Style All Occurrences so a pathological document cannot pile up
+    /// unbounded decorations.
+    fn mark_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.mark_input.read(cx).value().trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        let rope = self.editor.read(cx).text().clone();
+        let query = BufferQuery {
+            pattern: raw,
+            mode: SearchMode::Literal,
+            case_sensitive: false,
+            whole_word: false,
+        };
+        let Ok(matches) = find_in_buffer(&rope, &query, Some(MAX_STYLED_OCCURRENCES)) else {
+            return;
+        };
+
+        // One mark per line, in document order; a line with several
+        // occurrences gets one dot, like the reference.
+        let mut marked_lines: Vec<usize> = matches
+            .iter()
+            .map(|m| rope.offset_to_point(m.byte_range.start).row)
+            .collect();
+        marked_lines.sort_unstable();
+        marked_lines.dedup();
+
+        let decorations = marked_lines
+            .iter()
+            .map(|&line| {
+                GutterDecoration::new(rope.line_start_offset(line)..rope.line_end_offset(line))
+                    .with_color(MARK_COLOR)
+            })
+            .collect();
+
+        self.editor
+            .update(cx, |state, cx| match &self.mark_decorations {
+                Some(handle) => handle.set(decorations, cx),
+                None => {
+                    self.mark_decorations =
+                        Some(state.create_gutter_decorations_collection(decorations, cx));
+                }
+            });
+        report_info(
+            "Mark All",
+            &format!(
+                "{} line{} marked. The marks replace the previous ones.",
+                marked_lines.len(),
+                if marked_lines.len() == 1 { "" } else { "s" }
+            ),
+            window,
+            cx,
+        );
+        cx.notify();
+    }
+
+    /// Removes every Mark All mark, keeping the collection usable.
+    fn clear_marks(&mut self, cx: &mut Context<Self>) {
+        if let Some(handle) = &self.mark_decorations {
+            handle.clear(cx);
+            cx.notify();
+        }
+    }
+
     /// Asks for a path with the in-window prompt and opens it when the user
     /// confirms.
     fn open_via_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1082,6 +1562,75 @@ impl AppShell {
             window,
             cx,
         );
+    }
+
+    /// Opens the hash Generate prompt for `tool` with the field cleared and
+    /// focused.
+    fn open_hash_dialog(
+        &mut self,
+        tool: ToolOperation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.hash_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.dialog = Some(DialogKind::GenerateHash(tool));
+        self.hash_input
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Confirms the hash Generate prompt: hashes the entered text and
+    /// reports the digest, which is also on the clipboard.
+    fn confirm_hash(&mut self, tool: ToolOperation, window: &mut Window, cx: &mut Context<Self>) {
+        // Hashes are byte-exact, so the prompt value is used verbatim.
+        let raw = self.hash_input.read(cx).value().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        self.report_tool_result(tool, &raw, window, cx);
+    }
+
+    /// Runs `tool` over the active selection, or the whole document when
+    /// nothing is selected, and reports the result.
+    fn run_tool(&mut self, tool: ToolOperation, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = self.editor.read(cx);
+        let selection = editor.selected_value().to_string();
+        let input = if selection.is_empty() {
+            editor.text().to_string()
+        } else {
+            selection
+        };
+        let _ = editor;
+        if input.is_empty() {
+            return;
+        }
+        self.report_tool_result(tool, &input, window, cx);
+    }
+
+    /// Applies `tool` to `input`, copies the result to the clipboard, and
+    /// shows it in an info dialog. Decode failures are problems the user
+    /// can act on, never silent rewrites.
+    fn report_tool_result(
+        &mut self,
+        tool: ToolOperation,
+        input: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match tool.apply(input) {
+            Ok(result) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(result.clone()));
+                report_info(
+                    tool.label(),
+                    &format!("{} — copied to the clipboard", tool_preview(&result)),
+                    window,
+                    cx,
+                );
+            }
+            Err(error) => report_problem(tool.label(), &error.to_string(), window, cx),
+        }
     }
 
     /// Opens a file from the recent list, honoring the unsaved-changes guard.
@@ -1139,6 +1688,69 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Closes the current document and shows a fresh untitled buffer,
+    /// asking about unsaved changes first like the reference's File →
+    /// Close.
+    fn close_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_discard_changes(|shell, window, cx| shell.new_file(window, cx), window, cx);
+    }
+
+    /// Opens the Save a Copy As prompt.
+    fn save_copy_as(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.dialog = Some(DialogKind::SaveCopyAs);
+        cx.notify();
+    }
+
+    /// Writes the editor buffer to `path` without switching to it.
+    ///
+    /// This is File → Save a Copy As: the current document keeps its path,
+    /// its modified state, and the undo stack; only a new file appears on
+    /// disk. The format metadata of the open document is reused so the
+    /// copy saves in the same encoding, with the same BOM and line-ending
+    /// policy as the original.
+    fn write_document_copy(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = self.document.clone() else {
+            // An untitled buffer has no metadata to copy; the command is a
+            // plain Save As instead.
+            self.write_document(path, EndOfLinePolicy::Preserve, window, cx);
+            return;
+        };
+
+        let rope = self.editor.read(cx).text().clone();
+        let snapshot = Document::from_rope_with(rope, document.detection, document.selected);
+        match snapshot.save_to(path, document.encoding(), None) {
+            Ok(()) => {
+                self.record_recent(path, cx);
+            }
+            Err(error) => {
+                report_problem(
+                    "Save a Copy As",
+                    &format!("could not save {}: {error}", path.display()),
+                    window,
+                    cx,
+                );
+            }
+        }
+    }
+
+    /// Opens the Rename prompt, prefilled with the current path.
+    fn rename_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.document.is_none() {
+            // Renaming an untitled buffer is a Save As with a new name.
+            self.dialog = Some(DialogKind::SaveAs);
+            cx.notify();
+            return;
+        }
+        if let Some(document) = &self.document {
+            let current = document.path.to_string_lossy().into_owned();
+            self.path_input.update(cx, |state, cx| {
+                state.set_value(current, window, cx);
+            });
+        }
+        self.dialog = Some(DialogKind::Rename);
+        cx.notify();
+    }
+
     /// Writes the editor buffer to `path` through the document core's
     /// atomic save protocol.
     ///
@@ -1155,14 +1767,30 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let (encoding, detection, selected) = self.document.as_ref().map_or(
-            (
-                Encoding::Utf8,
-                Detection {
-                    encoding: Encoding::Utf8,
-                    had_bom: false,
-                    confident: true,
+            // Untitled documents save as UTF-8 unless the user converted
+            // them first; the pending choice then becomes the saved
+            // document's format metadata.
+            self.pending_encoding.map_or(
+                (
+                    Encoding::Utf8,
+                    Detection {
+                        encoding: Encoding::Utf8,
+                        had_bom: false,
+                        confident: true,
+                    },
+                    None,
+                ),
+                |choice| {
+                    (
+                        choice.encoding(),
+                        Detection {
+                            encoding: choice.encoding(),
+                            had_bom: choice.had_bom(),
+                            confident: true,
+                        },
+                        Some(choice.encoding()),
+                    )
                 },
-                None,
             ),
             |document| (document.encoding(), document.detection, document.selected),
         );
@@ -1178,6 +1806,8 @@ impl AppShell {
         match document.save_to(path, encoding, normalize) {
             Ok(()) => {
                 let was_untitled = self.document.is_none();
+                // The pending conversion is now the saved document's format.
+                self.pending_encoding = None;
                 self.document = Some(OpenedDocument {
                     path: path.to_path_buf(),
                     detection,
@@ -1633,6 +2263,132 @@ impl AppShell {
         }
     }
 
+    /// Increases or decreases the indentation of the selection's lines (or
+    /// the current line without a selection) by one level.
+    ///
+    /// The indent unit follows the saved preferences: real tabs unless the
+    /// user chose space indentation, with the width from the tab-size
+    /// preference. The selection covers the indented region afterwards, so
+    /// another indent command can run on the same block immediately.
+    fn run_indent(&mut self, increase: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let scope = self.operation_scope(cx);
+        let (from_line, to_line) = match &scope {
+            Scope::Whole => {
+                let line = self.cursor_line(cx);
+                (line, line)
+            }
+            Scope::Lines {
+                from_line, to_line, ..
+            } => (*from_line, *to_line),
+        };
+
+        let unit = if self.preferences.editor.insert_spaces {
+            IndentUnit::Spaces(self.preferences.editor.tab_size)
+        } else {
+            IndentUnit::Tab
+        };
+
+        let rope = self.editor.read(cx).text().clone();
+        let next = if increase {
+            increase_indent(&rope, from_line, to_line, unit)
+        } else {
+            decrease_indent(&rope, from_line, to_line, unit)
+        };
+        if next == rope.slice(0..rope.len()) {
+            return;
+        }
+
+        // The line count never changes, so the indented block keeps its
+        // start line and the selection lands over its full content.
+        let start = next.line_start_offset(from_line);
+        let end = next.line_end_offset(to_line);
+        self.editor.update(cx, |state, cx| {
+            state.replace_all(next.to_string(), window, cx);
+            state.set_selected_range(start..end, cx);
+        });
+        cx.notify();
+    }
+
+    /// Inserts `text` at the cursor as one undoable edit.
+    fn insert_at_cursor(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        self.editor.update(cx, |state, cx| {
+            state.insert(text, window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Inserts the current local time and date at the cursor.
+    ///
+    /// `short` follows the reference's time-first default (and Microsoft
+    /// Notepad's F5 result); `long` spells out the weekday, month, and day.
+    fn insert_date_time(&mut self, long: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let now = Local::now();
+        let text = if long {
+            long_date_time(&now)
+        } else {
+            short_date_time(&now)
+        };
+        self.insert_at_cursor(&text, window, cx);
+    }
+
+    /// Inserts the current local time and date expanded from the saved
+    /// strftime-style pattern.
+    fn insert_custom_date_time(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pattern = self.preferences.general.date_time_format.clone();
+        if pattern.trim().is_empty() {
+            return;
+        }
+        self.insert_at_cursor(&customized_date_time(&Local::now(), &pattern), window, cx);
+    }
+
+    /// Inserts the current document's path (or, with `name_only`, just the
+    /// file name) at the cursor. An untitled document has nothing to
+    /// insert, so the command does nothing.
+    fn insert_document_path(
+        &mut self,
+        name_only: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.document.as_ref().map(|document| document.path.clone()) else {
+            return;
+        };
+        let text = if name_only {
+            file_name_of(&path)
+        } else {
+            path.to_string_lossy().into_owned()
+        };
+        self.insert_at_cursor(&text, window, cx);
+    }
+
+    /// Copies the current document's full path, file name, or containing
+    /// directory to the clipboard. An untitled document has nothing to
+    /// copy, so the command does nothing.
+    fn copy_document_path(
+        &mut self,
+        what: ClipboardCopyKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.document.as_ref().map(|document| document.path.clone()) else {
+            return;
+        };
+        let text = match what {
+            ClipboardCopyKind::FullPath => path.to_string_lossy().into_owned(),
+            ClipboardCopyKind::FileName => file_name_of(&path),
+            ClipboardCopyKind::DirPath => match path.parent() {
+                Some(dir) if !dir.as_os_str().is_empty() => dir.to_string_lossy().into_owned(),
+                // A single-component path has no real directory to speak of.
+                _ => ".".to_string(),
+            },
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        report_info("Copy to Clipboard", &text, window, cx);
+    }
+
     /// The 0-based line the cursor sits on, clamped to the document's real
     /// lines (the editor's line count includes a phantom line after a
     /// trailing terminator; the core's does not).
@@ -1701,6 +2457,8 @@ impl AppShell {
             DialogKind::GoToLine => self.goto_line(window, cx),
             DialogKind::SplitLines => self.confirm_split(window, cx),
             DialogKind::CountAll => self.count_all(window, cx),
+            DialogKind::MarkAll => self.mark_all(window, cx),
+            DialogKind::GenerateHash(tool) => self.confirm_hash(tool, window, cx),
             DialogKind::Open => {
                 let raw = self.path_input.read(cx).value().trim().to_string();
                 if !raw.is_empty() {
@@ -1719,17 +2477,58 @@ impl AppShell {
                 };
                 self.write_document(&PathBuf::from(raw), policy, window, cx);
             }
+            DialogKind::SaveCopyAs => {
+                let raw = self.path_input.read(cx).value().trim().to_string();
+                if !raw.is_empty() {
+                    self.write_document_copy(&PathBuf::from(raw), window, cx);
+                }
+            }
+            DialogKind::Rename => {
+                let raw = self.path_input.read(cx).value().trim().to_string();
+                if raw.is_empty() {
+                    return;
+                }
+                let new_path = PathBuf::from(raw);
+                let old_path = self.document.as_ref().map(|document| document.path.clone());
+                // An in-place "rename" is just a save; only a real move to
+                // another path retires the old file, and only after the
+                // save actually landed (write_document reports its own
+                // failures and leaves the document untouched then).
+                self.write_document(&new_path, EndOfLinePolicy::Preserve, window, cx);
+                let switched = self
+                    .document
+                    .as_ref()
+                    .is_some_and(|document| document.path == new_path);
+                if let Some(old_path) = old_path
+                    && switched
+                    && old_path != new_path
+                    && let Err(error) = std::fs::remove_file(&old_path)
+                {
+                    report_problem(
+                        "Rename",
+                        &format!(
+                            "the document was saved to {} but the old file could not be \
+                             removed: {error}",
+                            new_path.display()
+                        ),
+                        window,
+                        cx,
+                    );
+                }
+            }
         }
     }
 
     /// The input the active dialog edits: paths go to the path prompt,
-    /// the line-number and split prompts have their own fields so all three
-    /// keep their values.
+    /// the line-number, split, count, mark, and hash prompts have their
+    /// own fields so they all keep their values.
     fn dialog_input(&self) -> Input {
         match self.dialog {
             Some(DialogKind::GoToLine) => Input::new(&self.goto_input),
             Some(DialogKind::SplitLines) => Input::new(&self.split_input),
             Some(DialogKind::CountAll) => Input::new(&self.count_input),
+            Some(DialogKind::MarkAll) => Input::new(&self.mark_input),
+            Some(DialogKind::GenerateHash(_)) => Input::new(&self.hash_input),
             _ => Input::new(&self.path_input),
         }
     }
@@ -1897,6 +2696,66 @@ impl Render for AppShell {
                 cx.listener(|this, _: &OpenFile, window, cx| this.open_via_dialog(window, cx)),
             )
             .on_action(cx.listener(|this, _: &ReloadFile, window, cx| this.reload_file(window, cx)))
+            .on_action(cx.listener(|this, action: &GenerateHash, window, cx| {
+                this.open_hash_dialog(action.tool, window, cx)
+            }))
+            .on_action(cx.listener(|this, action: &HashSelection, window, cx| {
+                this.run_tool(action.tool, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolUrlEncode, window, cx| {
+                this.run_tool(ToolOperation::UrlEncode, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolUrlDecode, window, cx| {
+                this.run_tool(ToolOperation::UrlDecode, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolBase64Encode, window, cx| {
+                this.run_tool(ToolOperation::Base64Encode, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolBase64Decode, window, cx| {
+                this.run_tool(ToolOperation::Base64Decode, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolAsciiToHex, window, cx| {
+                this.run_tool(ToolOperation::AsciiToHex, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolHexToAscii, window, cx| {
+                this.run_tool(ToolOperation::HexToAscii, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &IncreaseLineIndent, window, cx| {
+                this.run_indent(true, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &DecreaseLineIndent, window, cx| {
+                this.run_indent(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &InsertDateTimeShort, window, cx| {
+                this.insert_date_time(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &InsertDateTimeLong, window, cx| {
+                this.insert_date_time(true, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &InsertDateTimeCustomized, window, cx| {
+                    this.insert_custom_date_time(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &InsertFilePath, window, cx| {
+                this.insert_document_path(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &InsertFileName, window, cx| {
+                this.insert_document_path(true, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &CopyFullPathToClipboard, window, cx| {
+                    this.copy_document_path(ClipboardCopyKind::FullPath, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &CopyFileNameToClipboard, window, cx| {
+                    this.copy_document_path(ClipboardCopyKind::FileName, window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &CopyDirPathToClipboard, window, cx| {
+                this.copy_document_path(ClipboardCopyKind::DirPath, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &GoToMatchingBrace, _, cx| {
                 this.go_to_matching_brace(false, cx)
             }))
@@ -1906,6 +2765,10 @@ impl Render for AppShell {
             .on_action(
                 cx.listener(|this, _: &CountAll, window, cx| this.open_count_dialog(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &MarkAll, window, cx| this.open_mark_dialog(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ClearAllMarks, _, cx| this.clear_marks(cx)))
             .on_action(
                 cx.listener(|this, _: &StyleAllOccurrences, _, cx| this.style_all_occurrences(cx)),
             )
@@ -1922,6 +2785,19 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, _: &ClearBookmarks, _, cx| this.clear_bookmarks(cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| this.save(window, cx)))
             .on_action(cx.listener(|this, _: &SaveAs, window, cx| this.save_as(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &SaveCopyAs, window, cx| this.save_copy_as(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &CloseFile, window, cx| this.close_file(window, cx)))
+            .on_action(cx.listener(|this, _: &RenameFile, window, cx| this.rename_file(window, cx)))
+            .on_action(
+                cx.listener(|this, action: &ReopenWithEncoding, window, cx| {
+                    this.reopen_with_encoding(action.choice, window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, action: &ConvertToEncoding, _, cx| {
+                this.convert_to_encoding(action.choice, cx)
+            }))
             .on_action(cx.listener(|_this, _: &Quit, _, cx| cx.quit()))
             .on_action(cx.listener(|this, _: &ToggleLineNumbers, window, cx| {
                 this.toggle_line_numbers(window, cx)
@@ -2180,6 +3056,45 @@ impl Render for AppShell {
     }
 }
 
+/// Which part of the current document's path the Copy to Clipboard menu
+/// copies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClipboardCopyKind {
+    /// The full path of the current file.
+    FullPath,
+    /// The file name without its directory.
+    FileName,
+    /// The directory containing the file.
+    DirPath,
+}
+
+/// The short date-time string: time first, the reference's default order
+/// (and Microsoft Notepad's F5 behaviour), with a numeric short date.
+fn short_date_time(now: &DateTime<Local>) -> String {
+    now.format("%H:%M %m/%d/%Y").to_string()
+}
+
+/// The long date-time string: weekday, month and day spelled out, then the
+/// time without seconds, like a long-date locale result.
+fn long_date_time(now: &DateTime<Local>) -> String {
+    now.format("%A, %B %d, %Y %H:%M").to_string()
+}
+
+/// Expands the user's strftime-style pattern. Unknown sequences stay
+/// literal text instead of failing the insert, mirroring how a formatter
+/// treats a pattern it does not recognize.
+fn customized_date_time(now: &DateTime<Local>, pattern: &str) -> String {
+    now.format(pattern).to_string()
+}
+
+/// The final path component of `path`, or the whole path when it has none.
+fn file_name_of(path: &Path) -> String {
+    Path::new(path).file_name().map_or_else(
+        || path.to_string_lossy().into_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 /// Reports a problem in a modal dialog. Errors a user can act on belong on
 /// screen, not only on the terminal that may not exist.
 fn report_problem(title: &str, detail: &str, window: &mut Window, cx: &mut App) {
@@ -2191,6 +3106,18 @@ fn report_problem(title: &str, detail: &str, window: &mut Window, cx: &mut App) 
 /// Reports a result in an informational modal dialog.
 fn report_info(title: &str, detail: &str, window: &mut Window, cx: &mut App) {
     drop(window.prompt(PromptLevel::Info, title, Some(detail), &["OK"], cx));
+}
+
+/// The text a tool result dialog shows: the whole result when short,
+/// otherwise a bounded preview (the full result is on the clipboard).
+fn tool_preview(text: &str) -> String {
+    const PREVIEW_LIMIT: usize = 600;
+    let total = text.chars().count();
+    if total <= PREVIEW_LIMIT {
+        return text.to_string();
+    }
+    let head: String = text.chars().take(PREVIEW_LIMIT).collect();
+    format!("{head}… ({total} characters)")
 }
 
 /// The line-ending description for the status bar.

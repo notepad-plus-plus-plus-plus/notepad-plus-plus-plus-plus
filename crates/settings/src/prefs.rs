@@ -72,6 +72,11 @@ pub struct GeneralPreferences {
     ///
     /// Default: `10`.
     pub recent_files_limit: u32,
+    /// The strftime-style pattern the customized Insert Date Time command
+    /// expands. Empty means the command inserts nothing.
+    ///
+    /// Default: `"%Y-%m-%d %H:%M:%S"`.
+    pub date_time_format: String,
 }
 
 impl Default for GeneralPreferences {
@@ -79,6 +84,7 @@ impl Default for GeneralPreferences {
         GeneralPreferences {
             restore_last_session: true,
             recent_files_limit: 10,
+            date_time_format: "%Y-%m-%d %H:%M:%S".to_string(),
         }
     }
 }
@@ -373,6 +379,7 @@ mod tests {
         assert_eq!(prefs.editor.tab_size, 4);
         assert!(!prefs.editor.insert_spaces);
         assert!(prefs.general.restore_last_session);
+        assert_eq!(prefs.general.date_time_format, "%Y-%m-%d %H:%M:%S");
         assert_eq!(prefs.search.max_results, 10_000);
     }
 
