@@ -90,6 +90,7 @@ actions!(
         PreviousBookmark,
         ClearBookmarks,
         ToggleShowWhitespace,
+        ToggleIndentGuides,
         ToggleDarkMode,
         // View → Toggle Full Screen (F11): the window fills the screen and
         // comes back without losing layout state.
@@ -786,6 +787,7 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Line Numbers", ToggleLineNumbers),
                 MenuItem::action("Word Wrap", ToggleWordWrap),
                 MenuItem::action("Show Whitespace", ToggleShowWhitespace),
+                MenuItem::action("Indent Guides", ToggleIndentGuides),
                 MenuItem::separator(),
                 MenuItem::action("Fold All", FoldAll),
                 MenuItem::action("Unfold All", UnfoldAll),
@@ -1711,6 +1713,7 @@ impl AppShell {
                 .line_number(preferences.editor.show_line_numbers)
                 .soft_wrap(preferences.editor.word_wrap)
                 .show_whitespaces(preferences.editor.show_whitespace)
+                .indent_guides(preferences.editor.indent_guides)
                 .tab_size(TabSize {
                     tab_size: usize::from(preferences.editor.tab_size),
                     hard_tabs: !preferences.editor.insert_spaces,
@@ -1880,6 +1883,7 @@ impl AppShell {
                                 .line_number(self.preferences.editor.show_line_numbers)
                                 .soft_wrap(self.preferences.editor.word_wrap)
                                 .show_whitespaces(self.preferences.editor.show_whitespace)
+                                .indent_guides(self.preferences.editor.indent_guides)
                                 .tab_size(TabSize {
                                     tab_size: usize::from(self.preferences.editor.tab_size),
                                     hard_tabs: !self.preferences.editor.insert_spaces,
@@ -4279,6 +4283,7 @@ impl AppShell {
         let show_line_numbers = pending.editor.show_line_numbers;
         let word_wrap = pending.editor.word_wrap;
         let show_whitespace = pending.editor.show_whitespace;
+        let indent_guides = pending.editor.indent_guides;
         let tab_size_setting = TabSize {
             tab_size: usize::from(pending.editor.tab_size),
             hard_tabs: !pending.editor.insert_spaces,
@@ -4294,6 +4299,7 @@ impl AppShell {
                 state.set_line_number(show_line_numbers, window, cx);
                 state.set_soft_wrap(word_wrap, window, cx);
                 state.set_show_whitespaces(show_whitespace, window, cx);
+                state.set_indent_guides(indent_guides, window, cx);
                 state.set_tab_size(tab_size_setting, cx);
             });
         }
@@ -4441,6 +4447,17 @@ impl AppShell {
         self.preferences.editor.show_whitespace = enabled;
         self.editor().update(cx, |state, cx| {
             state.set_show_whitespaces(enabled, window, cx);
+        });
+        self.persist_preferences();
+        cx.notify();
+    }
+
+    /// Toggles the indentation guides and persists the choice.
+    fn toggle_indent_guides(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let enabled = !self.preferences.editor.indent_guides;
+        self.preferences.editor.indent_guides = enabled;
+        self.editor().update(cx, |state, cx| {
+            state.set_indent_guides(enabled, window, cx);
         });
         self.persist_preferences();
         cx.notify();
@@ -5672,6 +5689,12 @@ impl AppShell {
                                 pending.editor.show_whitespace,
                                 |prefs, value| prefs.editor.show_whitespace = value,
                             ),
+                            check(
+                                "prefs-guides",
+                                "Show indent guides",
+                                pending.editor.indent_guides,
+                                |prefs, value| prefs.editor.indent_guides = value,
+                            ),
                         ])
                         .into_any_element(),
                     div()
@@ -6050,6 +6073,9 @@ impl Render for AppShell {
             )
             .on_action(cx.listener(|this, _: &ToggleShowWhitespace, window, cx| {
                 this.toggle_show_whitespace(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleIndentGuides, window, cx| {
+                this.toggle_indent_guides(window, cx)
             }))
             .on_action(cx.listener(|this, _: &ToggleDarkMode, _, cx| this.toggle_dark_mode(cx)))
             .on_action(cx.listener(|this, _: &ToggleFullScreen, window, cx| {
