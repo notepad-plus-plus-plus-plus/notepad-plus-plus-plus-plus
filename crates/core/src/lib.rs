@@ -73,6 +73,10 @@ pub use line_ops::{
     delete_lines, duplicate_lines, insert_blank_line_above, insert_blank_line_below, join_lines,
     line_count, move_lines_down, move_lines_up, split_lines,
 };
+pub use netcolor::{
+    dec_to_ipv4, hex_color_to_rgb, hex_to_ipv4, hex_to_ipv6, hsl_color_to_rgb, ipv4_to_dec,
+    ipv4_to_hex, ipv6_compress, ipv6_expand, ipv6_to_hex, rgb_color_to_hex, rgb_color_to_hsl,
+};
 pub use stats::{DocumentStats, document_stats};
 pub use tools::{
     ToolError, ascii_to_hex, base64_decode, base64_encode, hex_to_ascii, md5_hex, sha1_hex,
@@ -94,6 +98,7 @@ mod error;
 mod indent;
 mod line_ending;
 mod line_ops;
+mod netcolor;
 mod stats;
 mod tools;
 mod transform;

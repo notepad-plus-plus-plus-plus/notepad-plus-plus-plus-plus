@@ -46,6 +46,15 @@ pub enum ToolError {
     /// The hex input contains a non-hex character or has an odd length.
     #[error("invalid hex input: {0}")]
     InvalidHex(String),
+    /// The input is not a valid IPv4 address or its number form.
+    #[error("invalid IPv4 input: {0}")]
+    InvalidIpv4(String),
+    /// The input is not a valid IPv6 address or its hex form.
+    #[error("invalid IPv6 input: {0}")]
+    InvalidIpv6(String),
+    /// The input is not a color in a notation the color tools understand.
+    #[error("invalid color input: {0}")]
+    InvalidColor(String),
 }
 
 /// The lowercase hexadecimal digest of `text` under the MD5 algorithm.

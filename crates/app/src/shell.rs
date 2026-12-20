@@ -31,11 +31,13 @@ use gpui_kit::{
 use npp_core::{
     ColumnValue, DecimalSeparator, Detection, Document, DocumentStats, Encoding, IndentUnit,
     LineEnding, LineEndingCensus, Rope, SortMode, SortOptions, SortOrder, ToolError, ascii_to_hex,
-    base64_decode, base64_encode, collapse_blank_lines, convert_line_endings, decrease_indent,
-    delete_lines, document_stats, duplicate_lines, hex_to_ascii, increase_indent,
-    insert_blank_line_above, insert_blank_line_below, insert_column_at, join_lines, line_count,
-    matching_brace, md5_hex, move_lines_down, move_lines_up, remove_blank_lines,
-    remove_duplicate_lines, remove_empty_lines, sha1_hex, sha256_hex, sha512_hex, sort_lines,
+    base64_decode, base64_encode, collapse_blank_lines, convert_line_endings, dec_to_ipv4,
+    decrease_indent, delete_lines, document_stats, duplicate_lines, hex_color_to_rgb, hex_to_ascii,
+    hex_to_ipv4, hex_to_ipv6, hsl_color_to_rgb, increase_indent, insert_blank_line_above,
+    insert_blank_line_below, insert_column_at, ipv4_to_dec, ipv4_to_hex, ipv6_compress,
+    ipv6_expand, ipv6_to_hex, join_lines, line_count, matching_brace, md5_hex, move_lines_down,
+    move_lines_up, remove_blank_lines, remove_duplicate_lines, remove_empty_lines,
+    rgb_color_to_hex, rgb_color_to_hsl, sha1_hex, sha256_hex, sha512_hex, sort_lines,
     sort_lines_decimal, spaces_to_tabs, split_lines, tabs_to_spaces, to_invert_case, to_lower,
     to_random_case, to_sentence_case, to_title_case, to_upper, toggle_line_comments,
     trim_all_whitespace, trim_leading_whitespace, trim_trailing_whitespace, url_decode, url_encode,
@@ -132,6 +134,21 @@ actions!(
         ToolBase64Decode,
         ToolAsciiToHex,
         ToolHexToAscii,
+        // IPv4/IPv6 and color conversions (Tools menu). The hash tools
+        // carry their algorithm in the GenerateHash / HashSelection payload
+        // actions above.
+        ToolIpv4ToHex,
+        ToolIpv4ToDec,
+        ToolDecToIpv4,
+        ToolHexToIpv4,
+        ToolIpv6Expand,
+        ToolIpv6Compress,
+        ToolIpv6ToHex,
+        ToolHexToIpv6,
+        ToolHexColorToRgb,
+        ToolRgbColorToHex,
+        ToolRgbColorToHsl,
+        ToolHslColorToRgb,
         // Indentation (Edit → Indent).
         IncreaseLineIndent,
         DecreaseLineIndent,
@@ -775,6 +792,37 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("ASCII → HEX", ToolAsciiToHex),
                 MenuItem::action("HEX → ASCII", ToolHexToAscii),
+                MenuItem::separator(),
+                MenuItem::submenu(Menu {
+                    name: "IPv4".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("IPv4 to Hex", ToolIpv4ToHex),
+                        MenuItem::action("IPv4 to Dec", ToolIpv4ToDec),
+                        MenuItem::action("Dec to IPv4", ToolDecToIpv4),
+                        MenuItem::action("Hex to IPv4", ToolHexToIpv4),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "IPv6".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("IPv6 to Expanded", ToolIpv6Expand),
+                        MenuItem::action("IPv6 to Compressed", ToolIpv6Compress),
+                        MenuItem::action("IPv6 to Hex", ToolIpv6ToHex),
+                        MenuItem::action("Hex to IPv6", ToolHexToIpv6),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Color".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("Hex to RGB", ToolHexColorToRgb),
+                        MenuItem::action("RGB to Hex", ToolRgbColorToHex),
+                        MenuItem::action("RGB to HSL", ToolRgbColorToHsl),
+                        MenuItem::action("HSL to Hex", ToolHslColorToRgb),
+                    ],
+                }),
             ])
             .collect(),
         },
@@ -991,6 +1039,18 @@ pub(crate) enum ToolOperation {
     Base64Decode,
     AsciiToHex,
     HexToAscii,
+    Ipv4ToHex,
+    Ipv4ToDec,
+    DecToIpv4,
+    HexToIpv4,
+    Ipv6Expand,
+    Ipv6Compress,
+    Ipv6ToHex,
+    HexToIpv6,
+    HexColorToRgb,
+    RgbColorToHex,
+    RgbColorToHsl,
+    HslColorToRgb,
 }
 
 impl ToolOperation {
@@ -1007,6 +1067,18 @@ impl ToolOperation {
             ToolOperation::Base64Decode => "Base64 Decode",
             ToolOperation::AsciiToHex => "ASCII to HEX",
             ToolOperation::HexToAscii => "HEX to ASCII",
+            ToolOperation::Ipv4ToHex => "IPv4 to Hex",
+            ToolOperation::Ipv4ToDec => "IPv4 to Dec",
+            ToolOperation::DecToIpv4 => "Dec to IPv4",
+            ToolOperation::HexToIpv4 => "Hex to IPv4",
+            ToolOperation::Ipv6Expand => "IPv6 to Expanded",
+            ToolOperation::Ipv6Compress => "IPv6 to Compressed",
+            ToolOperation::Ipv6ToHex => "IPv6 to Hex",
+            ToolOperation::HexToIpv6 => "Hex to IPv6",
+            ToolOperation::HexColorToRgb => "Hex to RGB",
+            ToolOperation::RgbColorToHex => "RGB to Hex",
+            ToolOperation::RgbColorToHsl => "RGB to HSL",
+            ToolOperation::HslColorToRgb => "HSL to Hex",
         }
     }
 
@@ -1024,6 +1096,18 @@ impl ToolOperation {
             ToolOperation::Base64Decode => base64_decode(text),
             ToolOperation::AsciiToHex => Ok(ascii_to_hex(text)),
             ToolOperation::HexToAscii => hex_to_ascii(text),
+            ToolOperation::Ipv4ToHex => ipv4_to_hex(text),
+            ToolOperation::Ipv4ToDec => ipv4_to_dec(text),
+            ToolOperation::DecToIpv4 => dec_to_ipv4(text),
+            ToolOperation::HexToIpv4 => hex_to_ipv4(text),
+            ToolOperation::Ipv6Expand => ipv6_expand(text),
+            ToolOperation::Ipv6Compress => ipv6_compress(text),
+            ToolOperation::Ipv6ToHex => ipv6_to_hex(text),
+            ToolOperation::HexToIpv6 => hex_to_ipv6(text),
+            ToolOperation::HexColorToRgb => hex_color_to_rgb(text),
+            ToolOperation::RgbColorToHex => rgb_color_to_hex(text),
+            ToolOperation::RgbColorToHsl => rgb_color_to_hsl(text),
+            ToolOperation::HslColorToRgb => hsl_color_to_rgb(text),
         }
     }
 }
@@ -4437,6 +4521,42 @@ impl Render for AppShell {
             }))
             .on_action(cx.listener(|this, _: &ToolHexToAscii, window, cx| {
                 this.run_tool(ToolOperation::HexToAscii, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolIpv4ToHex, window, cx| {
+                this.run_tool(ToolOperation::Ipv4ToHex, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolIpv4ToDec, window, cx| {
+                this.run_tool(ToolOperation::Ipv4ToDec, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolDecToIpv4, window, cx| {
+                this.run_tool(ToolOperation::DecToIpv4, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolHexToIpv4, window, cx| {
+                this.run_tool(ToolOperation::HexToIpv4, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolIpv6Expand, window, cx| {
+                this.run_tool(ToolOperation::Ipv6Expand, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolIpv6Compress, window, cx| {
+                this.run_tool(ToolOperation::Ipv6Compress, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolIpv6ToHex, window, cx| {
+                this.run_tool(ToolOperation::Ipv6ToHex, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolHexToIpv6, window, cx| {
+                this.run_tool(ToolOperation::HexToIpv6, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolHexColorToRgb, window, cx| {
+                this.run_tool(ToolOperation::HexColorToRgb, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolRgbColorToHex, window, cx| {
+                this.run_tool(ToolOperation::RgbColorToHex, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolRgbColorToHsl, window, cx| {
+                this.run_tool(ToolOperation::RgbColorToHsl, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToolHslColorToRgb, window, cx| {
+                this.run_tool(ToolOperation::HslColorToRgb, window, cx)
             }))
             .on_action(cx.listener(|this, _: &IncreaseLineIndent, window, cx| {
                 this.run_indent(true, window, cx)
