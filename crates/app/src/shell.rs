@@ -6311,6 +6311,16 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, action: &OpenRecentFile, window, cx| {
                 this.open_recent(action.path.clone(), window, cx)
             }))
+            // Files dragged from the platform file manager open in their
+            // own tabs. Directories are skipped: the editor cannot host a
+            // folder, and Folder as Workspace is a separate panel.
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                for path in paths.paths() {
+                    if std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+                        this.open_path(path.clone(), window, cx);
+                    }
+                }
+            }))
             .relative()
             .size_full()
             .flex()
