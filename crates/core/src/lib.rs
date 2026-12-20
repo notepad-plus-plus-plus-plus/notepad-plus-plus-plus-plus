@@ -7,8 +7,9 @@
 //! counting line endings, transforming text on demand (case, whitespace,
 //! blank lines, line order, line endings), editing lines as units
 //! (duplicating, deleting, moving, joining, splitting, blank insertion),
-//! summarizing documents, and saving text back to disk safely. It does not
-//! depend on GPUI.
+//! summarizing documents, and saving text back to disk safely. It also
+//! hosts the text-oriented utility tools (hashing, Base64, URL encoding,
+//! hex conversion) behind [`tools`]. It does not depend on GPUI.
 //!
 //! # One rope per document
 //!
@@ -70,6 +71,10 @@ pub use line_ops::{
     line_count, move_lines_down, move_lines_up, split_lines,
 };
 pub use stats::{DocumentStats, document_stats};
+pub use tools::{
+    ToolError, ascii_to_hex, base64_decode, base64_encode, hex_to_ascii, md5_hex, sha1_hex,
+    sha256_hex, sha512_hex, url_decode, url_encode,
+};
 pub use transform::{
     DecimalSeparator, SortMode, SortOptions, SortOrder, convert_line_endings,
     remove_duplicate_lines, sort_lines, sort_lines_decimal, to_invert_case, to_lower,
@@ -84,6 +89,7 @@ mod error;
 mod line_ending;
 mod line_ops;
 mod stats;
+mod tools;
 mod transform;
 
 pub use document::Document;

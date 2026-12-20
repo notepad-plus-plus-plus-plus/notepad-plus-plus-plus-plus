@@ -7,6 +7,13 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+# Text tools: standard-alphabet Base64 with padding, percent (URL) encoding,
+# and the MD5/SHA family of message digests.
+base64 = "0.22"
+md-5 = "0.10"
+percent-encoding = "2"
+sha1 = "0.10"
+sha2 = "0.10"
 encoding_rs = "0.8"
 # metric_chars keeps `Rope::len_chars` available for the document APIs; the
 # version pin matches the rest of the workspace.
