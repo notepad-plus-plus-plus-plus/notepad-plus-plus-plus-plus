@@ -63,6 +63,7 @@ pub use blank_ops::{
     trim_leading_whitespace,
 };
 pub use braces::matching_brace;
+pub use comments::toggle_line_comments;
 pub use encoding::{Detection, Encoding, detect_encoding};
 pub use error::DocumentError;
 pub use indent::{IndentUnit, decrease_indent, increase_indent, spaces_to_tabs, tabs_to_spaces};
@@ -84,6 +85,7 @@ pub use transform::{
 
 mod blank_ops;
 mod braces;
+mod comments;
 mod document;
 mod encoding;
 mod error;

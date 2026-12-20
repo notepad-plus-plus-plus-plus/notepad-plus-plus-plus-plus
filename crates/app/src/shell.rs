@@ -34,8 +34,8 @@ use npp_core::{
     md5_hex, move_lines_down, move_lines_up, remove_blank_lines, remove_duplicate_lines,
     remove_empty_lines, sha1_hex, sha256_hex, sha512_hex, sort_lines, sort_lines_decimal,
     spaces_to_tabs, split_lines, tabs_to_spaces, to_invert_case, to_lower, to_random_case,
-    to_sentence_case, to_title_case, to_upper, trim_all_whitespace, trim_leading_whitespace,
-    trim_trailing_whitespace, url_decode, url_encode,
+    to_sentence_case, to_title_case, to_upper, toggle_line_comments, trim_all_whitespace,
+    trim_leading_whitespace, trim_trailing_whitespace, url_decode, url_encode,
 };
 use npp_search::{BufferQuery, SearchMode, count_matches, find_in_buffer};
 use npp_settings::{
@@ -129,6 +129,8 @@ actions!(
         TabToSpace,
         SpaceToTabAll,
         SpaceToTabLeading,
+        // Language support: comment toggle and explicit language selection.
+        ToggleLineComment,
         // Insert submenu: date, time, and file identity.
         InsertDateTimeShort,
         InsertDateTimeLong,
@@ -244,6 +246,79 @@ pub struct HashSelection {
 pub struct OpenRecentFile {
     /// The file to open.
     pub path: PathBuf,
+}
+
+/// Sets the active document's syntax language explicitly.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct SetLanguage {
+    /// The language the user picked.
+    pub language: LanguageChoice,
+}
+
+/// The languages the application ships: one tree-sitter grammar each, its
+/// menu label, and its line-comment token. The grammars come from the
+/// `crates/app/Cargo.toml` tree-sitter features; a language appears here
+/// only when its highlighting actually works.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LanguageChoice {
+    Rust,
+    Python,
+    JavaScript,
+    TypeScript,
+    Cpp,
+    Toml,
+    Yaml,
+}
+
+impl LanguageChoice {
+    /// Every language the Language menu offers, in display order.
+    const ALL: &'static [LanguageChoice] = &[
+        LanguageChoice::Rust,
+        LanguageChoice::Python,
+        LanguageChoice::JavaScript,
+        LanguageChoice::TypeScript,
+        LanguageChoice::Cpp,
+        LanguageChoice::Toml,
+        LanguageChoice::Yaml,
+    ];
+
+    /// The menu-visible name.
+    fn label(self) -> &'static str {
+        match self {
+            LanguageChoice::Rust => "Rust",
+            LanguageChoice::Python => "Python",
+            LanguageChoice::JavaScript => "JavaScript",
+            LanguageChoice::TypeScript => "TypeScript",
+            LanguageChoice::Cpp => "C / C++",
+            LanguageChoice::Toml => "TOML",
+            LanguageChoice::Yaml => "YAML",
+        }
+    }
+
+    /// The highlighter name the editor state understands.
+    fn highlighter(self) -> &'static str {
+        match self {
+            LanguageChoice::Rust => "rust",
+            LanguageChoice::Python => "python",
+            LanguageChoice::JavaScript => "javascript",
+            LanguageChoice::TypeScript => "typescript",
+            LanguageChoice::Cpp => "cpp",
+            LanguageChoice::Toml => "toml",
+            LanguageChoice::Yaml => "yaml",
+        }
+    }
+
+    /// The line-comment token the Toggle Line Comment command inserts.
+    fn comment_token(self) -> &'static str {
+        match self {
+            LanguageChoice::Rust
+            | LanguageChoice::JavaScript
+            | LanguageChoice::TypeScript
+            | LanguageChoice::Cpp => "//",
+            LanguageChoice::Python | LanguageChoice::Toml | LanguageChoice::Yaml => "#",
+        }
+    }
 }
 
 /// How many recent files the File menu lists.
@@ -371,6 +446,7 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Paste", Paste),
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
+                MenuItem::action("Toggle Line Comment", ToggleLineComment),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     name: "Insert".into(),
@@ -586,6 +662,36 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
             ],
         },
         Menu {
+            name: "Language".into(),
+            disabled: false,
+            items: LanguageChoice::ALL
+                .iter()
+                .map(|language| {
+                    MenuItem::action(
+                        language.label(),
+                        SetLanguage {
+                            language: *language,
+                        },
+                    )
+                })
+                .collect(),
+        },
+        Menu {
+            name: "Language".into(),
+            disabled: false,
+            items: LanguageChoice::ALL
+                .iter()
+                .map(|language| {
+                    MenuItem::action(
+                        language.label(),
+                        SetLanguage {
+                            language: *language,
+                        },
+                    )
+                })
+                .collect(),
+        },
+        Menu {
             name: "Tools".into(),
             disabled: false,
             items: [
@@ -681,6 +787,9 @@ struct DocumentTab {
     /// The file this tab was loaded from or last saved to, with the format
     /// metadata needed to save it back the way it was read.
     document: Option<OpenedDocument>,
+    /// The language the user picked explicitly (Language menu); it wins
+    /// over the file extension until another pick or a document swap.
+    language: Option<LanguageChoice>,
     /// The encoding an untitled document converts to before it has a path;
     /// the next save applies it, and opening a file clears it.
     pending_encoding: Option<EncodingChoice>,
@@ -704,6 +813,17 @@ impl DocumentTab {
         self.document
             .as_ref()
             .map_or_else(|| "Untitled".to_string(), OpenedDocument::display_name)
+    }
+
+    /// The language this document behaves as: the explicit pick first, the
+    /// file extension second, and nothing for an unrecognised untitled
+    /// buffer.
+    fn language(&self) -> Option<LanguageChoice> {
+        self.language.or_else(|| {
+            self.document
+                .as_ref()
+                .and_then(|document| language_for_path(&document.path))
+        })
     }
 
     /// Whether this tab is a fresh, untouched untitled buffer: no file, no
@@ -1043,7 +1163,7 @@ impl AppShell {
                 .soft_wrap(preferences.editor.word_wrap)
                 .show_whitespaces(preferences.editor.show_whitespace);
             if let Some(language) = language {
-                state = state.language(language);
+                state = state.language(language.highlighter());
             }
             state.set_value(startup.text.clone(), window, cx);
             state
@@ -1054,6 +1174,7 @@ impl AppShell {
         DocumentTab {
             editor,
             document: startup.opened.clone(),
+            language: None,
             pending_encoding: None,
             modified: false,
             census,
@@ -1192,6 +1313,7 @@ impl AppShell {
                             state
                         }),
                         document: None,
+                        language: None,
                         pending_encoding: None,
                         modified: false,
                         census: LineEndingCensus::default(),
@@ -1279,7 +1401,7 @@ impl AppShell {
         self.restoring = true;
         self.tabs[index].editor.update(cx, |state, cx| {
             if let Some(language) = language {
-                state.set_highlighter(language, cx);
+                state.set_highlighter(language.highlighter(), cx);
             } else {
                 // A buffer without a file loses any highlighter the
                 // previous content had.
@@ -1290,6 +1412,7 @@ impl AppShell {
         self.restoring = false;
         let tab = &mut self.tabs[index];
         tab.document = opened;
+        tab.language = None;
         tab.pending_encoding = None;
         tab.modified = false;
         // Styled occurrences and bookmarks belong to the replaced text; the
@@ -2277,7 +2400,7 @@ impl AppShell {
                     let language = language_for_path(path);
                     if let Some(language) = language {
                         self.tabs[index].editor.update(cx, |state, cx| {
-                            state.set_highlighter(language, cx);
+                            state.set_highlighter(language.highlighter(), cx);
                         });
                     }
                 }
@@ -2765,6 +2888,56 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Applies the picked language to the active tab: the highlighter
+    /// switches now and the pick persists for this document (comment
+    /// toggling, status bar) until another pick or a document swap.
+    fn set_language(&mut self, language: LanguageChoice, cx: &mut Context<Self>) {
+        let highlighter = language.highlighter();
+        self.tab_mut().language = Some(language);
+        self.editor().update(cx, |state, cx| {
+            state.set_highlighter(highlighter, cx);
+        });
+        cx.notify();
+    }
+
+    /// Toggles the line comment over the selection's lines (or the current
+    /// line without a selection), using the document language's token.
+    ///
+    /// A document without a language has no token to insert, so the
+    /// command reports that instead of guessing.
+    fn run_comment_toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(language) = self.tab().language() else {
+            report_info(
+                "Toggle Line Comment",
+                "Set a language first (Language menu); the comment token depends on it.",
+                window,
+                cx,
+            );
+            return;
+        };
+        let token = language.comment_token();
+        let scope = self.operation_scope(cx);
+        let (from_line, to_line) = match &scope {
+            Scope::Whole => {
+                let line = self.cursor_line(cx);
+                (line, line)
+            }
+            Scope::Lines {
+                from_line, to_line, ..
+            } => (*from_line, *to_line),
+        };
+
+        let rope = self.editor().read(cx).text().clone();
+        let next = toggle_line_comments(&rope, from_line, to_line, token);
+        if next == rope.slice(0..rope.len()) {
+            return;
+        }
+        self.editor().update(cx, |state, cx| {
+            state.replace_all(next.to_string(), window, cx);
+        });
+        cx.notify();
+    }
+
     /// Runs a tab/space conversion over the whole buffer through the
     /// undoable replacement path, using the saved tab width.
     fn run_tab_conversion(
@@ -3088,12 +3261,8 @@ impl AppShell {
             .child(format!("{}%", self.zoom_percent()))
             .child(describe_endings(&tab.census))
             .child(describe_encoding(tab.document.as_ref()));
-        if let Some(language) = tab
-            .document
-            .as_ref()
-            .and_then(|document| language_for_path(&document.path))
-        {
-            right = right.child(language.to_string());
+        if let Some(language) = tab.language() {
+            right = right.child(language.label().to_string());
         }
 
         StatusBar::new().left(left).right(right)
@@ -3217,6 +3386,12 @@ impl Render for AppShell {
             }))
             .on_action(cx.listener(|this, _: &SpaceToTabLeading, window, cx| {
                 this.run_tab_conversion(true, false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleLineComment, window, cx| {
+                this.run_comment_toggle(window, cx)
+            }))
+            .on_action(cx.listener(|this, action: &SetLanguage, _, cx| {
+                this.set_language(action.language, cx)
             }))
             .on_action(cx.listener(|this, _: &InsertDateTimeShort, window, cx| {
                 this.insert_date_time(false, window, cx)
@@ -3719,19 +3894,19 @@ fn census_for(rope: &Rope) -> LineEndingCensus {
 
 /// The syntax language for a path, restricted to the grammars the
 /// application ships (`crates/app/Cargo.toml` tree-sitter features).
-fn language_for_path(path: &Path) -> Option<&'static str> {
+fn language_for_path(path: &Path) -> Option<LanguageChoice> {
     let extension = path
         .extension()
         .and_then(|extension| extension.to_str())
         .map(|extension| extension.to_ascii_lowercase())?;
     Some(match extension.as_str() {
-        "rs" => "rust",
-        "py" | "pyw" => "python",
-        "js" | "cjs" | "mjs" | "jsx" => "javascript",
-        "ts" | "mts" | "cts" => "typescript",
-        "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" => "cpp",
-        "toml" => "toml",
-        "yml" | "yaml" => "yaml",
+        "rs" => LanguageChoice::Rust,
+        "py" | "pyw" | "pyi" => LanguageChoice::Python,
+        "js" | "cjs" | "mjs" | "jsx" => LanguageChoice::JavaScript,
+        "ts" | "mts" | "cts" | "tsx" => LanguageChoice::TypeScript,
+        "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" => LanguageChoice::Cpp,
+        "toml" => LanguageChoice::Toml,
+        "yml" | "yaml" => LanguageChoice::Yaml,
         _ => return None,
     })
 }
