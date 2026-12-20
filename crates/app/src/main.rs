@@ -13,11 +13,12 @@ use npp_core::{Document, DocumentError};
 use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore};
 
 use shell::{
-    APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, GoToLine, GoToMatchingBrace, JoinLines,
-    Lowercase, MoveLinesDown, MoveLinesUp, NewFile, NextBookmark, NextTab, OpenFile,
-    OpenedDocument, PreviousBookmark, PreviousTab, ReloadFile, Save, SaveAs, SelectMatchingBraces,
-    SentenceCase, SentenceCaseBlend, SplitLines, StartupDocument, TitleCase, TitleCaseBlend,
-    ToggleBookmark, ToggleLineComment, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
+    APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, FindInFiles, GoToLine, GoToMatchingBrace,
+    JoinLines, Lowercase, MoveLinesDown, MoveLinesUp, NewFile, NextBookmark, NextTab, OpenFile,
+    OpenedDocument, PreviousBookmark, PreviousTab, ReloadFile, ReplaceInFiles, Save, SaveAs,
+    SelectMatchingBraces, SentenceCase, SentenceCaseBlend, SplitLines, StartupDocument, TitleCase,
+    TitleCaseBlend, ToggleBookmark, ToggleLineComment, Uppercase, ZoomIn, ZoomOut, ZoomReset,
+    install_menus,
 };
 
 /// Decodes `path` strictly. A file that cannot be read or decoded yields
@@ -156,6 +157,9 @@ fn register_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-g", GoToLine, None),
         KeyBinding::new("ctrl-f", Search, None),
         KeyBinding::new("ctrl-h", Replace, None),
+        // Find in Files and Replace in Files, the reference's defaults.
+        KeyBinding::new("ctrl-shift-f", FindInFiles, None),
+        KeyBinding::new("ctrl-shift-h", ReplaceInFiles, None),
         KeyBinding::new("ctrl-r", ReloadFile, None),
         // Search commands with reference defaults: Ctrl+B goes to the
         // matching brace, Ctrl+Alt+B selects both braces.
