@@ -14,20 +14,16 @@ use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore};
 
 use shell::{
     APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, GoToLine, GoToMatchingBrace, JoinLines,
-    Lowercase, MoveLinesDown, MoveLinesUp, NewFile, NextBookmark, OpenFile, OpenedDocument,
-    PreviousBookmark, ReloadFile, Save, SaveAs, SelectMatchingBraces, SentenceCase,
-    SentenceCaseBlend, SplitLines, StartupDocument, TitleCase, TitleCaseBlend, ToggleBookmark,
-    Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
+    Lowercase, MoveLinesDown, MoveLinesUp, NewFile, NextBookmark, NextTab, OpenFile,
+    OpenedDocument, PreviousBookmark, PreviousTab, ReloadFile, Save, SaveAs, SelectMatchingBraces,
+    SentenceCase, SentenceCaseBlend, SplitLines, StartupDocument, TitleCase, TitleCaseBlend,
+    ToggleBookmark, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
 };
 
-/// Load the file named on the command line, if any.
-///
-/// Decoding is strict and ambiguous files are refused, matching the document
-/// core's contract: detection reports what it can prove, and a file whose
-/// encoding cannot be determined confidently is not silently re-labelled.
-/// The encoding picker that would let a user resolve an ambiguity
-/// interactively does not exist yet, so the file is reported and skipped.
-fn load_startup_document(path: &str) -> StartupDocument {
+/// Decodes `path` strictly. A file that cannot be read or decoded yields
+/// `None` and is skipped by session restore (already reported to stderr),
+/// while a command-line path falls back to an untitled buffer instead.
+fn load_startup_document(path: &str) -> Option<StartupDocument> {
     let loaded = std::fs::read(path)
         .map_err(|error| format!("could not read {path}: {error}"))
         .and_then(|bytes| {
@@ -39,21 +35,18 @@ fn load_startup_document(path: &str) -> StartupDocument {
         Ok(document) => {
             let detection = document.detection();
             let text = document.into_rope().to_string();
-            StartupDocument {
+            Some(StartupDocument {
                 text,
                 opened: Some(OpenedDocument {
                     path: PathBuf::from(path),
                     detection,
                     selected: None,
                 }),
-            }
+            })
         }
         Err(problem) => {
             eprintln!("{problem}");
-            StartupDocument {
-                text: String::new(),
-                opened: None,
-            }
+            None
         }
     }
 }
@@ -107,23 +100,30 @@ fn load_session(preferences: &Preferences) -> (SessionState, Option<String>) {
     (session, problem)
 }
 
-/// What the window opens with: the file named on the command line wins; when
-/// none is given and session restore is enabled, the first file of the last
-/// session reopens. Otherwise a fresh untitled buffer starts.
-fn resolve_startup_content(
+/// What the window opens with: one tab per restored document. The file
+/// named on the command line wins; when none is given and session restore
+/// is enabled, every file of the last session reopens in its own tab
+/// (unreadable files are skipped); otherwise a fresh untitled buffer starts.
+fn resolve_startup_documents(
     argument: Option<&str>,
     preferences: &Preferences,
     session: &SessionState,
-) -> StartupDocument {
+) -> Vec<StartupDocument> {
     match argument {
-        Some(path) => load_startup_document(path),
-        None if preferences.general.restore_last_session => session
-            .last_open_files
-            .first()
-            .map_or_else(untitled_document, |path| {
-                load_startup_document(&path.to_string_lossy())
-            }),
-        None => untitled_document(),
+        Some(path) => vec![load_startup_document(path).unwrap_or_else(untitled_document)],
+        None if preferences.general.restore_last_session && !session.last_open_files.is_empty() => {
+            let restored: Vec<StartupDocument> = session
+                .last_open_files
+                .iter()
+                .filter_map(|path| load_startup_document(&path.to_string_lossy()))
+                .collect();
+            if restored.is_empty() {
+                vec![untitled_document()]
+            } else {
+                restored
+            }
+        }
+        None => vec![untitled_document()],
     }
 }
 
@@ -161,6 +161,10 @@ fn register_keybindings(cx: &mut App) {
         // matching brace, Ctrl+Alt+B selects both braces.
         KeyBinding::new("ctrl-b", GoToMatchingBrace, None),
         KeyBinding::new("ctrl-alt-b", SelectMatchingBraces, None),
+        // Tab-cycling defaults; the editor keeps its own Ctrl+Tab uses, so
+        // these sit on the bare ctrl pair the reference leaves free.
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
         // Bookmark defaults from the reference's shortcut table.
         KeyBinding::new("ctrl-f2", ToggleBookmark, None),
         KeyBinding::new("f2", NextBookmark, None),
@@ -195,8 +199,8 @@ fn main() {
         eprintln!("{problem}");
     }
 
-    let startup = resolve_startup_content(argument.as_deref(), &preferences, &session);
-    let title = initial_title(&startup);
+    let startup = resolve_startup_documents(argument.as_deref(), &preferences, &session);
+    let title = initial_title(&startup[0]);
 
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         gpui_kit::init(cx);

@@ -20,7 +20,8 @@ use gpui_kit::{
     },
     component::menu::AppMenuBar,
     component::status_bar::StatusBar,
-    component::{ActiveTheme, GlobalState, TitleBar},
+    component::tab::{Tab, TabBar},
+    component::{ActiveTheme, GlobalState, Selectable, TitleBar},
     *,
 };
 
@@ -138,6 +139,12 @@ actions!(
         CloseFile,
         SaveCopyAs,
         RenameFile,
+        // Multi-tab document handling.
+        SaveAll,
+        CloseAll,
+        CloseAllButThis,
+        NextTab,
+        PreviousTab,
         // Search → Mark All / Clear All Marks.
         MarkAll,
         ClearAllMarks
@@ -330,8 +337,11 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
         MenuItem::action("Save", Save),
         MenuItem::action("Save As…", SaveAs),
         MenuItem::action("Save a Copy As…", SaveCopyAs),
+        MenuItem::action("Save All", SaveAll),
         MenuItem::separator(),
         MenuItem::action("Close", CloseFile),
+        MenuItem::action("Close All", CloseAll),
+        MenuItem::action("Close All But This", CloseAllButThis),
         MenuItem::action("Rename…", RenameFile),
         MenuItem::separator(),
         MenuItem::action("Reload from Disk", ReloadFile),
@@ -653,6 +663,64 @@ pub struct StartupDocument {
     pub opened: Option<OpenedDocument>,
 }
 
+/// One open document tab: its own editor state (the authoritative editable
+/// buffer) plus the format metadata, modification flag, statistics, and
+/// decorations that belong to that document alone.
+struct DocumentTab {
+    /// The editable buffer. No second copy of the text is kept anywhere;
+    /// the editor's rope is the document.
+    editor: Entity<EditorState>,
+    /// The file this tab was loaded from or last saved to, with the format
+    /// metadata needed to save it back the way it was read.
+    document: Option<OpenedDocument>,
+    /// The encoding an untitled document converts to before it has a path;
+    /// the next save applies it, and opening a file clears it.
+    pending_encoding: Option<EncodingChoice>,
+    modified: bool,
+    census: LineEndingCensus,
+    /// Line, word, and character totals shown in the status bar.
+    stats: DocumentStats,
+    /// Bookmarked lines as byte ranges, one per line, in document order.
+    bookmarks: Vec<Range<usize>>,
+    /// Highlights from Style All Occurrences, or `None` until first used.
+    style_decorations: Option<RangeDecorationCollection>,
+    /// The bookmark marks in the gutter, or `None` until first used.
+    bookmark_decorations: Option<GutterDecorationCollection>,
+    /// The Mark All marks in the gutter, or `None` until first used.
+    mark_decorations: Option<GutterDecorationCollection>,
+}
+
+impl DocumentTab {
+    /// The name the tab strip and title show.
+    fn display_name(&self) -> String {
+        self.document
+            .as_ref()
+            .map_or_else(|| "Untitled".to_string(), OpenedDocument::display_name)
+    }
+
+    /// Whether this tab is a fresh, untouched untitled buffer: no file, no
+    /// edits, no text. Such a tab is reused instead of stacking empty tabs.
+    fn is_pristine(&self, cx: &App) -> bool {
+        self.document.is_none() && !self.modified && self.editor.read(cx).text().len_chars() == 0
+    }
+
+    /// Drops the tab's decoration collections with their editor state.
+    fn dispose_decorations(&mut self, cx: &mut App) {
+        if let Some(handle) = &self.style_decorations {
+            handle.dispose(cx);
+        }
+        if let Some(handle) = &self.bookmark_decorations {
+            handle.dispose(cx);
+        }
+        if let Some(handle) = &self.mark_decorations {
+            handle.dispose(cx);
+        }
+        self.style_decorations = None;
+        self.bookmark_decorations = None;
+        self.mark_decorations = None;
+    }
+}
+
 /// The whole-buffer text operations the Edit menu applies through the
 /// transform core. Every operation returns a new rope and never mutates the
 /// input, matching `npp_core::transform`'s contract; the operations are
@@ -865,7 +933,11 @@ enum EndOfLinePolicy {
 
 /// The window root: everything visible in the editor window.
 pub struct AppShell {
-    editor: Entity<EditorState>,
+    /// One editor state per open document; the buffer itself lives in the
+    /// active tab's editor state.
+    tabs: Vec<DocumentTab>,
+    /// The index of the visible tab.
+    active: usize,
     menu_bar: Entity<AppMenuBar>,
     path_input: Entity<InputState>,
     goto_input: Entity<InputState>,
@@ -873,63 +945,34 @@ pub struct AppShell {
     count_input: Entity<InputState>,
     mark_input: Entity<InputState>,
     hash_input: Entity<InputState>,
-    /// Highlights from Style All Occurrences, or `None` until first used.
-    style_decorations: Option<RangeDecorationCollection>,
-    /// The bookmark marks in the gutter, or `None` until first used.
-    bookmark_decorations: Option<GutterDecorationCollection>,
-    /// The Mark All marks in the gutter, or `None` until first used.
-    mark_decorations: Option<GutterDecorationCollection>,
-    /// Bookmarked lines as byte ranges, one per line, in document order.
-    bookmarks: Vec<Range<usize>>,
-    document: Option<OpenedDocument>,
-    /// The encoding an untitled document converts to before it has a path;
-    /// the next save applies it, and opening a file clears it.
-    pending_encoding: Option<EncodingChoice>,
-    modified: bool,
-    /// Suppresses the modified flag while the buffer is being replaced
-    /// programmatically (open, new, restore).
-    restoring: bool,
-    census: LineEndingCensus,
-    /// Line, word, and character totals shown in the status bar.
-    stats: DocumentStats,
     dialog: Option<DialogKind>,
     preferences: Preferences,
     session: SessionState,
     session_store: Option<SessionStore>,
+    /// Suppresses the modified flag while a buffer is being replaced
+    /// programmatically (open, new, restore).
+    restoring: bool,
     /// Window zoom level; 1.0 is 100%, applied to the window's rem size.
     zoom_level: f32,
 }
 
 impl AppShell {
-    /// Builds the window contents from the startup document and the saved
-    /// preferences and session state.
+    /// Builds the window contents from the startup documents (one per
+    /// restored tab; the caller guarantees the list is never empty) and the
+    /// saved preferences and session state.
     pub fn new(
-        startup: StartupDocument,
+        startup: Vec<StartupDocument>,
         preferences: Preferences,
         session: SessionState,
         session_store: Option<SessionStore>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let language = startup
-            .opened
-            .as_ref()
-            .and_then(|opened| language_for_path(&opened.path));
+        let mut tabs = Vec::with_capacity(startup.len());
+        for document in &startup {
+            tabs.push(Self::build_tab(document, &preferences, window, cx));
+        }
 
-        let editor = cx.new(|cx| {
-            let mut state = EditorState::new(window, cx)
-                .line_number(preferences.editor.show_line_numbers)
-                .soft_wrap(preferences.editor.word_wrap)
-                .show_whitespaces(preferences.editor.show_whitespace);
-            if let Some(language) = language {
-                state = state.language(language);
-            }
-            state.set_value(startup.text, window, cx);
-            state
-        });
-
-        let census = census_for(editor.read(cx).text());
-        let stats = document_stats(editor.read(cx).text());
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("File path"));
         let goto_input = cx.new(|cx| InputState::new(window, cx).placeholder("Line number"));
         let split_input =
@@ -945,8 +988,9 @@ impl AppShell {
             .zoom_level
             .clamp(ZOOM_LEVEL_MIN, ZOOM_LEVEL_MAX) as f32;
 
-        let shell = AppShell {
-            editor: editor.clone(),
+        let mut shell = AppShell {
+            tabs,
+            active: 0,
             menu_bar,
             path_input,
             goto_input,
@@ -954,68 +998,267 @@ impl AppShell {
             count_input,
             mark_input,
             hash_input,
-            style_decorations: None,
-            bookmark_decorations: None,
-            mark_decorations: None,
-            bookmarks: Vec::new(),
-            document: startup.opened,
-            pending_encoding: None,
-            modified: false,
-            restoring: false,
-            census,
-            stats,
             dialog: None,
             preferences,
             session,
             session_store,
+            restoring: false,
             zoom_level,
         };
         window.set_rem_size(px(BASE_REM * zoom_level));
 
+        let editors: Vec<Entity<EditorState>> =
+            shell.tabs.iter().map(|tab| tab.editor.clone()).collect();
+        for editor in editors {
+            shell.watch_editor(editor, cx);
+        }
+
+        shell
+    }
+
+    /// Builds one tab from a startup document: its editor state plus the
+    /// format metadata and statistics computed from the loaded text.
+    fn build_tab(
+        startup: &StartupDocument,
+        preferences: &Preferences,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> DocumentTab {
+        let language = startup
+            .opened
+            .as_ref()
+            .and_then(|opened| language_for_path(&opened.path));
+
+        let editor = cx.new(|cx| {
+            let mut state = EditorState::new(window, cx)
+                .line_number(preferences.editor.show_line_numbers)
+                .soft_wrap(preferences.editor.word_wrap)
+                .show_whitespaces(preferences.editor.show_whitespace);
+            if let Some(language) = language {
+                state = state.language(language);
+            }
+            state.set_value(startup.text.clone(), window, cx);
+            state
+        });
+
+        let census = census_for(editor.read(cx).text());
+        let stats = document_stats(editor.read(cx).text());
+        DocumentTab {
+            editor,
+            document: startup.opened.clone(),
+            pending_encoding: None,
+            modified: false,
+            census,
+            stats,
+            bookmarks: Vec::new(),
+            style_decorations: None,
+            bookmark_decorations: None,
+            mark_decorations: None,
+        }
+    }
+
+    /// Marks the shell for repaint on every editor event and flips the
+    /// owning tab's modified flag on content changes. Attached once per tab.
+    fn watch_editor(&mut self, editor: Entity<EditorState>, cx: &mut Context<Self>) {
         cx.observe(&editor, |_, _, cx| cx.notify()).detach();
         cx.subscribe(
             &editor,
-            |this: &mut Self, _, event: &InputEvent, cx: &mut Context<Self>| {
-                if matches!(event, InputEvent::Change) && !this.restoring {
-                    this.modified = true;
-                    let rope = this.editor.read(cx).text();
+            |this: &mut Self, editor, event: &InputEvent, cx: &mut Context<Self>| {
+                let changed = matches!(event, InputEvent::Change);
+                let changed_entity = editor.entity_id();
+                if let Some(tab) = this
+                    .tabs
+                    .iter_mut()
+                    .find(|tab| tab.editor.entity_id() == changed_entity)
+                    && changed
+                    && !this.restoring
+                {
+                    tab.modified = true;
+                    let rope = tab.editor.read(cx).text();
                     if rope.len_chars() <= CENSUS_INLINE_LIMIT {
-                        this.census = census_for(rope);
-                        this.stats = document_stats(rope);
+                        tab.census = census_for(rope);
+                        tab.stats = document_stats(rope);
                     }
                 }
                 cx.notify();
             },
         )
         .detach();
-
-        shell
     }
 
-    /// The window title, including the file name and the modified marker.
+    /// The visible tab.
+    fn tab(&self) -> &DocumentTab {
+        &self.tabs[self.active]
+    }
+
+    /// The visible tab, mutably.
+    fn tab_mut(&mut self) -> &mut DocumentTab {
+        &mut self.tabs[self.active]
+    }
+
+    /// The visible tab's editor state. Every editor read and write in the
+    /// shell goes through here so commands act on the active document.
+    fn editor(&self) -> &Entity<EditorState> {
+        &self.tab().editor
+    }
+
+    /// The visible tab's document metadata, when it has a file.
+    fn opened(&self) -> Option<&OpenedDocument> {
+        self.tab().document.as_ref()
+    }
+
+    /// The paths of every tab that has one, in tab order.
+    fn open_paths(&self) -> Vec<PathBuf> {
+        self.tabs
+            .iter()
+            .filter_map(|tab| tab.document.as_ref().map(|document| document.path.clone()))
+            .collect()
+    }
+
+    /// The window title, including the active file name and the modified
+    /// marker.
     fn title(&self) -> SharedString {
-        let name = self
-            .document
-            .as_ref()
-            .map_or_else(|| "Untitled".to_string(), OpenedDocument::display_name);
-        if self.modified {
+        let name = self.tab().display_name();
+        if self.tab().modified {
             format!("{name} • — {APP_NAME}").into()
         } else {
             format!("{name} — {APP_NAME}").into()
         }
     }
 
-    /// Starts a fresh, empty document.
-    fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.replace_buffer(String::new(), None, window, cx);
+    /// Switches to the tab at `index`, focusing its editor.
+    fn switch_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let index = index.min(self.tabs.len().saturating_sub(1));
+        if index == self.active {
+            return;
+        }
+        self.active = index;
+        let editor = self.tab().editor.clone();
+        editor.update(cx, |state, cx| {
+            state.focus(window, cx);
+        });
+        cx.notify();
     }
 
-    /// Replaces the whole buffer and the document metadata behind it.
+    /// Activates the next (or previous) tab, wrapping around the strip.
+    fn cycle_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.len() < 2 {
+            return;
+        }
+        let count = self.tabs.len();
+        let next = if forward {
+            (self.active + 1) % count
+        } else {
+            (self.active + count - 1) % count
+        };
+        self.switch_tab(next, window, cx);
+    }
+
+    /// Adds a tab loaded from disk and activates it, reporting load
+    /// failures in a dialog. The content lands in a pristine untitled tab
+    /// when one exists instead of stacking an empty tab behind the file.
+    fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        // A file already open comes to the front; the reference focuses the
+        // existing tab instead of opening a second view of the same file.
+        if let Some(index) = self.tabs.iter().position(|tab| {
+            tab.document
+                .as_ref()
+                .is_some_and(|document| document.path == path)
+        }) {
+            self.switch_tab(index, window, cx);
+            return;
+        }
+
+        match Self::load_file(&path) {
+            Ok((text, detection)) => {
+                let target = if self.tabs.len() == 1 && self.tabs[0].is_pristine(cx) {
+                    0
+                } else {
+                    self.push_tab(DocumentTab {
+                        editor: cx.new(|cx| {
+                            let mut state = EditorState::new(window, cx)
+                                .line_number(self.preferences.editor.show_line_numbers)
+                                .soft_wrap(self.preferences.editor.word_wrap)
+                                .show_whitespaces(self.preferences.editor.show_whitespace);
+                            state.set_value(String::new(), window, cx);
+                            state
+                        }),
+                        document: None,
+                        pending_encoding: None,
+                        modified: false,
+                        census: LineEndingCensus::default(),
+                        stats: DocumentStats::default(),
+                        bookmarks: Vec::new(),
+                        style_decorations: None,
+                        bookmark_decorations: None,
+                        mark_decorations: None,
+                    })
+                };
+                let opened = OpenedDocument {
+                    path,
+                    detection,
+                    selected: None,
+                };
+                self.load_tab_content(target, text, Some(opened), window, cx);
+                self.watch_editor(self.tabs[target].editor.clone(), cx);
+                self.switch_tab(target, window, cx);
+                let current = self.tabs[target]
+                    .document
+                    .as_ref()
+                    .map(|document| document.path.clone());
+                if let Some(path) = current {
+                    self.record_recent(&path, cx);
+                }
+            }
+            Err(problem) => {
+                report_problem("Open failed", &problem, window, cx);
+            }
+        }
+    }
+
+    /// Appends a tab and returns its index.
+    fn push_tab(&mut self, tab: DocumentTab) -> usize {
+        self.tabs.push(tab);
+        self.tabs.len() - 1
+    }
+
+    /// Starts a fresh, empty untitled tab, reusing the active tab when it
+    /// is still pristine so Ctrl+N does not stack empty tabs.
+    fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = self.tabs.iter().position(|tab| tab.is_pristine(cx)) {
+            self.switch_tab(index, window, cx);
+            return;
+        }
+        let startup = StartupDocument {
+            text: String::new(),
+            opened: None,
+        };
+        let tab = Self::build_tab(&startup, &self.preferences.clone(), window, cx);
+        let index = self.push_tab(tab);
+        self.watch_editor(self.tabs[index].editor.clone(), cx);
+        self.switch_tab(index, window, cx);
+    }
+
+    /// Replaces the tab at `index` with a fresh untitled buffer.
+    fn reset_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let startup = StartupDocument {
+            text: String::new(),
+            opened: None,
+        };
+        let preferences = self.preferences.clone();
+        self.tabs[index].dispose_decorations(&mut *cx);
+        self.tabs[index] = Self::build_tab(&startup, &preferences, window, cx);
+        self.watch_editor(self.tabs[index].editor.clone(), cx);
+    }
+
+    /// Replaces the whole buffer and the document metadata behind the tab
+    /// at `index`.
     ///
     /// `restoring` keeps the Change events this triggers from marking the
     /// fresh buffer as modified.
-    fn replace_buffer(
+    fn load_tab_content(
         &mut self,
+        index: usize,
         text: String,
         opened: Option<OpenedDocument>,
         window: &mut Window,
@@ -1026,31 +1269,261 @@ impl AppShell {
             .and_then(|document| language_for_path(&document.path));
 
         self.restoring = true;
-        self.editor.update(cx, |state, cx| {
+        self.tabs[index].editor.update(cx, |state, cx| {
             if let Some(language) = language {
                 state.set_highlighter(language, cx);
+            } else {
+                // A buffer without a file loses any highlighter the
+                // previous content had.
+                state.set_highlighter("plaintext", cx);
             }
             state.set_value(text, window, cx);
         });
         self.restoring = false;
-        self.document = opened;
-        self.pending_encoding = None;
-        self.modified = false;
+        let tab = &mut self.tabs[index];
+        tab.document = opened;
+        tab.pending_encoding = None;
+        tab.modified = false;
         // Styled occurrences and bookmarks belong to the replaced text; the
         // collections are emptied so no stale mark survives a document swap.
-        if let Some(handle) = &self.style_decorations {
+        if let Some(handle) = &tab.style_decorations {
             handle.clear(cx);
         }
-        self.bookmarks.clear();
-        if let Some(handle) = &self.bookmark_decorations {
+        tab.bookmarks.clear();
+        if let Some(handle) = &tab.bookmark_decorations {
             handle.clear(cx);
         }
-        if let Some(handle) = &self.mark_decorations {
+        if let Some(handle) = &tab.mark_decorations {
             handle.clear(cx);
         }
-        self.census = census_for(self.editor.read(cx).text());
-        self.stats = document_stats(self.editor.read(cx).text());
+        tab.census = census_for(tab.editor.read(cx).text());
+        tab.stats = document_stats(tab.editor.read(cx).text());
         cx.notify();
+    }
+
+    /// Closes the tab at `index`, asking about unsaved changes first.
+    ///
+    /// Closing the last tab leaves a fresh untitled buffer, like the
+    /// reference: the window never ends up without an editor.
+    fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_discard_changes_for(
+            index,
+            move |shell, window, cx| {
+                let count = shell.tabs.len();
+                if count == 1 {
+                    shell.reset_tab(0, window, cx);
+                    shell.active = 0;
+                    shell.sync_session();
+                    cx.notify();
+                    return;
+                }
+                shell.tabs[index].dispose_decorations(&mut *cx);
+                shell.tabs.remove(index);
+                shell.active = index.min(shell.tabs.len() - 1);
+                shell.sync_session();
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Closes every tab, keeping a fresh untitled buffer afterwards.
+    fn close_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_discard_any(
+            move |shell, window, cx| {
+                let count = shell.tabs.len();
+                for index in (0..count).rev() {
+                    shell.tabs[index].dispose_decorations(&mut *cx);
+                }
+                shell.tabs.clear();
+                shell.reset_tab(0, window, cx);
+                shell.active = 0;
+                shell.sync_session();
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Closes every tab except the active one, asking once when any of
+    /// them has unsaved changes.
+    fn close_all_but_this(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keep = self.active;
+        self.confirm_discard_any_except(
+            keep,
+            move |shell, _window, cx| {
+                let count = shell.tabs.len();
+                for index in (0..count).rev() {
+                    if index != keep {
+                        shell.tabs[index].dispose_decorations(&mut *cx);
+                        shell.tabs.remove(index);
+                    }
+                }
+                shell.active = keep.min(shell.tabs.len() - 1);
+                shell.sync_session();
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Saves every modified tab that has a path; untitled ones are
+    /// reported because each needs its own Save As prompt.
+    fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut untitled: Vec<String> = Vec::new();
+        for index in 0..self.tabs.len() {
+            let (modified, has_path, name) = {
+                let tab = &self.tabs[index];
+                (tab.modified, tab.document.is_some(), tab.display_name())
+            };
+            if !modified {
+                continue;
+            }
+            if has_path {
+                let path = self.tabs[index]
+                    .document
+                    .as_ref()
+                    .map(|document| document.path.clone())
+                    .unwrap_or_default();
+                self.write_tab_document(index, &path, EndOfLinePolicy::Preserve, window, cx);
+            } else {
+                untitled.push(name);
+            }
+        }
+        if !untitled.is_empty() {
+            report_info(
+                "Save All",
+                &format!(
+                    "Saved every named document. {} still need{} Save As: {}",
+                    untitled.len(),
+                    if untitled.len() == 1 { "s" } else { "" },
+                    untitled.join(", ")
+                ),
+                window,
+                cx,
+            );
+        }
+        self.sync_session();
+        cx.notify();
+    }
+
+    /// Persists the session's open-file list to match the current tabs.
+    fn sync_session(&mut self) {
+        let paths = self.open_paths();
+        self.session.set_last_open_files(paths);
+        if let Some(store) = &self.session_store
+            && let Err(error) =
+                store.save(&self.session, self.preferences.general.recent_files_limit)
+        {
+            eprintln!("could not save session state: {error}");
+        }
+    }
+
+    /// Runs `proceed` immediately when the tab at `index` has no unsaved
+    /// changes; otherwise asks first, because the operation discards them.
+    fn confirm_discard_changes_for(
+        &mut self,
+        index: usize,
+        proceed: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.tabs[index].modified {
+            proceed(self, window, cx);
+            return;
+        }
+        let receiver = window.prompt(
+            PromptLevel::Warning,
+            "The current document has unsaved changes. Continuing discards them.",
+            None,
+            &["Cancel", "Continue"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if receiver.await == Ok(1) {
+                this.update_in(cx, |shell, window, cx| proceed(shell, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Asks once when any open tab has unsaved changes, then runs
+    /// `proceed` (Close All semantics).
+    fn confirm_discard_any(
+        &mut self,
+        proceed: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.tabs.iter().any(|tab| tab.modified) {
+            proceed(self, window, cx);
+            return;
+        }
+        let receiver = window.prompt(
+            PromptLevel::Warning,
+            "Some documents have unsaved changes. Continuing discards them.",
+            None,
+            &["Cancel", "Continue"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if receiver.await == Ok(1) {
+                this.update_in(cx, |shell, window, cx| proceed(shell, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Asks once when any tab other than `keep` has unsaved changes, then
+    /// runs `proceed` (Close All But This semantics).
+    fn confirm_discard_any_except(
+        &mut self,
+        keep: usize,
+        proceed: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self
+            .tabs
+            .iter()
+            .enumerate()
+            .any(|(index, tab)| index != keep && tab.modified)
+        {
+            proceed(self, window, cx);
+            return;
+        }
+        let receiver = window.prompt(
+            PromptLevel::Warning,
+            "Other documents have unsaved changes. Continuing discards them.",
+            None,
+            &["Cancel", "Continue"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if receiver.await == Ok(1) {
+                this.update_in(cx, |shell, window, cx| proceed(shell, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// The legacy single-tab guard: `proceed` runs immediately when the
+    /// active tab has no unsaved changes; otherwise asks first, because
+    /// the operation discards them.
+    fn confirm_discard_changes(
+        &mut self,
+        proceed: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let active = self.active;
+        self.confirm_discard_changes_for(active, proceed, window, cx);
     }
 
     /// Reads `path` and decodes it strictly, returning the editor text and
@@ -1066,31 +1539,6 @@ impl AppShell {
         Ok((document.into_rope().to_string(), detection))
     }
 
-    /// Loads `path` and opens it, reporting failures in a dialog.
-    fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        match Self::load_file(&path) {
-            Ok((text, detection)) => {
-                self.replace_buffer(
-                    text,
-                    Some(OpenedDocument {
-                        path,
-                        detection,
-                        selected: None,
-                    }),
-                    window,
-                    cx,
-                );
-                let current = self.document.clone().map(|document| document.path);
-                if let Some(path) = current {
-                    self.record_recent(&path, cx);
-                }
-            }
-            Err(problem) => {
-                report_problem("Open failed", &problem, window, cx);
-            }
-        }
-    }
-
     /// Re-reads the current file from disk, discarding unsaved changes.
     ///
     /// Like the reference's Reload from Disk, a modified buffer is asked
@@ -1099,7 +1547,7 @@ impl AppShell {
     /// buffer's encoding setting), while an auto-detected file is detected
     /// fresh from the new bytes. The recent-files list is untouched.
     fn reload_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(document) = self.document.clone() else {
+        let Some(document) = self.opened().cloned() else {
             return;
         };
         let path = document.path.clone();
@@ -1123,7 +1571,9 @@ impl AppShell {
                     Ok(new_document) => {
                         let detection = new_document.detection();
                         let rope = new_document.into_rope();
-                        shell.replace_buffer(
+                        let index = shell.active;
+                        shell.load_tab_content(
+                            index,
                             rope.to_string(),
                             Some(OpenedDocument {
                                 path,
@@ -1158,7 +1608,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(document) = self.document.clone() else {
+        let Some(document) = self.opened().cloned() else {
             return;
         };
         let path = document.path.clone();
@@ -1189,7 +1639,9 @@ impl AppShell {
                             confident: true,
                         };
                         let rope = new_document.into_rope();
-                        shell.replace_buffer(
+                        let index = shell.active;
+                        shell.load_tab_content(
+                            index,
                             rope.to_string(),
                             Some(OpenedDocument {
                                 path,
@@ -1215,7 +1667,8 @@ impl AppShell {
     /// choice waits for the first save (Save As) and then becomes the
     /// saved document's format.
     fn convert_to_encoding(&mut self, choice: EncodingChoice, cx: &mut Context<Self>) {
-        match &mut self.document {
+        let tab = self.tab_mut();
+        match &mut tab.document {
             Some(document) => {
                 document.detection = Detection {
                     encoding: choice.encoding(),
@@ -1224,12 +1677,12 @@ impl AppShell {
                 };
                 document.selected = Some(choice.encoding());
             }
-            None => self.pending_encoding = Some(choice),
+            None => tab.pending_encoding = Some(choice),
         }
         // The format changed even though the text did not; the file on
         // disk no longer matches what a save would write, so the buffer
         // counts as modified.
-        self.modified = true;
+        tab.modified = true;
         cx.notify();
     }
 
@@ -1239,7 +1692,7 @@ impl AppShell {
     /// The bracket before the caret has priority over the one under it and
     /// an unmatched bracket does nothing, matching the reference command.
     fn go_to_matching_brace(&mut self, select: bool, cx: &mut Context<Self>) {
-        let editor = self.editor.read(cx);
+        let editor = self.editor().read(cx);
         let rope = editor.text().clone();
         let caret = editor.cursor();
         let _ = editor;
@@ -1247,7 +1700,7 @@ impl AppShell {
         let Some((at, opposite)) = matching_brace(&rope, caret) else {
             return;
         };
-        self.editor.update(cx, |state, cx| {
+        self.editor().update(cx, |state, cx| {
             if select {
                 let start = at.min(opposite);
                 let end = at.max(opposite) + 1;
@@ -1269,7 +1722,7 @@ impl AppShell {
     /// pathological document can produce more marks than any screen is
     /// going to show; the cap keeps the decoration memory bounded.
     fn style_all_occurrences(&mut self, cx: &mut Context<Self>) {
-        let editor = self.editor.read(cx);
+        let editor = self.editor().read(cx);
         let selected = editor.selected_value().to_string();
         let rope = editor.text().clone();
         let _ = editor;
@@ -1295,20 +1748,23 @@ impl AppShell {
             })
             .collect();
 
-        self.editor
-            .update(cx, |state, cx| match &self.style_decorations {
+        let editor = self.tab().editor.clone();
+        editor.update(cx, |state, cx| {
+            let tab = self.tab_mut();
+            match &tab.style_decorations {
                 Some(handle) => handle.set(decorations, cx),
                 None => {
-                    self.style_decorations =
+                    tab.style_decorations =
                         Some(state.create_range_decorations_collection(decorations, cx));
                 }
-            });
+            }
+        });
         cx.notify();
     }
 
     /// Removes every styled occurrence, keeping the collection usable.
     fn remove_styled_occurrences(&mut self, cx: &mut Context<Self>) {
-        if let Some(handle) = &self.style_decorations {
+        if let Some(handle) = &self.tab().style_decorations {
             handle.clear(cx);
             cx.notify();
         }
@@ -1320,7 +1776,7 @@ impl AppShell {
     /// start belongs to the previous line, as everywhere else); without a
     /// selection the current line toggles.
     fn bookmark_line_range(&self, cx: &Context<Self>) -> (usize, usize) {
-        let editor = self.editor.read(cx);
+        let editor = self.editor().read(cx);
         let rope = editor.text();
         let range = editor.selected_range();
         let _ = editor;
@@ -1348,20 +1804,21 @@ impl AppShell {
     /// gutter marks.
     fn toggle_bookmark(&mut self, cx: &mut Context<Self>) {
         let (from_line, to_line) = self.bookmark_line_range(cx);
-        let rope = self.editor.read(cx).text().clone();
+        let rope = self.editor().read(cx).text().clone();
+        let tab = self.tab_mut();
         for line in from_line..=to_line {
             let range = rope.line_start_offset(line)..rope.line_end_offset(line);
-            if self
+            if tab
                 .bookmarks
                 .iter()
                 .any(|marked| marked.start == range.start)
             {
-                self.bookmarks.retain(|marked| marked.start != range.start);
+                tab.bookmarks.retain(|marked| marked.start != range.start);
             } else {
-                self.bookmarks.push(range);
+                tab.bookmarks.push(range);
             }
         }
-        self.bookmarks.sort_by_key(|marked| marked.start);
+        tab.bookmarks.sort_by_key(|marked| marked.start);
         self.repaint_bookmarks(cx);
         cx.notify();
     }
@@ -1369,24 +1826,28 @@ impl AppShell {
     /// Rebuilds the gutter marks from the bookmark list.
     fn repaint_bookmarks(&mut self, cx: &mut Context<Self>) {
         let decorations = self
+            .tab()
             .bookmarks
             .iter()
             .map(|range| GutterDecoration::new(range.clone()).with_color(BOOKMARK_COLOR))
             .collect();
-        self.editor
-            .update(cx, |state, cx| match &self.bookmark_decorations {
+        let editor = self.tab().editor.clone();
+        editor.update(cx, |state, cx| {
+            let tab = self.tab_mut();
+            match &tab.bookmark_decorations {
                 Some(handle) => handle.set(decorations, cx),
                 None => {
-                    self.bookmark_decorations =
+                    tab.bookmark_decorations =
                         Some(state.create_gutter_decorations_collection(decorations, cx));
                 }
-            });
+            }
+        });
     }
 
     /// Jumps to the next or previous bookmarked line, wrapping at the
     /// document ends like the reference.
     fn jump_bookmark(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.bookmarks.is_empty() {
+        if self.tab().bookmarks.is_empty() {
             report_info(
                 "Bookmark",
                 if forward {
@@ -1401,9 +1862,16 @@ impl AppShell {
         }
         let current = self.cursor_line(cx);
         let lines: Vec<usize> = self
+            .tab()
             .bookmarks
             .iter()
-            .map(|range| self.editor.read(cx).text().offset_to_point(range.start).row)
+            .map(|range| {
+                self.editor()
+                    .read(cx)
+                    .text()
+                    .offset_to_point(range.start)
+                    .row
+            })
             .collect();
 
         let target = if forward {
@@ -1418,8 +1886,8 @@ impl AppShell {
         });
 
         if let Some(line) = target {
-            let offset = self.editor.read(cx).text().line_start_offset(line);
-            self.editor.update(cx, |state, cx| {
+            let offset = self.editor().read(cx).text().line_start_offset(line);
+            self.editor().update(cx, |state, cx| {
                 state.set_selected_range(offset..offset, cx);
             });
             cx.notify();
@@ -1428,8 +1896,8 @@ impl AppShell {
 
     /// Clears every bookmark.
     fn clear_bookmarks(&mut self, cx: &mut Context<Self>) {
-        if !self.bookmarks.is_empty() {
-            self.bookmarks.clear();
+        if !self.tab().bookmarks.is_empty() {
+            self.tab_mut().bookmarks.clear();
             self.repaint_bookmarks(cx);
             cx.notify();
         }
@@ -1445,7 +1913,7 @@ impl AppShell {
         if raw.is_empty() {
             return;
         }
-        let rope = self.editor.read(cx).text().clone();
+        let rope = self.editor().read(cx).text().clone();
         let query = BufferQuery {
             pattern: raw,
             mode: SearchMode::Literal,
@@ -1494,7 +1962,7 @@ impl AppShell {
         if raw.is_empty() {
             return;
         }
-        let rope = self.editor.read(cx).text().clone();
+        let rope = self.editor().read(cx).text().clone();
         let query = BufferQuery {
             pattern: raw,
             mode: SearchMode::Literal,
@@ -1522,14 +1990,17 @@ impl AppShell {
             })
             .collect();
 
-        self.editor
-            .update(cx, |state, cx| match &self.mark_decorations {
+        let editor = self.tab().editor.clone();
+        editor.update(cx, |state, cx| {
+            let tab = self.tab_mut();
+            match &tab.mark_decorations {
                 Some(handle) => handle.set(decorations, cx),
                 None => {
-                    self.mark_decorations =
+                    tab.mark_decorations =
                         Some(state.create_gutter_decorations_collection(decorations, cx));
                 }
-            });
+            }
+        });
         report_info(
             "Mark All",
             &format!(
@@ -1545,7 +2016,7 @@ impl AppShell {
 
     /// Removes every Mark All mark, keeping the collection usable.
     fn clear_marks(&mut self, cx: &mut Context<Self>) {
-        if let Some(handle) = &self.mark_decorations {
+        if let Some(handle) = &self.tab().mark_decorations {
             handle.clear(cx);
             cx.notify();
         }
@@ -1595,7 +2066,7 @@ impl AppShell {
     /// Runs `tool` over the active selection, or the whole document when
     /// nothing is selected, and reports the result.
     fn run_tool(&mut self, tool: ToolOperation, window: &mut Window, cx: &mut Context<Self>) {
-        let editor = self.editor.read(cx);
+        let editor = self.editor().read(cx);
         let selection = editor.selected_value().to_string();
         let input = if selection.is_empty() {
             editor.text().to_string()
@@ -1642,44 +2113,16 @@ impl AppShell {
         );
     }
 
-    /// Runs `proceed` immediately when the current buffer has no unsaved
-    /// changes; otherwise asks first, because the operation discards them.
-    fn confirm_discard_changes(
-        &mut self,
-        proceed: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.modified {
-            proceed(self, window, cx);
-            return;
-        }
-        let receiver = window.prompt(
-            PromptLevel::Warning,
-            "The current document has unsaved changes. Continuing discards them.",
-            None,
-            &["Cancel", "Continue"],
-            cx,
-        );
-        cx.spawn_in(window, async move |this, cx| {
-            if receiver.await == Ok(1) {
-                this.update_in(cx, |shell, window, cx| proceed(shell, window, cx))
-                    .ok();
-            }
-        })
-        .detach();
-    }
-
-    /// Saves the current document to its known path.
+    /// Saves the active document to its known path.
     ///
     /// Untitled documents fall back to the Save As prompt.
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(document) = self.document.clone() else {
+        let Some(path) = self.opened().map(|document| document.path.clone()) else {
             self.start_dialog(DialogKind::SaveAs, window, cx);
             return;
         };
-        let path = document.path.clone();
-        self.write_document(&path, EndOfLinePolicy::Preserve, window, cx);
+        let index = self.active;
+        self.write_tab_document(index, &path, EndOfLinePolicy::Preserve, window, cx);
     }
 
     /// Opens the Save As prompt.
@@ -1688,11 +2131,12 @@ impl AppShell {
         cx.notify();
     }
 
-    /// Closes the current document and shows a fresh untitled buffer,
-    /// asking about unsaved changes first like the reference's File →
-    /// Close.
+    /// Closes the active tab, asking about unsaved changes first like the
+    /// reference's File → Close. Closing the last tab leaves a fresh
+    /// untitled buffer.
     fn close_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.confirm_discard_changes(|shell, window, cx| shell.new_file(window, cx), window, cx);
+        let active = self.active;
+        self.close_tab(active, window, cx);
     }
 
     /// Opens the Save a Copy As prompt.
@@ -1709,14 +2153,15 @@ impl AppShell {
     /// copy saves in the same encoding, with the same BOM and line-ending
     /// policy as the original.
     fn write_document_copy(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(document) = self.document.clone() else {
+        let Some(document) = self.opened().cloned() else {
             // An untitled buffer has no metadata to copy; the command is a
             // plain Save As instead.
-            self.write_document(path, EndOfLinePolicy::Preserve, window, cx);
+            let index = self.active;
+            self.write_tab_document(index, path, EndOfLinePolicy::Preserve, window, cx);
             return;
         };
 
-        let rope = self.editor.read(cx).text().clone();
+        let rope = self.editor().read(cx).text().clone();
         let snapshot = Document::from_rope_with(rope, document.detection, document.selected);
         match snapshot.save_to(path, document.encoding(), None) {
             Ok(()) => {
@@ -1735,42 +2180,48 @@ impl AppShell {
 
     /// Opens the Rename prompt, prefilled with the current path.
     fn rename_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.document.is_none() {
+        let Some(document) = self.opened() else {
             // Renaming an untitled buffer is a Save As with a new name.
             self.dialog = Some(DialogKind::SaveAs);
             cx.notify();
             return;
-        }
-        if let Some(document) = &self.document {
-            let current = document.path.to_string_lossy().into_owned();
-            self.path_input.update(cx, |state, cx| {
-                state.set_value(current, window, cx);
-            });
-        }
+        };
+        let current = document.path.to_string_lossy().into_owned();
+        self.path_input.update(cx, |state, cx| {
+            state.set_value(current, window, cx);
+        });
         self.dialog = Some(DialogKind::Rename);
         cx.notify();
     }
 
-    /// Writes the editor buffer to `path` through the document core's
-    /// atomic save protocol.
+    /// Writes the editor buffer of the tab at `index` to `path` through the
+    /// document core's atomic save protocol.
     ///
-    /// The buffer lives in the editor's rope, so a save rebuilds a
+    /// The buffer lives in the tab editor's rope, so a save rebuilds a
     /// `Document` from a clone of that rope, carrying the format metadata
     /// recorded when the file was loaded (`Document::from_rope_with`).
     /// `save_to` then re-emits the BOM and encoding exactly as loaded, and
     /// the live buffer never holds the invisible BOM character.
-    fn write_document(
+    fn write_tab_document(
         &mut self,
+        index: usize,
         path: &Path,
         policy: EndOfLinePolicy,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (encoding, detection, selected) = self.document.as_ref().map_or(
-            // Untitled documents save as UTF-8 unless the user converted
-            // them first; the pending choice then becomes the saved
-            // document's format metadata.
-            self.pending_encoding.map_or(
+        let tab = &self.tabs[index];
+        let (encoding, detection, selected, was_untitled) = match &tab.document {
+            Some(document) => (
+                document.encoding(),
+                document.detection,
+                document.selected,
+                false,
+            ),
+            None => tab.pending_encoding.map_or(
+                // Untitled documents save as UTF-8 unless the user converted
+                // them first; the pending choice then becomes the saved
+                // document's format metadata.
                 (
                     Encoding::Utf8,
                     Detection {
@@ -1779,6 +2230,7 @@ impl AppShell {
                         confident: true,
                     },
                     None,
+                    true,
                 ),
                 |choice| {
                     (
@@ -1789,13 +2241,13 @@ impl AppShell {
                             confident: true,
                         },
                         Some(choice.encoding()),
+                        true,
                     )
                 },
             ),
-            |document| (document.encoding(), document.detection, document.selected),
-        );
+        };
 
-        let rope = self.editor.read(cx).text().clone();
+        let rope = tab.editor.read(cx).text().clone();
         let document = Document::from_rope_with(rope, detection, selected);
 
         let normalize = match policy {
@@ -1805,25 +2257,25 @@ impl AppShell {
 
         match document.save_to(path, encoding, normalize) {
             Ok(()) => {
-                let was_untitled = self.document.is_none();
                 // The pending conversion is now the saved document's format.
-                self.pending_encoding = None;
-                self.document = Some(OpenedDocument {
+                self.tabs[index].pending_encoding = None;
+                self.tabs[index].document = Some(OpenedDocument {
                     path: path.to_path_buf(),
                     detection,
                     selected,
                 });
-                self.modified = false;
+                self.tabs[index].modified = false;
                 if was_untitled {
                     let language = language_for_path(path);
                     if let Some(language) = language {
-                        self.editor.update(cx, |state, cx| {
+                        self.tabs[index].editor.update(cx, |state, cx| {
                             state.set_highlighter(language, cx);
                         });
                     }
                 }
-                self.census = census_for(self.editor.read(cx).text());
-                self.stats = document_stats(self.editor.read(cx).text());
+                let census_rope = self.tabs[index].editor.read(cx).text().clone();
+                self.tabs[index].census = census_for(&census_rope);
+                self.tabs[index].stats = document_stats(&census_rope);
                 self.record_recent(path, cx);
                 cx.notify();
             }
@@ -1838,17 +2290,13 @@ impl AppShell {
         }
     }
 
-    /// Adds `path` to the recent list and refreshes the session snapshot,
-    /// persisting both atomically when a session store is available.
+    /// Adds `path` to the recent list and refreshes the session snapshot
+    /// (recent files plus every open tab path), persisting both atomically
+    /// when a session store is available.
     fn record_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
         let limit = self.preferences.general.recent_files_limit;
         self.session.remember_file(path.to_path_buf(), limit);
-        self.session.set_last_open_files(vec![path.to_path_buf()]);
-        if let Some(store) = &self.session_store
-            && let Err(error) = store.save(&self.session, limit)
-        {
-            eprintln!("could not save session state: {error}");
-        }
+        self.sync_session();
         // The recent list the File menu shows comes from the session; a
         // change must rebuild the menus before the next time the user looks.
         let recent = self.session.recent_files.clone();
@@ -1861,7 +2309,7 @@ impl AppShell {
     fn toggle_line_numbers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let enabled = !self.preferences.editor.show_line_numbers;
         self.preferences.editor.show_line_numbers = enabled;
-        self.editor.update(cx, |state, cx| {
+        self.editor().update(cx, |state, cx| {
             state.set_line_number(enabled, window, cx);
         });
         self.persist_preferences();
@@ -1872,7 +2320,7 @@ impl AppShell {
     fn toggle_word_wrap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let enabled = !self.preferences.editor.word_wrap;
         self.preferences.editor.word_wrap = enabled;
-        self.editor.update(cx, |state, cx| {
+        self.editor().update(cx, |state, cx| {
             state.set_soft_wrap(enabled, window, cx);
         });
         self.persist_preferences();
@@ -1883,7 +2331,7 @@ impl AppShell {
     fn toggle_show_whitespace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let enabled = !self.preferences.editor.show_whitespace;
         self.preferences.editor.show_whitespace = enabled;
-        self.editor.update(cx, |state, cx| {
+        self.editor().update(cx, |state, cx| {
             state.set_show_whitespaces(enabled, window, cx);
         });
         self.persist_preferences();
@@ -1940,12 +2388,12 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rope = self.editor.read(cx).text().clone();
+        let rope = self.editor().read(cx).text().clone();
         let next = operation.apply(&rope);
         if next == rope.slice(0..rope.len()) {
             return;
         }
-        self.editor.update(cx, |state, cx| {
+        self.editor().update(cx, |state, cx| {
             state.replace_all(next.to_string(), window, cx);
         });
         cx.notify();
@@ -1959,7 +2407,7 @@ impl AppShell {
     /// selection the whole document is in scope, like Notepad++'s sort and
     /// line commands.
     fn operation_scope(&self, cx: &Context<Self>) -> Scope {
-        let editor = self.editor.read(cx);
+        let editor = self.editor().read(cx);
         let rope = editor.text();
         let range = editor.selected_range();
         if range.is_empty() {
@@ -2011,7 +2459,7 @@ impl AppShell {
     where
         R: Into<Rope>,
     {
-        let rope = self.editor.read(cx).text().clone();
+        let rope = self.editor().read(cx).text().clone();
         let (start, end) = match scope {
             Scope::Whole => (0, rope.len()),
             Scope::Lines { start, end, .. } => (*start, *end),
@@ -2033,7 +2481,7 @@ impl AppShell {
         next.push_str(&rope.slice(end..rope.len()).to_string());
 
         let new_end = start + region.len();
-        self.editor.update(cx, |state, cx| {
+        self.editor().update(cx, |state, cx| {
             state.replace_all(next, window, cx);
         });
         Some(start..new_end)
@@ -2047,7 +2495,7 @@ impl AppShell {
     /// restored over the converted region afterwards, as the reference
     /// keeps the converted text selected.
     fn run_case_operation(&mut self, kind: CaseKind, window: &mut Window, cx: &mut Context<Self>) {
-        let editor = self.editor.read(cx);
+        let editor = self.editor().read(cx);
         let range = editor.selected_range();
         if range.is_empty() {
             return;
@@ -2062,7 +2510,7 @@ impl AppShell {
             to_line: 0,
         };
         if let Some(new_range) = self.apply_scoped(&scope, |text| kind.apply(text), window, cx) {
-            self.editor.update(cx, |state, cx| {
+            self.editor().update(cx, |state, cx| {
                 state.set_selected_range(new_range, cx);
             });
             cx.notify();
@@ -2077,7 +2525,7 @@ impl AppShell {
         if let Some(new_range) = restore {
             // The reference restores the selection over the sorted region
             // so another command can run on it immediately.
-            self.editor.update(cx, |state, cx| {
+            self.editor().update(cx, |state, cx| {
                 state.set_selected_range(new_range, cx);
             });
             cx.notify();
@@ -2094,7 +2542,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rope = self.editor.read(cx).text().clone();
+        let rope = self.editor().read(cx).text().clone();
         let scope = self.operation_scope(cx);
         let (start, end, from_line) = match &scope {
             Scope::Whole => (0, rope.len(), 0),
@@ -2135,7 +2583,7 @@ impl AppShell {
         next.push_str(&sorted.to_string());
         next.push_str(&rope.slice(end..rope.len()).to_string());
         let new_end = start + sorted.len();
-        self.editor.update(cx, |state, cx| {
+        self.editor().update(cx, |state, cx| {
             state.replace_all(next, window, cx);
             state.set_selected_range(start..new_end, cx);
         });
@@ -2171,7 +2619,7 @@ impl AppShell {
 
         // Split carries the dialog-provided column count; everything else
         // maps one core function.
-        let rope = self.editor.read(cx).text().clone();
+        let rope = self.editor().read(cx).text().clone();
         let next: Rope = match operation {
             LineOperation::Duplicate => duplicate_lines(&rope, from_line, to_line),
             LineOperation::Delete => delete_lines(&rope, from_line, to_line),
@@ -2205,7 +2653,7 @@ impl AppShell {
             LineOperation::InsertBlankBelow => (from_line + 1, None),
         };
 
-        self.editor.update(cx, |state, cx| {
+        self.editor().update(cx, |state, cx| {
             state.replace_all(next.to_string(), window, cx);
             let lines = line_count(state.text());
             if lines > 0 {
@@ -2256,7 +2704,7 @@ impl AppShell {
             window,
             cx,
         ) {
-            self.editor.update(cx, |state, cx| {
+            self.editor().update(cx, |state, cx| {
                 state.set_selected_range(new_range, cx);
             });
             cx.notify();
@@ -2288,7 +2736,7 @@ impl AppShell {
             IndentUnit::Tab
         };
 
-        let rope = self.editor.read(cx).text().clone();
+        let rope = self.editor().read(cx).text().clone();
         let next = if increase {
             increase_indent(&rope, from_line, to_line, unit)
         } else {
@@ -2302,7 +2750,7 @@ impl AppShell {
         // start line and the selection lands over its full content.
         let start = next.line_start_offset(from_line);
         let end = next.line_end_offset(to_line);
-        self.editor.update(cx, |state, cx| {
+        self.editor().update(cx, |state, cx| {
             state.replace_all(next.to_string(), window, cx);
             state.set_selected_range(start..end, cx);
         });
@@ -2314,7 +2762,7 @@ impl AppShell {
         if text.is_empty() {
             return;
         }
-        self.editor.update(cx, |state, cx| {
+        self.editor().update(cx, |state, cx| {
             state.insert(text, window, cx);
         });
         cx.notify();
@@ -2353,7 +2801,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = self.document.as_ref().map(|document| document.path.clone()) else {
+        let Some(path) = self.opened().map(|document| document.path.clone()) else {
             return;
         };
         let text = if name_only {
@@ -2373,7 +2821,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = self.document.as_ref().map(|document| document.path.clone()) else {
+        let Some(path) = self.opened().map(|document| document.path.clone()) else {
             return;
         };
         let text = match what {
@@ -2393,8 +2841,8 @@ impl AppShell {
     /// lines (the editor's line count includes a phantom line after a
     /// trailing terminator; the core's does not).
     fn cursor_line(&self, cx: &Context<Self>) -> usize {
-        let line = self.editor.read(cx).cursor_position().line as usize;
-        let lines = line_count(self.editor.read(cx).text());
+        let line = self.editor().read(cx).cursor_position().line as usize;
+        let lines = line_count(self.editor().read(cx).text());
         if lines == 0 { 0 } else { line.min(lines - 1) }
     }
 
@@ -2433,10 +2881,10 @@ impl AppShell {
     }
 
     /// Shows the path prompt for `kind`, pre-filling Save As with the
-    /// current path when there is one.
+    /// active tab's current path when there is one.
     fn start_dialog(&mut self, kind: DialogKind, window: &mut Window, cx: &mut Context<Self>) {
         if kind == DialogKind::SaveAs
-            && let Some(document) = &self.document
+            && let Some(document) = self.opened()
         {
             let current = document.path.to_string_lossy().into_owned();
             self.path_input.update(cx, |state, cx| {
@@ -2470,12 +2918,13 @@ impl AppShell {
                 if raw.is_empty() {
                     return;
                 }
-                let policy = if self.document.is_some() {
+                let policy = if self.opened().is_some() {
                     EndOfLinePolicy::Preserve
                 } else {
                     EndOfLinePolicy::Normalize(preferred_line_ending(&self.preferences))
                 };
-                self.write_document(&PathBuf::from(raw), policy, window, cx);
+                let index = self.active;
+                self.write_tab_document(index, &PathBuf::from(raw), policy, window, cx);
             }
             DialogKind::SaveCopyAs => {
                 let raw = self.path_input.read(cx).value().trim().to_string();
@@ -2489,15 +2938,15 @@ impl AppShell {
                     return;
                 }
                 let new_path = PathBuf::from(raw);
-                let old_path = self.document.as_ref().map(|document| document.path.clone());
+                let old_path = self.opened().map(|document| document.path.clone());
                 // An in-place "rename" is just a save; only a real move to
                 // another path retires the old file, and only after the
-                // save actually landed (write_document reports its own
+                // save actually landed (write_tab_document reports its own
                 // failures and leaves the document untouched then).
-                self.write_document(&new_path, EndOfLinePolicy::Preserve, window, cx);
+                let index = self.active;
+                self.write_tab_document(index, &new_path, EndOfLinePolicy::Preserve, window, cx);
                 let switched = self
-                    .document
-                    .as_ref()
+                    .opened()
                     .is_some_and(|document| document.path == new_path);
                 if let Some(old_path) = old_path
                     && switched
@@ -2565,9 +3014,9 @@ impl AppShell {
             return;
         };
         self.dialog = None;
-        let line_count = self.editor.read(cx).text().lines_len();
+        let line_count = self.editor().read(cx).text().lines_len();
         let line = (line_number.max(1) - 1).min(line_count.saturating_sub(1)) as u32;
-        self.editor.update(cx, |state, cx| {
+        self.editor().update(cx, |state, cx| {
             state.set_cursor_position(Position { line, character: 0 }, window, cx);
         });
         cx.notify();
@@ -2586,16 +3035,17 @@ impl AppShell {
 
     /// The status bar row: position on the left, document facts on the right.
     fn status_bar(&self, cx: &Context<Self>) -> impl IntoElement {
-        let cursor = self.editor.read(cx).cursor_position();
+        let cursor = self.editor().read(cx).cursor_position();
         let position = format!("Ln {}, Col {}", cursor.line + 1, cursor.character + 1);
+        let tab = self.tab();
 
         let mut left = div().flex().gap_4().text_size(px(12.)).child(position);
-        if self.modified {
+        if tab.modified {
             left = left.child("Modified");
         }
         left = left.child(format!(
             "{} lines · {} words · {} chars",
-            self.stats.lines, self.stats.words, self.stats.chars
+            tab.stats.lines, tab.stats.words, tab.stats.chars
         ));
 
         let mut right = div()
@@ -2603,9 +3053,9 @@ impl AppShell {
             .gap_4()
             .text_size(px(12.))
             .child(format!("{}%", self.zoom_percent()))
-            .child(describe_endings(&self.census))
-            .child(describe_encoding(self.document.as_ref()));
-        if let Some(language) = self
+            .child(describe_endings(&tab.census))
+            .child(describe_encoding(tab.document.as_ref()));
+        if let Some(language) = tab
             .document
             .as_ref()
             .and_then(|document| language_for_path(&document.path))
@@ -2789,6 +3239,17 @@ impl Render for AppShell {
                 cx.listener(|this, _: &SaveCopyAs, window, cx| this.save_copy_as(window, cx)),
             )
             .on_action(cx.listener(|this, _: &CloseFile, window, cx| this.close_file(window, cx)))
+            .on_action(cx.listener(|this, _: &SaveAll, window, cx| this.save_all(window, cx)))
+            .on_action(cx.listener(|this, _: &CloseAll, window, cx| this.close_all(window, cx)))
+            .on_action(cx.listener(|this, _: &CloseAllButThis, window, cx| {
+                this.close_all_but_this(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &NextTab, window, cx| this.cycle_tab(true, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &PreviousTab, window, cx| this.cycle_tab(false, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &RenameFile, window, cx| this.rename_file(window, cx)))
             .on_action(
                 cx.listener(|this, action: &ReopenWithEncoding, window, cx| {
@@ -3045,14 +3506,46 @@ impl Render for AppShell {
                 ),
             )
             .child(self.menu_bar())
+            .child(self.tab_strip(cx))
             .child(
                 div()
                     .flex_1()
                     .overflow_hidden()
-                    .child(Editor::new(&self.editor)),
+                    .child(Editor::new(self.editor())),
             )
             .child(self.status_bar(cx))
             .children(self.dialog_overlay(cx))
+    }
+}
+
+impl AppShell {
+    /// The document tab strip between the menu bar and the editor.
+    ///
+    /// Every tab owns one editor state, so switching tabs only swaps which
+    /// editor entity the editor area renders; buffers, undo stacks, marks,
+    /// and scroll positions survive the switch untouched.
+    fn tab_strip(&self, cx: &Context<Self>) -> impl IntoElement {
+        let tabs = self
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                let mut label = tab.display_name();
+                if tab.modified {
+                    label.push_str(" •");
+                }
+                Tab::new()
+                    .label(label)
+                    .selected(index == self.active)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.switch_tab(index, window, cx);
+                    }))
+            })
+            .collect::<Vec<_>>();
+
+        TabBar::new("document-tabs")
+            .selected_index(self.active)
+            .children(tabs)
     }
 }
 
