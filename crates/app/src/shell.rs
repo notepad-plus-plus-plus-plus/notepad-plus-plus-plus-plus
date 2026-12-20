@@ -21,10 +21,13 @@ use gpui_kit::{
 };
 
 use npp_core::{
-    Detection, Document, DocumentStats, Encoding, LineEnding, LineEndingCensus, Rope, SortOptions,
-    SortOrder, collapse_blank_lines, convert_line_endings, document_stats, remove_blank_lines,
-    remove_duplicate_lines, sort_lines, to_lower, to_upper, trim_all_whitespace,
-    trim_leading_whitespace, trim_trailing_whitespace,
+    DecimalSeparator, Detection, Document, DocumentStats, Encoding, LineEnding, LineEndingCensus,
+    Rope, SortMode, SortOptions, SortOrder, collapse_blank_lines, convert_line_endings,
+    delete_lines, document_stats, duplicate_lines, insert_blank_line_above,
+    insert_blank_line_below, join_lines, line_count, move_lines_down, move_lines_up,
+    remove_blank_lines, remove_duplicate_lines, remove_empty_lines, sort_lines, sort_lines_decimal,
+    split_lines, to_invert_case, to_lower, to_random_case, to_sentence_case, to_title_case,
+    to_upper, trim_all_whitespace, trim_leading_whitespace, trim_trailing_whitespace,
 };
 use npp_settings::{
     LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
@@ -50,14 +53,43 @@ actions!(
         // Case conversions and whole-buffer text operations (Edit menu).
         Uppercase,
         Lowercase,
+        TitleCase,
+        TitleCaseBlend,
+        SentenceCase,
+        SentenceCaseBlend,
+        InvertCase,
+        RandomCase,
         TrimTrailingWhitespace,
         TrimLeadingWhitespace,
         TrimAllWhitespace,
         RemoveBlankLines,
+        RemoveEmptyLines,
         CollapseBlankLines,
         SortLinesAscending,
         SortLinesDescending,
+        SortLexicographicCaseInsensitiveAscending,
+        SortLexicographicCaseInsensitiveDescending,
+        SortIntegerAscending,
+        SortIntegerDescending,
+        SortDecimalCommaAscending,
+        SortDecimalCommaDescending,
+        SortDecimalDotAscending,
+        SortDecimalDotDescending,
+        SortByLengthAscending,
+        SortByLengthDescending,
+        ReverseLineOrder,
+        ShuffleLines,
+        RemoveConsecutiveDuplicateLines,
         RemoveDuplicateLines,
+        // Line operations (Edit → Line Operations).
+        DuplicateLine,
+        DeleteCurrentLine,
+        MoveLinesUp,
+        MoveLinesDown,
+        JoinLines,
+        SplitLines,
+        InsertBlankLineAbove,
+        InsertBlankLineBelow,
         // Line-ending conversions (Edit → Convert Line Endings).
         ConvertEolToLf,
         ConvertEolToCrlf,
@@ -160,18 +192,104 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
                 MenuItem::separator(),
-                MenuItem::action("Convert to UPPERCASE", Uppercase),
-                MenuItem::action("Convert to lowercase", Lowercase),
-                MenuItem::separator(),
-                MenuItem::action("Trim Trailing Whitespace", TrimTrailingWhitespace),
-                MenuItem::action("Trim Leading Whitespace", TrimLeadingWhitespace),
-                MenuItem::action("Trim All Whitespace", TrimAllWhitespace),
-                MenuItem::action("Remove Blank Lines", RemoveBlankLines),
-                MenuItem::action("Collapse Blank Lines", CollapseBlankLines),
-                MenuItem::separator(),
-                MenuItem::action("Sort Lines Ascending", SortLinesAscending),
-                MenuItem::action("Sort Lines Descending", SortLinesDescending),
-                MenuItem::action("Remove Duplicate Lines", RemoveDuplicateLines),
+                MenuItem::submenu(Menu {
+                    name: "Convert Case of Text".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("UPPERCASE", Uppercase),
+                        MenuItem::action("lowercase", Lowercase),
+                        MenuItem::action("Proper Case", TitleCase),
+                        MenuItem::action("Proper Case (blend)", TitleCaseBlend),
+                        MenuItem::action("Sentence case", SentenceCase),
+                        MenuItem::action("Sentence case (blend)", SentenceCaseBlend),
+                        MenuItem::action("iNVERT cASE", InvertCase),
+                        MenuItem::action("ranDOm CasE", RandomCase),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Line Operations".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("Duplicate Current Line", DuplicateLine),
+                        MenuItem::action("Remove Duplicate Lines", RemoveDuplicateLines),
+                        MenuItem::action(
+                            "Remove Consecutive Duplicate Lines",
+                            RemoveConsecutiveDuplicateLines,
+                        ),
+                        MenuItem::separator(),
+                        MenuItem::action("Split Lines", SplitLines),
+                        MenuItem::action("Join Lines", JoinLines),
+                        MenuItem::action("Move Up Current Line", MoveLinesUp),
+                        MenuItem::action("Move Down Current Line", MoveLinesDown),
+                        MenuItem::action("Delete Current Line", DeleteCurrentLine),
+                        MenuItem::separator(),
+                        MenuItem::action("Remove Empty Lines", RemoveEmptyLines),
+                        MenuItem::action(
+                            "Remove Empty Lines (Containing Blank characters)",
+                            RemoveBlankLines,
+                        ),
+                        MenuItem::action("Insert Blank Line Above Current", InsertBlankLineAbove),
+                        MenuItem::action("Insert Blank Line Below Current", InsertBlankLineBelow),
+                        MenuItem::separator(),
+                        MenuItem::action("Reverse Line Order", ReverseLineOrder),
+                        MenuItem::action("Randomize Line Order", ShuffleLines),
+                        MenuItem::separator(),
+                        MenuItem::action(
+                            "Sort Lines Lexicographically Ascending",
+                            SortLinesAscending,
+                        ),
+                        MenuItem::action(
+                            "Sort Lines Lex. Ascending Ignoring Case",
+                            SortLexicographicCaseInsensitiveAscending,
+                        ),
+                        MenuItem::action("Sort Lines As Integers Ascending", SortIntegerAscending),
+                        MenuItem::action(
+                            "Sort Lines As Decimals (Comma) Ascending",
+                            SortDecimalCommaAscending,
+                        ),
+                        MenuItem::action(
+                            "Sort Lines As Decimals (Dot) Ascending",
+                            SortDecimalDotAscending,
+                        ),
+                        MenuItem::action("Sort Lines By Length Ascending", SortByLengthAscending),
+                        MenuItem::separator(),
+                        MenuItem::action(
+                            "Sort Lines Lexicographically Descending",
+                            SortLinesDescending,
+                        ),
+                        MenuItem::action(
+                            "Sort Lines Lex. Descending Ignoring Case",
+                            SortLexicographicCaseInsensitiveDescending,
+                        ),
+                        MenuItem::action(
+                            "Sort Lines As Integers Descending",
+                            SortIntegerDescending,
+                        ),
+                        MenuItem::action(
+                            "Sort Lines As Decimals (Comma) Descending",
+                            SortDecimalCommaDescending,
+                        ),
+                        MenuItem::action(
+                            "Sort Lines As Decimals (Dot) Descending",
+                            SortDecimalDotDescending,
+                        ),
+                        MenuItem::action("Sort Lines By Length Descending", SortByLengthDescending),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Blank Operations".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("Trim Trailing Space", TrimTrailingWhitespace),
+                        MenuItem::action("Trim Leading Space", TrimLeadingWhitespace),
+                        MenuItem::action("Trim Leading and Trailing Space", TrimAllWhitespace),
+                        MenuItem::separator(),
+                        // Not shipped by the reference's Blank Operations
+                        // submenu; the collapse command comes from the
+                        // checklist and lives with the other blank tools.
+                        MenuItem::action("Collapse Consecutive Blank Lines", CollapseBlankLines),
+                    ],
+                }),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     name: "Convert Line Endings".into(),
@@ -263,16 +381,12 @@ pub struct StartupDocument {
 /// API and are not wired yet).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TextOperation {
-    Uppercase,
-    Lowercase,
     TrimTrailingWhitespace,
     TrimLeadingWhitespace,
     TrimAllWhitespace,
     RemoveBlankLines,
+    RemoveEmptyLines,
     CollapseBlankLines,
-    SortAscending,
-    SortDescending,
-    RemoveDuplicateLines,
     ConvertEndings(LineEnding),
 }
 
@@ -280,22 +394,12 @@ impl TextOperation {
     /// Applies the operation to `text`.
     fn apply(self, text: &Rope) -> Rope {
         match self {
-            Self::Uppercase => to_upper(text),
-            Self::Lowercase => to_lower(text),
             Self::TrimTrailingWhitespace => trim_trailing_whitespace(text),
             Self::TrimLeadingWhitespace => trim_leading_whitespace(text),
             Self::TrimAllWhitespace => trim_all_whitespace(text),
             Self::RemoveBlankLines => remove_blank_lines(text),
+            Self::RemoveEmptyLines => remove_empty_lines(text),
             Self::CollapseBlankLines => collapse_blank_lines(text),
-            Self::SortAscending => sort_lines(text, &SortOptions::default()),
-            Self::SortDescending => sort_lines(
-                text,
-                &SortOptions {
-                    order: SortOrder::Descending,
-                    ..SortOptions::default()
-                },
-            ),
-            Self::RemoveDuplicateLines => remove_duplicate_lines(text, false),
             Self::ConvertEndings(style) => convert_line_endings(text, style),
         }
     }
@@ -308,6 +412,8 @@ enum DialogKind {
     SaveAs,
     /// Jump the cursor to a 1-based line number.
     GoToLine,
+    /// Split the selection's lines at a fixed character count.
+    SplitLines,
 }
 
 impl DialogKind {
@@ -316,6 +422,7 @@ impl DialogKind {
             DialogKind::Open => "Open file",
             DialogKind::SaveAs => "Save as",
             DialogKind::GoToLine => "Go to line",
+            DialogKind::SplitLines => "Split lines",
         }
     }
 
@@ -324,8 +431,76 @@ impl DialogKind {
             DialogKind::Open => "Open",
             DialogKind::SaveAs => "Save",
             DialogKind::GoToLine => "Go",
+            DialogKind::SplitLines => "Split",
         }
     }
+}
+
+/// A case conversion, matching Notepad++'s Convert Case of Text commands.
+///
+/// `blend` marks the reference's BLEND variants: only word- or
+/// sentence-initial characters are rewritten and the rest is left exactly
+/// as it was, while the force variants lowercase everything else too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseKind {
+    Upper,
+    Lower,
+    Title { blend: bool },
+    Sentence { blend: bool },
+    Invert,
+    Random,
+}
+
+impl CaseKind {
+    /// Applies the conversion to `text`.
+    fn apply(self, text: &Rope) -> Rope {
+        match self {
+            Self::Upper => to_upper(text),
+            Self::Lower => to_lower(text),
+            Self::Title { blend } => to_title_case(text, blend),
+            Self::Sentence { blend } => to_sentence_case(text, blend),
+            Self::Invert => to_invert_case(text),
+            Self::Random => to_random_case(text, random_seed()),
+        }
+    }
+}
+
+/// A per-invocation seed for the random case conversion, taken from the
+/// clock: the core operation is seed-deterministic for testability, and
+/// each user invocation gets a fresh draw.
+fn random_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos() as u64)
+        .unwrap_or(0)
+}
+
+/// A line-oriented editing command applied to the selection's lines (or the
+/// current line without a selection), matching the Edit → Line Operations
+/// menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LineOperation {
+    Duplicate,
+    Delete,
+    MoveUp,
+    MoveDown,
+    Join,
+    Split { columns: usize },
+    InsertBlankAbove,
+    InsertBlankBelow,
+}
+
+/// Where a scoped operation applies: the whole document, or the byte range
+/// spanned by the selection's lines.
+enum Scope {
+    Whole,
+    /// The byte range and the 0-based line indices it spans.
+    Lines {
+        start: usize,
+        end: usize,
+        from_line: usize,
+        to_line: usize,
+    },
 }
 
 /// How a save chooses line endings: opened documents keep theirs, untitled
@@ -341,6 +516,7 @@ pub struct AppShell {
     menu_bar: Entity<AppMenuBar>,
     path_input: Entity<InputState>,
     goto_input: Entity<InputState>,
+    split_input: Entity<InputState>,
     document: Option<OpenedDocument>,
     modified: bool,
     /// Suppresses the modified flag while the buffer is being replaced
@@ -389,6 +565,8 @@ impl AppShell {
         let stats = document_stats(editor.read(cx).text());
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("File path"));
         let goto_input = cx.new(|cx| InputState::new(window, cx).placeholder("Line number"));
+        let split_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Characters per line"));
         let menu_bar = AppMenuBar::new(cx);
 
         // The saved zoom applies to the whole window from the first frame.
@@ -402,6 +580,7 @@ impl AppShell {
             menu_bar,
             path_input,
             goto_input,
+            split_input,
             document: startup.opened,
             modified: false,
             restoring: false,
@@ -769,6 +948,350 @@ impl AppShell {
         cx.notify();
     }
 
+    /// The region a selection-scoped operation works on.
+    ///
+    /// With a selection this is the selection's line range, resolved the way
+    /// the reference's `getSelectionLinesRange` does: a selection that ends
+    /// exactly at the start of a line does not include that line. Without a
+    /// selection the whole document is in scope, like Notepad++'s sort and
+    /// line commands.
+    fn operation_scope(&self, cx: &Context<Self>) -> Scope {
+        let editor = self.editor.read(cx);
+        let rope = editor.text();
+        let range = editor.selected_range();
+        if range.is_empty() {
+            return Scope::Whole;
+        }
+
+        let lines = line_count(rope);
+        if lines == 0 {
+            return Scope::Whole;
+        }
+        let last = lines - 1;
+
+        let from_line = rope.offset_to_point(range.start).row;
+        let mut to_line = rope.offset_to_point(range.end).row;
+        // A selection ending at a line start belongs to the previous line.
+        if from_line != to_line && rope.line_start_offset(to_line) == range.end {
+            to_line -= 1;
+        }
+        let from_line = from_line.min(last);
+        let to_line = to_line.min(last).max(from_line);
+        if from_line == to_line {
+            // One single line selection is not allowed, exactly like the
+            // reference: the command would have nothing to order.
+            return Scope::Whole;
+        }
+
+        Scope::Lines {
+            start: rope.line_start_offset(from_line),
+            end: rope.line_end_offset(to_line),
+            from_line,
+            to_line,
+        }
+    }
+
+    /// Applies `transform` to the scoped region and splices the result back
+    /// into the document through the undoable replacement path.
+    ///
+    /// Returns the new byte range of the transformed region so callers can
+    /// restore the selection, and `None` when the transform would not
+    /// change anything (the document stays unmodified and the undo stack
+    /// clean, the same contract as `run_text_operation`).
+    fn apply_scoped<R>(
+        &mut self,
+        scope: &Scope,
+        transform: impl FnOnce(&Rope) -> R,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<std::ops::Range<usize>>
+    where
+        R: Into<Rope>,
+    {
+        let rope = self.editor.read(cx).text().clone();
+        let (start, end) = match scope {
+            Scope::Whole => (0, rope.len()),
+            Scope::Lines { start, end, .. } => (*start, *end),
+        };
+
+        let region: Rope = match scope {
+            Scope::Whole => transform(&rope).into(),
+            Scope::Lines { .. } => {
+                transform(&Rope::from_str(&rope.slice(start..end).to_string())).into()
+            }
+        };
+        if region == rope.slice(start..end) {
+            return None;
+        }
+
+        let mut next = String::with_capacity(rope.len() + region.len().saturating_sub(end - start));
+        next.push_str(&rope.slice(0..start).to_string());
+        next.push_str(&region.to_string());
+        next.push_str(&rope.slice(end..rope.len()).to_string());
+
+        let new_end = start + region.len();
+        self.editor.update(cx, |state, cx| {
+            state.replace_all(next, window, cx);
+        });
+        Some(start..new_end)
+    }
+
+    /// Runs a case conversion over the active selection.
+    ///
+    /// The reference converts the selected text and nothing else — with no
+    /// selection the command does nothing — so this scope is stricter than
+    /// the line commands: an empty selection is a no-op. The selection is
+    /// restored over the converted region afterwards, as the reference
+    /// keeps the converted text selected.
+    fn run_case_operation(&mut self, kind: CaseKind, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = self.editor.read(cx);
+        let range = editor.selected_range();
+        if range.is_empty() {
+            return;
+        }
+        // End the read guard before the mutable updates below.
+        let _ = editor;
+
+        let scope = Scope::Lines {
+            start: range.start,
+            end: range.end,
+            from_line: 0,
+            to_line: 0,
+        };
+        if let Some(new_range) = self.apply_scoped(&scope, |text| kind.apply(text), window, cx) {
+            self.editor.update(cx, |state, cx| {
+                state.set_selected_range(new_range, cx);
+            });
+            cx.notify();
+        }
+    }
+
+    /// Runs a sort or order command (lexicographic, integer, length,
+    /// reverse, shuffle) over the scoped line range.
+    fn run_sort(&mut self, options: SortOptions, window: &mut Window, cx: &mut Context<Self>) {
+        let scope = self.operation_scope(cx);
+        let restore = self.apply_scoped(&scope, |text| sort_lines(text, &options), window, cx);
+        if let Some(new_range) = restore {
+            // The reference restores the selection over the sorted region
+            // so another command can run on it immediately.
+            self.editor.update(cx, |state, cx| {
+                state.set_selected_range(new_range, cx);
+            });
+            cx.notify();
+        }
+    }
+
+    /// Runs a decimal sort, reporting an unparsable line in a dialog the
+    /// way the reference does: "Unable to perform numeric sorting due to
+    /// line N", counted from the first line of the scoped region.
+    fn run_decimal_sort(
+        &mut self,
+        order: SortOrder,
+        separator: DecimalSeparator,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rope = self.editor.read(cx).text().clone();
+        let scope = self.operation_scope(cx);
+        let (start, end, from_line) = match &scope {
+            Scope::Whole => (0, rope.len(), 0),
+            Scope::Lines {
+                start,
+                end,
+                from_line,
+                ..
+            } => (*start, *end, *from_line),
+        };
+
+        let sorted = sort_lines_decimal(
+            &Rope::from_str(&rope.slice(start..end).to_string()),
+            order,
+            separator,
+        );
+        let sorted = match sorted {
+            Ok(sorted) => sorted,
+            Err(index) => {
+                report_problem(
+                    "Sorting Error",
+                    &format!(
+                        "Unable to perform numeric sorting due to line {}.",
+                        from_line + index + 1
+                    ),
+                    window,
+                    cx,
+                );
+                return;
+            }
+        };
+        if sorted == rope.slice(start..end) {
+            return;
+        }
+
+        let mut next = String::with_capacity(rope.len() + sorted.len().saturating_sub(end - start));
+        next.push_str(&rope.slice(0..start).to_string());
+        next.push_str(&sorted.to_string());
+        next.push_str(&rope.slice(end..rope.len()).to_string());
+        let new_end = start + sorted.len();
+        self.editor.update(cx, |state, cx| {
+            state.replace_all(next, window, cx);
+            state.set_selected_range(start..new_end, cx);
+        });
+        cx.notify();
+    }
+
+    /// Runs a line operation over the selection's lines and moves the
+    /// cursor or selection to the result, following the reference's
+    /// caret behaviour for each command.
+    fn run_line_operation(
+        &mut self,
+        operation: LineOperation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scope = self.operation_scope(cx);
+        let (from_line, to_line) = match &scope {
+            Scope::Whole => {
+                // Without a selection, line commands act on the current
+                // line — except Join, which the reference restricts to a
+                // line-spanning selection, and Split, which acts on the
+                // current line.
+                let line = self.cursor_line(cx);
+                match operation {
+                    LineOperation::Join => return,
+                    _ => (line, line),
+                }
+            }
+            Scope::Lines {
+                from_line, to_line, ..
+            } => (*from_line, *to_line),
+        };
+
+        // Split carries the dialog-provided column count; everything else
+        // maps one core function.
+        let rope = self.editor.read(cx).text().clone();
+        let next: Rope = match operation {
+            LineOperation::Duplicate => duplicate_lines(&rope, from_line, to_line),
+            LineOperation::Delete => delete_lines(&rope, from_line, to_line),
+            LineOperation::MoveUp => move_lines_up(&rope, from_line, to_line),
+            LineOperation::MoveDown => move_lines_down(&rope, from_line, to_line),
+            LineOperation::Join => join_lines(&rope, from_line, to_line),
+            LineOperation::Split { columns } => split_lines(&rope, from_line, to_line, columns),
+            LineOperation::InsertBlankAbove => insert_blank_line_above(&rope, from_line),
+            LineOperation::InsertBlankBelow => insert_blank_line_below(&rope, from_line),
+        };
+        if next == rope.slice(0..rope.len()) {
+            return;
+        }
+
+        // Where the caret belongs afterwards: the start of the first
+        // duplicated line, the start of the line that replaced a deleted
+        // block, the moved block's new start, the end of the joined line,
+        // or the blank line an insertion created.
+        // Where the caret belongs afterwards: the start of the first
+        // duplicated line, the start of the line that replaced a deleted
+        // block, the moved block's new range, the end of the joined line,
+        // or the blank line an insertion created.
+        let (caret_line, select_range) = match operation {
+            LineOperation::Duplicate => (to_line + 1, None),
+            LineOperation::Delete => (from_line.min(line_count(&next).saturating_sub(1)), None),
+            LineOperation::MoveUp => (from_line - 1, Some(from_line - 1..to_line - 1)),
+            LineOperation::MoveDown => (from_line + 1, Some(from_line + 1..to_line + 1)),
+            LineOperation::Join => (from_line, None),
+            LineOperation::Split { .. } => (from_line, None),
+            LineOperation::InsertBlankAbove => (from_line, None),
+            LineOperation::InsertBlankBelow => (from_line + 1, None),
+        };
+
+        self.editor.update(cx, |state, cx| {
+            state.replace_all(next.to_string(), window, cx);
+            let lines = line_count(state.text());
+            if lines > 0 {
+                let line = caret_line.min(lines - 1);
+                if let Some(range) = &select_range {
+                    let start = state.text().line_start_offset(range.start.min(lines - 1));
+                    let end = state.text().line_end_offset(range.end.min(lines - 1));
+                    state.set_selected_range(start..end, cx);
+                } else if matches!(operation, LineOperation::Join) {
+                    // The reference joins with the caret at the end of the
+                    // last absorbed line's content.
+                    let joined = state.text().slice_line(line);
+                    state.set_cursor_position(
+                        Position {
+                            line: line as u32,
+                            character: joined.len_chars() as u32,
+                        },
+                        window,
+                        cx,
+                    );
+                } else {
+                    state.set_cursor_position(
+                        Position {
+                            line: line as u32,
+                            character: 0,
+                        },
+                        window,
+                        cx,
+                    );
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    /// Removes duplicate lines from the scoped region (whole document
+    /// without a selection, the selection's lines with one).
+    fn run_remove_duplicates(
+        &mut self,
+        consecutive_only: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scope = self.operation_scope(cx);
+        if let Some(new_range) = self.apply_scoped(
+            &scope,
+            |text| remove_duplicate_lines(text, consecutive_only),
+            window,
+            cx,
+        ) {
+            self.editor.update(cx, |state, cx| {
+                state.set_selected_range(new_range, cx);
+            });
+            cx.notify();
+        }
+    }
+
+    /// The 0-based line the cursor sits on, clamped to the document's real
+    /// lines (the editor's line count includes a phantom line after a
+    /// trailing terminator; the core's does not).
+    fn cursor_line(&self, cx: &Context<Self>) -> usize {
+        let line = self.editor.read(cx).cursor_position().line as usize;
+        let lines = line_count(self.editor.read(cx).text());
+        if lines == 0 { 0 } else { line.min(lines - 1) }
+    }
+
+    /// Opens the Split Lines prompt with a sensible column count prefilled.
+    fn open_split_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.split_input.update(cx, |state, cx| {
+            state.set_value("80", window, cx);
+        });
+        self.dialog = Some(DialogKind::SplitLines);
+        self.split_input
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Splits the scoped lines at the confirmed column count.
+    fn confirm_split(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.split_input.read(cx).value().trim().to_string();
+        let Ok(columns) = raw.parse::<usize>() else {
+            return;
+        };
+        if columns == 0 {
+            return;
+        }
+        self.run_line_operation(LineOperation::Split { columns }, window, cx);
+    }
+
     /// Persists the preferences file, reporting failures to the terminal
     /// (no transient notification system exists yet).
     fn persist_preferences(&self) {
@@ -803,6 +1326,7 @@ impl AppShell {
         cx.notify();
         match kind {
             DialogKind::GoToLine => self.goto_line(window, cx),
+            DialogKind::SplitLines => self.confirm_split(window, cx),
             DialogKind::Open => {
                 let raw = self.path_input.read(cx).value().trim().to_string();
                 if !raw.is_empty() {
@@ -825,10 +1349,12 @@ impl AppShell {
     }
 
     /// The input the active dialog edits: paths go to the path prompt,
-    /// the line-number prompt has its own field so both keep their values.
+    /// the line-number and split prompts have their own fields so all three
+    /// keep their values.
     fn dialog_input(&self) -> Input {
         match self.dialog {
             Some(DialogKind::GoToLine) => Input::new(&self.goto_input),
+            Some(DialogKind::SplitLines) => Input::new(&self.split_input),
             _ => Input::new(&self.path_input),
         }
     }
@@ -1005,11 +1531,187 @@ impl Render for AppShell {
                 this.toggle_show_whitespace(window, cx)
             }))
             .on_action(cx.listener(|this, _: &Uppercase, window, cx| {
-                this.run_text_operation(TextOperation::Uppercase, window, cx)
+                this.run_case_operation(CaseKind::Upper, window, cx)
             }))
             .on_action(cx.listener(|this, _: &Lowercase, window, cx| {
-                this.run_text_operation(TextOperation::Lowercase, window, cx)
+                this.run_case_operation(CaseKind::Lower, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &TitleCase, window, cx| {
+                this.run_case_operation(CaseKind::Title { blend: false }, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &TitleCaseBlend, window, cx| {
+                this.run_case_operation(CaseKind::Title { blend: true }, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SentenceCase, window, cx| {
+                this.run_case_operation(CaseKind::Sentence { blend: false }, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SentenceCaseBlend, window, cx| {
+                this.run_case_operation(CaseKind::Sentence { blend: true }, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &InvertCase, window, cx| {
+                this.run_case_operation(CaseKind::Invert, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &RandomCase, window, cx| {
+                this.run_case_operation(CaseKind::Random, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &DuplicateLine, window, cx| {
+                this.run_line_operation(LineOperation::Duplicate, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &DeleteCurrentLine, window, cx| {
+                this.run_line_operation(LineOperation::Delete, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &MoveLinesUp, window, cx| {
+                this.run_line_operation(LineOperation::MoveUp, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &MoveLinesDown, window, cx| {
+                this.run_line_operation(LineOperation::MoveDown, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &JoinLines, window, cx| {
+                this.run_line_operation(LineOperation::Join, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &SplitLines, window, cx| this.open_split_dialog(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &InsertBlankLineAbove, window, cx| {
+                this.run_line_operation(LineOperation::InsertBlankAbove, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &InsertBlankLineBelow, window, cx| {
+                this.run_line_operation(LineOperation::InsertBlankBelow, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SortLinesAscending, window, cx| {
+                this.run_sort(SortOptions::default(), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SortLinesDescending, window, cx| {
+                this.run_sort(
+                    SortOptions {
+                        order: SortOrder::Descending,
+                        ..SortOptions::default()
+                    },
+                    window,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(
+                |this, _: &SortLexicographicCaseInsensitiveAscending, window, cx| {
+                    this.run_sort(
+                        SortOptions {
+                            case_insensitive: true,
+                            ..SortOptions::default()
+                        },
+                        window,
+                        cx,
+                    )
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &SortLexicographicCaseInsensitiveDescending, window, cx| {
+                    this.run_sort(
+                        SortOptions {
+                            order: SortOrder::Descending,
+                            case_insensitive: true,
+                            ..SortOptions::default()
+                        },
+                        window,
+                        cx,
+                    )
+                },
+            ))
+            .on_action(cx.listener(|this, _: &SortIntegerAscending, window, cx| {
+                this.run_sort(
+                    SortOptions {
+                        mode: SortMode::Integer,
+                        ..SortOptions::default()
+                    },
+                    window,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(|this, _: &SortIntegerDescending, window, cx| {
+                this.run_sort(
+                    SortOptions {
+                        order: SortOrder::Descending,
+                        mode: SortMode::Integer,
+                        ..SortOptions::default()
+                    },
+                    window,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(|this, _: &SortByLengthAscending, window, cx| {
+                this.run_sort(
+                    SortOptions {
+                        mode: SortMode::ByLength,
+                        ..SortOptions::default()
+                    },
+                    window,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(|this, _: &SortByLengthDescending, window, cx| {
+                this.run_sort(
+                    SortOptions {
+                        order: SortOrder::Descending,
+                        mode: SortMode::ByLength,
+                        ..SortOptions::default()
+                    },
+                    window,
+                    cx,
+                )
+            }))
+            .on_action(
+                cx.listener(|this, _: &SortDecimalDotAscending, window, cx| {
+                    this.run_decimal_sort(SortOrder::Ascending, DecimalSeparator::Dot, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &SortDecimalDotDescending, window, cx| {
+                    this.run_decimal_sort(SortOrder::Descending, DecimalSeparator::Dot, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &SortDecimalCommaAscending, window, cx| {
+                    this.run_decimal_sort(SortOrder::Ascending, DecimalSeparator::Comma, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &SortDecimalCommaDescending, window, cx| {
+                    this.run_decimal_sort(
+                        SortOrder::Descending,
+                        DecimalSeparator::Comma,
+                        window,
+                        cx,
+                    )
+                }),
+            )
+            .on_action(cx.listener(|this, _: &ReverseLineOrder, window, cx| {
+                this.run_sort(
+                    SortOptions {
+                        mode: SortMode::Reverse,
+                        ..SortOptions::default()
+                    },
+                    window,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(|this, _: &ShuffleLines, window, cx| {
+                this.run_sort(
+                    SortOptions {
+                        mode: SortMode::Random,
+                        seed: random_seed(),
+                        ..SortOptions::default()
+                    },
+                    window,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(|this, _: &RemoveDuplicateLines, window, cx| {
+                this.run_remove_duplicates(false, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &RemoveConsecutiveDuplicateLines, window, cx| {
+                    this.run_remove_duplicates(true, window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &TrimTrailingWhitespace, window, cx| {
                 this.run_text_operation(TextOperation::TrimTrailingWhitespace, window, cx)
             }))
@@ -1019,20 +1721,14 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, _: &TrimAllWhitespace, window, cx| {
                 this.run_text_operation(TextOperation::TrimAllWhitespace, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &RemoveEmptyLines, window, cx| {
+                this.run_text_operation(TextOperation::RemoveEmptyLines, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &RemoveBlankLines, window, cx| {
                 this.run_text_operation(TextOperation::RemoveBlankLines, window, cx)
             }))
             .on_action(cx.listener(|this, _: &CollapseBlankLines, window, cx| {
                 this.run_text_operation(TextOperation::CollapseBlankLines, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SortLinesAscending, window, cx| {
-                this.run_text_operation(TextOperation::SortAscending, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SortLinesDescending, window, cx| {
-                this.run_text_operation(TextOperation::SortDescending, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &RemoveDuplicateLines, window, cx| {
-                this.run_text_operation(TextOperation::RemoveDuplicateLines, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ConvertEolToLf, window, cx| {
                 this.run_text_operation(TextOperation::ConvertEndings(LineEnding::Lf), window, cx)
@@ -1168,7 +1864,7 @@ mod tests {
     // Explicit imports instead of `use super::*`: the glob would
     // transitively re-export `gpui_kit::*`, and combining that with the
     // test harness's own expansion blows past rustc's recursion limit.
-    use super::{LineEnding, Rope, TextOperation};
+    use super::{CaseKind, LineEnding, Rope, TextOperation};
 
     fn rope(text: &str) -> Rope {
         Rope::from_str(text)
@@ -1177,15 +1873,10 @@ mod tests {
     #[test]
     fn case_conversion_covers_ascii_and_unicode() {
         assert_eq!(
-            TextOperation::Uppercase
-                .apply(&rope("hello wörld"))
-                .to_string(),
+            CaseKind::Upper.apply(&rope("hello wörld")).to_string(),
             "HELLO WÖRLD"
         );
-        assert_eq!(
-            TextOperation::Lowercase.apply(&rope("ÄRMEL")).to_string(),
-            "ärmel"
-        );
+        assert_eq!(CaseKind::Lower.apply(&rope("ÄRMEL")).to_string(), "ärmel");
     }
 
     #[test]
@@ -1194,23 +1885,6 @@ mod tests {
             .apply(&rope("a  \n  b \n\n c\t\n"))
             .to_string();
         assert_eq!(out, "a\n  b\n\n c\n");
-    }
-
-    #[test]
-    fn sort_orders_flip() {
-        let text = rope("banana\napple\ncherry\n");
-        let ascending = TextOperation::SortAscending.apply(&text).to_string();
-        let descending = TextOperation::SortDescending.apply(&text).to_string();
-        assert_eq!(ascending, "apple\nbanana\ncherry\n");
-        assert_eq!(descending, "cherry\nbanana\napple\n");
-    }
-
-    #[test]
-    fn remove_duplicate_lines_keeps_first_occurrences() {
-        let out = TextOperation::RemoveDuplicateLines
-            .apply(&rope("a\nb\na\nc\nb\n"))
-            .to_string();
-        assert_eq!(out, "a\nb\nc\n");
     }
 
     #[test]
@@ -1243,6 +1917,14 @@ mod tests {
             .apply(&rope("a\n \nb\n\nc\n"))
             .to_string();
         assert_eq!(out, "a\nb\nc\n");
+    }
+
+    #[test]
+    fn remove_empty_lines_keeps_whitespace_only_lines() {
+        let out = TextOperation::RemoveEmptyLines
+            .apply(&rope("a\n \nb\n\nc\n"))
+            .to_string();
+        assert_eq!(out, "a\n \nb\nc\n");
     }
 
     #[test]
