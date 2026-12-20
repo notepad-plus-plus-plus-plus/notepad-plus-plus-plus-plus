@@ -105,7 +105,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Go to line (Ctrl+G prompt)
 - [x] Go to matching brace (plus select both braces)
 - [x] Bookmarks: toggle, next/previous (wrapping), clear all, gutter marks
-- [ ] Per-file bookmark persistence
+- [x] Per-file bookmark persistence (bookmarked lines return with the file across sessions)
 
 ### Views and interface
 
