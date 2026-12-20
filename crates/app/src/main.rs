@@ -15,17 +15,17 @@ use npp_core::{Document, DocumentError};
 use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore, Theme};
 
 use shell::{
-    APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, FindInFiles, GoToLine, GoToMatchingBrace,
-    JoinLines, Lowercase, MoveLinesDown, MoveLinesUp, NewFile, NextBookmark, NextTab,
-    OpenDocumentSwitcher, OpenFile, OpenedDocument, PreviousBookmark, PreviousTab, ReloadFile,
-    ReplaceInFiles, Save, SaveAs, SelectMatchingBraces, SentenceCase, SentenceCaseBlend,
-    SplitLines, StartupDocument, TitleCase, TitleCaseBlend, ToggleBookmark, ToggleLineComment,
-    Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
+    APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, FindInFiles, FindNext, FindPrevious,
+    GoToLine, GoToMatchingBrace, JoinLines, Lowercase, MoveLinesDown, MoveLinesUp, NewFile,
+    NextBookmark, NextTab, OpenDocumentSwitcher, OpenFile, OpenedDocument, PreviousBookmark,
+    PreviousTab, ReloadFile, ReplaceInFiles, RestoreClosedFile, Save, SaveAs, SelectMatchingBraces,
+    SentenceCase, SentenceCaseBlend, SplitLines, StartupDocument, TitleCase, TitleCaseBlend,
+    ToggleBookmark, ToggleLineComment, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
 };
 
 /// Decodes `path` strictly. A file that cannot be read or decoded yields
 /// `None` and is skipped by session restore (already reported to stderr),
-/// while a command-line path falls back to an untitled buffer instead.
+/// and a command-line path the shell cannot open is skipped the same way.
 fn load_startup_document(path: &str) -> Option<StartupDocument> {
     let loaded = std::fs::read(path)
         .map_err(|error| format!("could not read {path}: {error}"))
@@ -103,31 +103,41 @@ fn load_session(preferences: &Preferences) -> (SessionState, Option<String>) {
     (session, problem)
 }
 
-/// What the window opens with: one tab per restored document. The file
-/// named on the command line wins; when none is given and session restore
-/// is enabled, every file of the last session reopens in its own tab
-/// (unreadable files are skipped); otherwise a fresh untitled buffer starts.
+/// What the window opens with.
+///
+/// Every path named on the command line opens in its own tab, like the
+/// reference's command line; unreadable paths are reported and skipped, and
+/// only when every requested path fails does a fresh untitled buffer start.
+/// Without arguments and with session restore enabled, every file of the
+/// last session reopens in its own tab (unreadable files are skipped);
+/// otherwise a fresh untitled buffer starts.
 fn resolve_startup_documents(
-    argument: Option<&str>,
+    arguments: &[String],
     preferences: &Preferences,
     session: &SessionState,
 ) -> Vec<StartupDocument> {
-    match argument {
-        Some(path) => vec![load_startup_document(path).unwrap_or_else(untitled_document)],
-        None if preferences.general.restore_last_session && !session.last_open_files.is_empty() => {
-            let restored: Vec<StartupDocument> = session
-                .last_open_files
-                .iter()
-                .filter_map(|path| load_startup_document(&path.to_string_lossy()))
-                .collect();
-            if restored.is_empty() {
-                vec![untitled_document()]
-            } else {
-                restored
-            }
-        }
-        None => vec![untitled_document()],
+    if !arguments.is_empty() {
+        let opened: Vec<StartupDocument> = arguments
+            .iter()
+            .filter_map(|path| load_startup_document(path))
+            .collect();
+        return if opened.is_empty() {
+            vec![untitled_document()]
+        } else {
+            opened
+        };
     }
+    if preferences.general.restore_last_session && !session.last_open_files.is_empty() {
+        let restored: Vec<StartupDocument> = session
+            .last_open_files
+            .iter()
+            .filter_map(|path| load_startup_document(&path.to_string_lossy()))
+            .collect();
+        if !restored.is_empty() {
+            return restored;
+        }
+    }
+    vec![untitled_document()]
 }
 
 /// The taskbar/window title before the shell renders.
@@ -159,6 +169,10 @@ fn register_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-g", GoToLine, None),
         KeyBinding::new("ctrl-f", Search, None),
         KeyBinding::new("ctrl-h", Replace, None),
+        // Find Next / Find Previous repeat the last search, the reference's
+        // F3 and Shift+F3.
+        KeyBinding::new("f3", FindNext, None),
+        KeyBinding::new("shift-f3", FindPrevious, None),
         // Find in Files and Replace in Files, the reference's defaults.
         KeyBinding::new("ctrl-shift-f", FindInFiles, None),
         KeyBinding::new("ctrl-shift-h", ReplaceInFiles, None),
@@ -173,6 +187,8 @@ fn register_keybindings(cx: &mut App) {
         // these sit on the bare ctrl pair the reference leaves free.
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+        // Restore Recent Closed File, the reference's Ctrl+Shift+T.
+        KeyBinding::new("ctrl-shift-t", RestoreClosedFile, None),
         // The Windows dialog, the reference's Alt+W.
         KeyBinding::new("alt-w", OpenDocumentSwitcher, None),
         // Bookmark defaults from the reference's shortcut table.
@@ -199,7 +215,8 @@ fn register_keybindings(cx: &mut App) {
 }
 
 fn main() {
-    let argument = env::args().nth(1);
+    // Every path after the program name opens in its own tab.
+    let arguments: Vec<String> = env::args().skip(1).collect();
     let (preferences, problem) = load_preferences();
     if let Some(problem) = &problem {
         eprintln!("{problem}");
@@ -209,7 +226,7 @@ fn main() {
         eprintln!("{problem}");
     }
 
-    let startup = resolve_startup_documents(argument.as_deref(), &preferences, &session);
+    let startup = resolve_startup_documents(&arguments, &preferences, &session);
     let title = initial_title(&startup[0]);
 
     gpui_kit::application().with_assets(Assets).run(move |cx| {
