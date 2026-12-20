@@ -2289,6 +2289,10 @@ impl AppShell {
     /// with unsaved work keep (or gain) a snapshot, so the next start
     /// offers them back; saved work drops its snapshot.
     fn handle_quit(&mut self, cx: &mut Context<Self>) {
+        // The session store holds the open-tab list the next start
+        // restores; refresh it from the current tabs before exiting so a
+        // quit is never more stale than the last open or close.
+        self.sync_session();
         if let Some(backup) = self.backup.clone() {
             let (documents, removed) = self.collect_snapshots(cx);
             for key in removed {
