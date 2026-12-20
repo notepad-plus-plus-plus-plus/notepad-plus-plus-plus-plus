@@ -163,6 +163,10 @@ pub struct EditorPreferences {
     ///
     /// Default: `false`.
     pub show_whitespace: bool,
+    /// Draw the vertical guides that mark each indentation level.
+    ///
+    /// Default: `true`.
+    pub indent_guides: bool,
     /// Interface zoom factor, between [`ZOOM_LEVEL_MIN`] and
     /// [`ZOOM_LEVEL_MAX`]. 1.0 is 100%; the value scales the window's root
     /// font size.
@@ -186,6 +190,7 @@ impl Default for EditorPreferences {
             highlight_current_line: true,
             word_wrap: false,
             show_whitespace: false,
+            indent_guides: true,
             zoom_level: 1.0,
             theme: Theme::System,
         }
