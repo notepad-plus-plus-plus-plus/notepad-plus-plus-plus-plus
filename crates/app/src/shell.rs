@@ -73,6 +73,7 @@ actions!(
         RemoveStyledOccurrences,
         FindInFiles,
         ReplaceInFiles,
+        OpenDocumentSwitcher,
         ToggleBookmark,
         NextBookmark,
         PreviousBookmark,
@@ -736,6 +737,11 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 .collect(),
         },
         Menu {
+            name: "Window".into(),
+            disabled: false,
+            items: vec![MenuItem::action("Windows…", OpenDocumentSwitcher)],
+        },
+        Menu {
             name: "Tools".into(),
             disabled: false,
             items: [
@@ -1043,6 +1049,8 @@ enum DialogKind {
     FindInFiles,
     /// Rewrite every file of a directory tree that contains the term.
     ReplaceInFiles,
+    /// List the open documents and switch to the chosen one.
+    DocumentSwitcher,
     /// Hash the prompt's text with the given tool, like the reference's
     /// Tools → hash → Generate dialogs.
     GenerateHash(ToolOperation),
@@ -1063,6 +1071,7 @@ impl DialogKind {
             DialogKind::MarkAll => "Mark All",
             DialogKind::FindInFiles => "Find in Files",
             DialogKind::ReplaceInFiles => "Replace in Files",
+            DialogKind::DocumentSwitcher => "Windows",
             DialogKind::GenerateHash(tool) => tool.label(),
             DialogKind::ColumnEditor => "Column Editor",
         }
@@ -1080,6 +1089,7 @@ impl DialogKind {
             DialogKind::MarkAll => "Mark",
             DialogKind::FindInFiles => "Find All",
             DialogKind::ReplaceInFiles => "Replace All",
+            DialogKind::DocumentSwitcher => "Activate",
             DialogKind::GenerateHash(_) => "Generate",
             DialogKind::ColumnEditor => "Insert",
         }
@@ -1217,6 +1227,8 @@ pub struct AppShell {
     fif_find_results: Option<FindInFilesRun>,
     /// The active or last Replace in Files run, shown in its results panel.
     fif_replace_results: Option<ReplaceInFilesRun>,
+    /// The row highlighted in the document switcher dialog.
+    switcher_selection: usize,
     dialog: Option<DialogKind>,
     preferences: Preferences,
     session: SessionState,
@@ -1294,6 +1306,7 @@ impl AppShell {
             fif_whole_word: false,
             fif_find_results: None,
             fif_replace_results: None,
+            switcher_selection: 0,
             dialog: None,
             preferences,
             session,
@@ -2418,6 +2431,14 @@ impl AppShell {
         self.dialog = Some(DialogKind::ReplaceInFiles);
         self.fif_pattern_input
             .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Shows the Windows dialog listing the open documents, starting from
+    /// the active tab the way the reference pre-selects the current file.
+    fn open_document_switcher(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.switcher_selection = self.active.min(self.tabs.len().saturating_sub(1));
+        self.dialog = Some(DialogKind::DocumentSwitcher);
         cx.notify();
     }
 
@@ -4007,6 +4028,12 @@ impl AppShell {
             DialogKind::ColumnEditor => self.confirm_column_editor(window, cx),
             DialogKind::FindInFiles => self.confirm_find_in_files(window, cx),
             DialogKind::ReplaceInFiles => self.confirm_replace_in_files(window, cx),
+            DialogKind::DocumentSwitcher => {
+                let index = self
+                    .switcher_selection
+                    .min(self.tabs.len().saturating_sub(1));
+                self.switch_tab(index, window, cx);
+            }
             DialogKind::Open => {
                 let raw = self.path_input.read(cx).value().trim().to_string();
                 if !raw.is_empty() {
@@ -4320,6 +4347,57 @@ impl AppShell {
                 );
                 fields
             }
+            Some(DialogKind::DocumentSwitcher) => {
+                let rows: Vec<AnyElement> = self
+                    .tabs
+                    .iter()
+                    .enumerate()
+                    .map(|(index, tab)| {
+                        let mut label = tab.display_name();
+                        if tab.modified {
+                            label.push_str(" •");
+                        }
+                        let selected = index == self.switcher_selection;
+                        let row = div()
+                            .id(SharedString::from(format!("switcher-{index}")))
+                            .px_2()
+                            .py_1()
+                            .text_size(px(13.))
+                            .text_color(cx.theme().foreground)
+                            .cursor_pointer()
+                            .child(if selected {
+                                format!("▸ {label}")
+                            } else {
+                                format!("  {label}")
+                            });
+                        let row = if selected {
+                            row.font_weight(FontWeight::MEDIUM)
+                        } else {
+                            row
+                        };
+                        row.on_click(cx.listener(move |this, _, _, cx| {
+                            this.switcher_selection = index;
+                            cx.notify();
+                        }))
+                        .into_any_element()
+                    })
+                    .collect();
+                vec![
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_size(px(12.)).child("Open documents"))
+                        .child(
+                            div()
+                                .id("switcher-list")
+                                .max_h(px(320.))
+                                .overflow_y_scroll()
+                                .children(rows),
+                        )
+                        .into_any_element(),
+                ]
+            }
             _ => vec![bordered(self.dialog_input().into_any_element())],
         }
     }
@@ -4433,6 +4511,9 @@ impl Render for AppShell {
             )
             .on_action(cx.listener(|this, _: &ReplaceInFiles, window, cx| {
                 this.open_replace_in_files(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenDocumentSwitcher, window, cx| {
+                this.open_document_switcher(window, cx)
             }))
             .on_action(cx.listener(|this, _: &ClearAllMarks, _, cx| this.clear_marks(cx)))
             .on_action(

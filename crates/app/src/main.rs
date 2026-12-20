@@ -14,11 +14,11 @@ use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore};
 
 use shell::{
     APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, FindInFiles, GoToLine, GoToMatchingBrace,
-    JoinLines, Lowercase, MoveLinesDown, MoveLinesUp, NewFile, NextBookmark, NextTab, OpenFile,
-    OpenedDocument, PreviousBookmark, PreviousTab, ReloadFile, ReplaceInFiles, Save, SaveAs,
-    SelectMatchingBraces, SentenceCase, SentenceCaseBlend, SplitLines, StartupDocument, TitleCase,
-    TitleCaseBlend, ToggleBookmark, ToggleLineComment, Uppercase, ZoomIn, ZoomOut, ZoomReset,
-    install_menus,
+    JoinLines, Lowercase, MoveLinesDown, MoveLinesUp, NewFile, NextBookmark, NextTab,
+    OpenDocumentSwitcher, OpenFile, OpenedDocument, PreviousBookmark, PreviousTab, ReloadFile,
+    ReplaceInFiles, Save, SaveAs, SelectMatchingBraces, SentenceCase, SentenceCaseBlend,
+    SplitLines, StartupDocument, TitleCase, TitleCaseBlend, ToggleBookmark, ToggleLineComment,
+    Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
 };
 
 /// Decodes `path` strictly. A file that cannot be read or decoded yields
@@ -171,6 +171,8 @@ fn register_keybindings(cx: &mut App) {
         // these sit on the bare ctrl pair the reference leaves free.
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+        // The Windows dialog, the reference's Alt+W.
+        KeyBinding::new("alt-w", OpenDocumentSwitcher, None),
         // Bookmark defaults from the reference's shortcut table.
         KeyBinding::new("ctrl-f2", ToggleBookmark, None),
         KeyBinding::new("f2", NextBookmark, None),
