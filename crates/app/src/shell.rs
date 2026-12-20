@@ -33,9 +33,9 @@ use npp_core::{
     insert_blank_line_above, insert_blank_line_below, join_lines, line_count, matching_brace,
     md5_hex, move_lines_down, move_lines_up, remove_blank_lines, remove_duplicate_lines,
     remove_empty_lines, sha1_hex, sha256_hex, sha512_hex, sort_lines, sort_lines_decimal,
-    split_lines, to_invert_case, to_lower, to_random_case, to_sentence_case, to_title_case,
-    to_upper, trim_all_whitespace, trim_leading_whitespace, trim_trailing_whitespace, url_decode,
-    url_encode,
+    spaces_to_tabs, split_lines, tabs_to_spaces, to_invert_case, to_lower, to_random_case,
+    to_sentence_case, to_title_case, to_upper, trim_all_whitespace, trim_leading_whitespace,
+    trim_trailing_whitespace, url_decode, url_encode,
 };
 use npp_search::{BufferQuery, SearchMode, count_matches, find_in_buffer};
 use npp_settings::{
@@ -125,6 +125,10 @@ actions!(
         // Indentation (Edit → Indent).
         IncreaseLineIndent,
         DecreaseLineIndent,
+        // Blank Operations tab/space conversions.
+        TabToSpace,
+        SpaceToTabAll,
+        SpaceToTabLeading,
         // Insert submenu: date, time, and file identity.
         InsertDateTimeShort,
         InsertDateTimeLong,
@@ -493,6 +497,10 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                         // submenu; the collapse command comes from the
                         // checklist and lives with the other blank tools.
                         MenuItem::action("Collapse Consecutive Blank Lines", CollapseBlankLines),
+                        MenuItem::separator(),
+                        MenuItem::action("Tab to Space", TabToSpace),
+                        MenuItem::action("Space to Tab (All)", SpaceToTabAll),
+                        MenuItem::action("Space to Tab (Leading)", SpaceToTabLeading),
                     ],
                 }),
                 MenuItem::separator(),
@@ -2757,6 +2765,31 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Runs a tab/space conversion over the whole buffer through the
+    /// undoable replacement path, using the saved tab width.
+    fn run_tab_conversion(
+        &mut self,
+        leading_only: bool,
+        to_spaces: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let width = usize::from(self.preferences.editor.tab_size);
+        let rope = self.editor().read(cx).text().clone();
+        let next = if to_spaces {
+            tabs_to_spaces(&rope, width)
+        } else {
+            spaces_to_tabs(&rope, width, leading_only)
+        };
+        if next == rope.slice(0..rope.len()) {
+            return;
+        }
+        self.editor().update(cx, |state, cx| {
+            state.replace_all(next.to_string(), window, cx);
+        });
+        cx.notify();
+    }
+
     /// Inserts `text` at the cursor as one undoable edit.
     fn insert_at_cursor(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {
@@ -3175,6 +3208,15 @@ impl Render for AppShell {
             }))
             .on_action(cx.listener(|this, _: &DecreaseLineIndent, window, cx| {
                 this.run_indent(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &TabToSpace, window, cx| {
+                this.run_tab_conversion(false, true, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SpaceToTabAll, window, cx| {
+                this.run_tab_conversion(false, false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SpaceToTabLeading, window, cx| {
+                this.run_tab_conversion(true, false, window, cx)
             }))
             .on_action(cx.listener(|this, _: &InsertDateTimeShort, window, cx| {
                 this.insert_date_time(false, window, cx)
