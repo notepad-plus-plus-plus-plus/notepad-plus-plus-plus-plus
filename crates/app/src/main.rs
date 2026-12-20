@@ -13,8 +13,10 @@ use npp_core::{Document, DocumentError};
 use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore};
 
 use shell::{
-    APP_NAME, AppShell, GoToLine, Lowercase, NewFile, OpenFile, OpenedDocument, Save, SaveAs,
-    StartupDocument, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
+    APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, GoToLine, JoinLines, Lowercase,
+    MoveLinesDown, MoveLinesUp, NewFile, OpenFile, OpenedDocument, Save, SaveAs, SentenceCase,
+    SentenceCaseBlend, SplitLines, StartupDocument, TitleCase, TitleCaseBlend, Uppercase, ZoomIn,
+    ZoomOut, ZoomReset, install_menus,
 };
 
 /// Load the file named on the command line, if any.
@@ -153,8 +155,22 @@ fn register_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-g", GoToLine, None),
         KeyBinding::new("ctrl-f", Search, None),
         KeyBinding::new("ctrl-h", Replace, None),
+        // Case conversion defaults, matching the reference's shortcut table.
         KeyBinding::new("ctrl-shift-u", Uppercase, None),
         KeyBinding::new("ctrl-u", Lowercase, None),
+        KeyBinding::new("alt-u", TitleCase, None),
+        KeyBinding::new("alt-shift-u", TitleCaseBlend, None),
+        KeyBinding::new("ctrl-alt-u", SentenceCase, None),
+        KeyBinding::new("ctrl-alt-shift-u", SentenceCaseBlend, None),
+        // Line operation defaults from the reference's shortcut table:
+        // Ctrl+D duplicate, Ctrl+J join, Ctrl+I split, Ctrl+Shift+Up/Down
+        // move, Ctrl+Shift+L delete the current line.
+        KeyBinding::new("ctrl-d", DuplicateLine, None),
+        KeyBinding::new("ctrl-j", JoinLines, None),
+        KeyBinding::new("ctrl-i", SplitLines, None),
+        KeyBinding::new("ctrl-shift-up", MoveLinesUp, None),
+        KeyBinding::new("ctrl-shift-down", MoveLinesDown, None),
+        KeyBinding::new("ctrl-shift-l", DeleteCurrentLine, None),
     ]);
 }
 
