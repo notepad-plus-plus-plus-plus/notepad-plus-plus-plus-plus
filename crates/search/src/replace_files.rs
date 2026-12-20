@@ -75,7 +75,7 @@
 //! }
 //! ```
 
-use std::fs::{self, File};
+use std::fs::{self};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -618,7 +618,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
     // Make the directory entry durable too, so the rename survives a crash.
     #[cfg(unix)]
-    if let Ok(dir_handle) = File::open(dir) {
+    if let Ok(dir_handle) = std::fs::File::open(dir) {
         let _ = dir_handle.sync_all();
     }
     #[cfg(not(unix))]
