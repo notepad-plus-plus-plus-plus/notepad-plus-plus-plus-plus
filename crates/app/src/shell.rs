@@ -190,7 +190,7 @@ pub struct ConvertToEncoding {
 ///
 /// UTF-8 exists both with and without a byte-order mark because that is a
 /// real, observable difference for the tools that read the file; UTF-16
-/// always carries its BOM; Latin-1 has no BOM.
+/// always carries its BOM; the legacy code pages have no BOM.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EncodingChoice {
     Utf8,
@@ -198,6 +198,14 @@ pub(crate) enum EncodingChoice {
     Utf16Le,
     Utf16Be,
     Latin1,
+    Windows1252,
+    Windows1250,
+    Windows1251,
+    Koi8R,
+    ShiftJis,
+    EucKr,
+    Gbk,
+    Big5,
 }
 
 impl EncodingChoice {
@@ -208,6 +216,14 @@ impl EncodingChoice {
             EncodingChoice::Utf16Le => Encoding::Utf16Le,
             EncodingChoice::Utf16Be => Encoding::Utf16Be,
             EncodingChoice::Latin1 => Encoding::Latin1,
+            EncodingChoice::Windows1252 => Encoding::Windows1252,
+            EncodingChoice::Windows1250 => Encoding::Windows1250,
+            EncodingChoice::Windows1251 => Encoding::Windows1251,
+            EncodingChoice::Koi8R => Encoding::Koi8R,
+            EncodingChoice::ShiftJis => Encoding::ShiftJis,
+            EncodingChoice::EucKr => Encoding::EucKr,
+            EncodingChoice::Gbk => Encoding::Gbk,
+            EncodingChoice::Big5 => Encoding::Big5,
         }
     }
 
@@ -224,6 +240,14 @@ impl EncodingChoice {
             EncodingChoice::Utf16Le => "UTF-16 LE",
             EncodingChoice::Utf16Be => "UTF-16 BE",
             EncodingChoice::Latin1 => "ISO 8859-1 (Latin-1)",
+            EncodingChoice::Windows1252 => "ANSI (Windows-1252)",
+            EncodingChoice::Windows1250 => "Central European (Windows-1250)",
+            EncodingChoice::Windows1251 => "Cyrillic (Windows-1251)",
+            EncodingChoice::Koi8R => "Cyrillic (KOI8-R)",
+            EncodingChoice::ShiftJis => "Japanese (Shift-JIS)",
+            EncodingChoice::EucKr => "Korean (EUC-KR)",
+            EncodingChoice::Gbk => "Chinese (GBK)",
+            EncodingChoice::Big5 => "Traditional Chinese (Big5)",
         }
     }
 
@@ -234,6 +258,14 @@ impl EncodingChoice {
         EncodingChoice::Utf16Le,
         EncodingChoice::Utf16Be,
         EncodingChoice::Latin1,
+        EncodingChoice::Windows1252,
+        EncodingChoice::Windows1250,
+        EncodingChoice::Windows1251,
+        EncodingChoice::Koi8R,
+        EncodingChoice::ShiftJis,
+        EncodingChoice::EucKr,
+        EncodingChoice::Gbk,
+        EncodingChoice::Big5,
     ];
 }
 
@@ -4827,6 +4859,14 @@ fn describe_encoding(document: Option<&OpenedDocument>) -> String {
         Encoding::Utf16Le => "UTF-16 LE".to_string(),
         Encoding::Utf16Be => "UTF-16 BE".to_string(),
         Encoding::Latin1 => "Latin-1".to_string(),
+        Encoding::Windows1252 => "Windows-1252".to_string(),
+        Encoding::Windows1250 => "Windows-1250".to_string(),
+        Encoding::Windows1251 => "Windows-1251".to_string(),
+        Encoding::Koi8R => "KOI8-R".to_string(),
+        Encoding::ShiftJis => "Shift-JIS".to_string(),
+        Encoding::EucKr => "EUC-KR".to_string(),
+        Encoding::Gbk => "GBK".to_string(),
+        Encoding::Big5 => "Big5".to_string(),
     };
     let bom = if document.detection.had_bom {
         " + BOM"

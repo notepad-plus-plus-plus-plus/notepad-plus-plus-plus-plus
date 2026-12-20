@@ -132,9 +132,9 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] UTF-16 LE and BE with BOM handling
 - [x] Encoding auto-detection with an explicit confidence flag (ambiguous input is refused, not guessed)
 - [x] Explicit encoding selection (UTF-8, UTF-16 LE/BE, ISO-8859-1)
+- [x] Legacy code pages: Windows-1252 (ANSI), Windows-1250, Windows-1251, KOI8-R, Shift-JIS, EUC-KR, GBK, Big5 (selectable, strict encode/decode, never auto-detected)
 - [x] LF, CRLF, and CR line-ending preservation, including mixed endings
 - [x] Optional line-ending normalization as an explicit save choice
-- [ ] Broader legacy encoding set (ANSI/Windows-1252 and other code pages)
 - [x] Re-open with a different encoding
 - [x] Save in an explicitly chosen encoding (Encoding → Convert to; takes effect at the next save)
 - [ ] Character encoding panel and hex value insertion

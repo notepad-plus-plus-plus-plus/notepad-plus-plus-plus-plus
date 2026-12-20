@@ -28,6 +28,18 @@
 //! valid UTF-8 (with NUL characters in it) and is therefore reported as UTF-8
 //! with confidence. UTF-16 heuristics only run on input that failed strict
 //! UTF-8 validation.
+//!
+//! # Legacy single-byte and multi-byte encodings
+//!
+//! Beyond the four encodings detection can reason about, the crate decodes
+//! and encodes an explicit set of legacy encodings for the Encoding menu:
+//! Windows-1252 (ANSI), Windows-1250, Windows-1251, KOI8-R, Shift-JIS,
+//! EUC-KR, GBK, and Big5. These are **selectable but never detected**: the
+//! detection contract above is intentionally conservative, and guessing a
+//! legacy code page silently would corrupt text. Decoding and encoding use
+//! `encoding_rs` in strict mode; malformed input is refused with its byte
+//! offset and unencodable characters are refused at their character index,
+//! never replaced.
 
 use std::fmt;
 
@@ -44,6 +56,23 @@ pub enum Encoding {
     Utf16Be,
     /// ISO-8859-1 (Latin-1): one byte per code point, `0x00..=0xFF`.
     Latin1,
+    /// Windows-1252, the reference's "ANSI" default for Western European
+    /// text.
+    Windows1252,
+    /// Windows-1250, Central European.
+    Windows1250,
+    /// Windows-1251, Cyrillic.
+    Windows1251,
+    /// KOI8-R, Cyrillic.
+    Koi8R,
+    /// Shift-JIS, Japanese (Windows-31J code page 932 superset).
+    ShiftJis,
+    /// EUC-KR, Korean (the Windows-949 superset `encoding_rs` implements).
+    EucKr,
+    /// GBK, Simplified Chinese.
+    Gbk,
+    /// Big5, Traditional Chinese.
+    Big5,
 }
 
 impl Encoding {
@@ -54,6 +83,14 @@ impl Encoding {
             Encoding::Utf16Le => "UTF-16 LE",
             Encoding::Utf16Be => "UTF-16 BE",
             Encoding::Latin1 => "ISO-8859-1 (Latin-1)",
+            Encoding::Windows1252 => "ANSI (Windows-1252)",
+            Encoding::Windows1250 => "Central European (Windows-1250)",
+            Encoding::Windows1251 => "Cyrillic (Windows-1251)",
+            Encoding::Koi8R => "Cyrillic (KOI8-R)",
+            Encoding::ShiftJis => "Japanese (Shift-JIS)",
+            Encoding::EucKr => "Korean (EUC-KR)",
+            Encoding::Gbk => "Chinese (GBK)",
+            Encoding::Big5 => "Traditional Chinese (Big5)",
         }
     }
 
@@ -63,7 +100,31 @@ impl Encoding {
             Encoding::Utf8 => Some(&[0xEF, 0xBB, 0xBF]),
             Encoding::Utf16Le => Some(&[0xFF, 0xFE]),
             Encoding::Utf16Be => Some(&[0xFE, 0xFF]),
-            Encoding::Latin1 => None,
+            Encoding::Latin1
+            | Encoding::Windows1252
+            | Encoding::Windows1250
+            | Encoding::Windows1251
+            | Encoding::Koi8R
+            | Encoding::ShiftJis
+            | Encoding::EucKr
+            | Encoding::Gbk
+            | Encoding::Big5 => None,
+        }
+    }
+
+    /// The `encoding_rs` implementation for the legacy encodings, or `None`
+    /// for the encodings handled directly (UTF-8, UTF-16, Latin-1).
+    pub(crate) fn encoding_rs(self) -> Option<&'static encoding_rs::Encoding> {
+        match self {
+            Encoding::Utf8 | Encoding::Utf16Le | Encoding::Utf16Be | Encoding::Latin1 => None,
+            Encoding::Windows1252 => Some(encoding_rs::WINDOWS_1252),
+            Encoding::Windows1250 => Some(encoding_rs::WINDOWS_1250),
+            Encoding::Windows1251 => Some(encoding_rs::WINDOWS_1251),
+            Encoding::Koi8R => Some(encoding_rs::KOI8_R),
+            Encoding::ShiftJis => Some(encoding_rs::SHIFT_JIS),
+            Encoding::EucKr => Some(encoding_rs::EUC_KR),
+            Encoding::Gbk => Some(encoding_rs::GBK),
+            Encoding::Big5 => Some(encoding_rs::BIG5),
         }
     }
 }
@@ -197,8 +258,76 @@ pub(crate) fn decode_strict(payload: &[u8], encoding: Encoding) -> Result<String
         Encoding::Latin1 => Ok(payload.iter().map(|&byte| byte as char).collect()),
         Encoding::Utf16Le => decode_utf16_strict(payload, false),
         Encoding::Utf16Be => decode_utf16_strict(payload, true),
+        Encoding::Windows1252
+        | Encoding::Windows1250
+        | Encoding::Windows1251
+        | Encoding::Koi8R
+        | Encoding::ShiftJis
+        | Encoding::EucKr
+        | Encoding::Gbk
+        | Encoding::Big5 => {
+            let rs = encoding
+                .encoding_rs()
+                .expect("legacy encodings map to encoding_rs");
+            decode_with_encoding_rs(payload, rs, encoding)
+        }
     }
 }
+
+/// Strictly decode payload with an `encoding_rs` encoding.
+///
+/// Streams the input through a decoder that never replaces malformed input;
+/// the first malformed sequence is reported with its exact byte offset.
+fn decode_with_encoding_rs(
+    payload: &[u8],
+    rs: &'static encoding_rs::Encoding,
+    encoding: Encoding,
+) -> Result<String, DocumentError> {
+    let mut decoder = rs.new_decoder_without_bom_handling();
+    let mut text = String::with_capacity(payload.len());
+    // A zero-filled buffer is valid UTF-8, so `str::from_utf8_mut` stays
+    // valid across iterations; the decoder only overwrites prefixes.
+    let mut buffer = vec![0u8; DECODE_CHUNK_SIZE];
+    let mut consumed = 0usize;
+    loop {
+        let dst = std::str::from_utf8_mut(&mut buffer)
+            .expect("the zero-filled decode buffer is valid UTF-8");
+        let (result, read, written) =
+            decoder.decode_to_str_without_replacement(&payload[consumed..], dst, true);
+        text.push_str(&dst[..written]);
+        match result {
+            encoding_rs::DecoderResult::InputEmpty => return Ok(text),
+            encoding_rs::DecoderResult::OutputFull => {
+                consumed += read;
+                if read == 0 {
+                    // A 16 KiB buffer cannot get stuck on any sequence the
+                    // decoder accepts; refuse to spin forever regardless.
+                    return Err(DocumentError::InvalidEncoding {
+                        encoding,
+                        offset: consumed,
+                        reason: "decoder made no progress",
+                    });
+                }
+            }
+            encoding_rs::DecoderResult::Malformed(bad_input_len, consumed_after) => {
+                // `read` covers the malformed sequence plus up to three
+                // bytes consumed after it; the malformed sequence starts at
+                // the end of the successfully decoded region minus its
+                // length.
+                let offset =
+                    consumed + read - usize::from(consumed_after) - usize::from(bad_input_len);
+                return Err(DocumentError::InvalidEncoding {
+                    encoding,
+                    offset,
+                    reason: "malformed sequence for this encoding",
+                });
+            }
+        }
+    }
+}
+
+/// Decode chunk size for the `encoding_rs` strict decoder.
+const DECODE_CHUNK_SIZE: usize = 16 * 1024;
 
 fn decode_utf16_strict(bytes: &[u8], big_endian: bool) -> Result<String, DocumentError> {
     let encoding = if big_endian {
@@ -437,5 +566,73 @@ mod tests {
             err,
             DocumentError::InvalidEncoding { offset: 3, .. }
         ));
+    }
+
+    #[test]
+    fn legacy_encodings_round_trip_through_encoding_rs() {
+        let samples = [
+            (
+                Encoding::Windows1252,
+                encoding_rs::WINDOWS_1252,
+                "café naïve",
+            ),
+            (
+                Encoding::Windows1250,
+                encoding_rs::WINDOWS_1250,
+                "čeština ěščřž",
+            ),
+            (
+                Encoding::Windows1251,
+                encoding_rs::WINDOWS_1251,
+                "Привет мир",
+            ),
+            (Encoding::Koi8R, encoding_rs::KOI8_R, "Привет мир"),
+            (
+                Encoding::ShiftJis,
+                encoding_rs::SHIFT_JIS,
+                "日本語のテキスト",
+            ),
+            (Encoding::EucKr, encoding_rs::EUC_KR, "한국어 텍스트"),
+            (Encoding::Gbk, encoding_rs::GBK, "简体中文文本"),
+            (Encoding::Big5, encoding_rs::BIG5, "繁體中文文本"),
+        ];
+        for (encoding, rs, sample) in samples {
+            let (bytes, _, had_errors) = rs.encode(sample);
+            assert!(!had_errors, "{encoding:?} must encode its sample");
+            assert_eq!(
+                decode_strict(&bytes, encoding).unwrap(),
+                sample,
+                "{encoding:?} must decode its own encoding back"
+            );
+            assert_eq!(encoding.bom(), None, "{encoding:?} has no BOM");
+        }
+    }
+
+    #[test]
+    fn legacy_decode_rejects_malformed_input_with_offset() {
+        // A Shift-JIS lead byte followed by an impossible trail byte.
+        let err = decode_strict(b"ab\x81\xFFcd", Encoding::ShiftJis).unwrap_err();
+        assert!(matches!(
+            err,
+            DocumentError::InvalidEncoding { offset: 2, .. }
+        ));
+        // Same strictness for EUC-KR: a valid lead byte with an invalid
+        // trail byte. (WHATWG single-byte decoders map every byte value —
+        // including the Windows-1252 slots that leave C1 controls — so
+        // decode-side strictness shows up in the multi-byte encodings;
+        // encode-side strictness is covered by the UnencodableChar tests.)
+        let err = decode_strict(b"x\x81\xFFy", Encoding::EucKr).unwrap_err();
+        assert!(matches!(
+            err,
+            DocumentError::InvalidEncoding { offset: 1, .. }
+        ));
+    }
+
+    #[test]
+    fn detection_contract_is_unchanged_for_legacy_bytes() {
+        // Legacy code pages are selectable, never confidently detected.
+        let detection = detect_encoding(b"caf\xe9 na\xefve");
+        assert_eq!(detection.encoding, Encoding::Latin1);
+        assert!(!detection.confident);
     }
 }
