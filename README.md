@@ -95,10 +95,11 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Find in Projects
 - [ ] Search result panel (dockable, double-click to jump)
 - [ ] Smart highlighting of all occurrences of the selected token
-- [ ] Style all occurrences (colored marking)
+- [x] Style all occurrences (colored marking, plus removal)
 - [x] Go to line (Ctrl+G prompt)
 - [x] Go to matching brace (plus select both braces)
-- [ ] Bookmarks: toggle, next/previous, clear all, per-file bookmark persistence
+- [x] Bookmarks: toggle, next/previous (wrapping), clear all, gutter marks
+- [ ] Per-file bookmark persistence
 
 ### Views and interface
 
