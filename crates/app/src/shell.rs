@@ -26,16 +26,16 @@ use gpui_kit::{
 };
 
 use npp_core::{
-    DecimalSeparator, Detection, Document, DocumentStats, Encoding, IndentUnit, LineEnding,
-    LineEndingCensus, Rope, SortMode, SortOptions, SortOrder, ToolError, ascii_to_hex,
+    ColumnValue, DecimalSeparator, Detection, Document, DocumentStats, Encoding, IndentUnit,
+    LineEnding, LineEndingCensus, Rope, SortMode, SortOptions, SortOrder, ToolError, ascii_to_hex,
     base64_decode, base64_encode, collapse_blank_lines, convert_line_endings, decrease_indent,
     delete_lines, document_stats, duplicate_lines, hex_to_ascii, increase_indent,
-    insert_blank_line_above, insert_blank_line_below, join_lines, line_count, matching_brace,
-    md5_hex, move_lines_down, move_lines_up, remove_blank_lines, remove_duplicate_lines,
-    remove_empty_lines, sha1_hex, sha256_hex, sha512_hex, sort_lines, sort_lines_decimal,
-    spaces_to_tabs, split_lines, tabs_to_spaces, to_invert_case, to_lower, to_random_case,
-    to_sentence_case, to_title_case, to_upper, toggle_line_comments, trim_all_whitespace,
-    trim_leading_whitespace, trim_trailing_whitespace, url_decode, url_encode,
+    insert_blank_line_above, insert_blank_line_below, insert_column_at, join_lines, line_count,
+    matching_brace, md5_hex, move_lines_down, move_lines_up, remove_blank_lines,
+    remove_duplicate_lines, remove_empty_lines, sha1_hex, sha256_hex, sha512_hex, sort_lines,
+    sort_lines_decimal, spaces_to_tabs, split_lines, tabs_to_spaces, to_invert_case, to_lower,
+    to_random_case, to_sentence_case, to_title_case, to_upper, toggle_line_comments,
+    trim_all_whitespace, trim_leading_whitespace, trim_trailing_whitespace, url_decode, url_encode,
 };
 use npp_search::{BufferQuery, SearchMode, count_matches, find_in_buffer};
 use npp_settings::{
@@ -155,7 +155,9 @@ actions!(
         MarkAll,
         ClearAllMarks,
         // Search → Highlight Occurrences (the smart-highlighting toggle).
-        HighlightOccurrences
+        HighlightOccurrences,
+        // Edit → Column Editor (insert text or numbers down a column).
+        OpenColumnEditor
     ]
 );
 
@@ -458,6 +460,7 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
                 MenuItem::action("Toggle Line Comment", ToggleLineComment),
+                MenuItem::action("Column Editor…", OpenColumnEditor),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     name: "Insert".into(),
@@ -974,6 +977,8 @@ enum DialogKind {
     /// Hash the prompt's text with the given tool, like the reference's
     /// Tools → hash → Generate dialogs.
     GenerateHash(ToolOperation),
+    /// Insert text or a number sequence down the selected lines' column.
+    ColumnEditor,
 }
 
 impl DialogKind {
@@ -988,6 +993,7 @@ impl DialogKind {
             DialogKind::CountAll => "Count All",
             DialogKind::MarkAll => "Mark All",
             DialogKind::GenerateHash(tool) => tool.label(),
+            DialogKind::ColumnEditor => "Column Editor",
         }
     }
 
@@ -1002,6 +1008,7 @@ impl DialogKind {
             DialogKind::CountAll => "Count",
             DialogKind::MarkAll => "Mark",
             DialogKind::GenerateHash(_) => "Generate",
+            DialogKind::ColumnEditor => "Insert",
         }
     }
 }
@@ -1094,6 +1101,8 @@ pub struct AppShell {
     count_input: Entity<InputState>,
     mark_input: Entity<InputState>,
     hash_input: Entity<InputState>,
+    column_text_input: Entity<InputState>,
+    column_number_input: Entity<InputState>,
     dialog: Option<DialogKind>,
     preferences: Preferences,
     session: SessionState,
@@ -1129,6 +1138,10 @@ impl AppShell {
         let count_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search term"));
         let mark_input = cx.new(|cx| InputState::new(window, cx).placeholder("Mark term"));
         let hash_input = cx.new(|cx| InputState::new(window, cx).placeholder("Text"));
+        let column_text_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Text to insert"));
+        let column_number_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Number to insert: start step"));
         let menu_bar = AppMenuBar::new(cx);
 
         // The saved zoom applies to the whole window from the first frame.
@@ -1147,6 +1160,8 @@ impl AppShell {
             count_input,
             mark_input,
             hash_input,
+            column_text_input,
+            column_number_input,
             dialog: None,
             preferences,
             session,
@@ -3058,6 +3073,83 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Opens the Column Editor prompt with both fields cleared.
+    fn open_column_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.column_text_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.column_number_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.dialog = Some(DialogKind::ColumnEditor);
+        self.column_text_input.update(cx, |state, cx| {
+            state.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Confirms the Column Editor prompt.
+    ///
+    /// The text field wins when both are filled; the number field parses
+    /// "start step" (whitespace or comma separated, step defaulting to 1).
+    /// The insertion column is the selection's start column with a
+    /// selection and the caret column without one, and the line range is
+    /// the selection's lines (or the current line alone).
+    fn confirm_column_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.column_text_input.read(cx).value().trim().to_string();
+        let number = self.column_number_input.read(cx).value().trim().to_string();
+
+        let value = if !text.is_empty() {
+            ColumnValue::Text(text)
+        } else if !number.is_empty() {
+            let mut parts = number
+                .split([',', ' '])
+                .filter(|part| !part.is_empty())
+                .map(|part| part.parse::<i128>());
+            let start = match parts.next() {
+                Some(Ok(start)) => start,
+                _ => return,
+            };
+            let step = match parts.next() {
+                Some(Ok(step)) => step,
+                Some(Err(_)) => return,
+                None => 1,
+            };
+            ColumnValue::Numbers { start, step }
+        } else {
+            return;
+        };
+
+        let rope = self.editor().read(cx).text().clone();
+        let scope = self.operation_scope(cx);
+        let (from_line, to_line, column) = match &scope {
+            Scope::Whole => {
+                let line = self.cursor_line(cx);
+                let column = self.editor().read(cx).cursor_position().character as usize;
+                (line, line, column)
+            }
+            Scope::Lines {
+                start,
+                from_line,
+                to_line,
+                ..
+            } => {
+                let line_start = rope.line_start_offset(*from_line);
+                let column = rope.slice(line_start..*start).len_chars();
+                (*from_line, *to_line, column)
+            }
+        };
+
+        let next = insert_column_at(&rope, from_line, to_line, column, &value);
+        if next == rope.slice(0..rope.len()) {
+            return;
+        }
+        self.editor().update(cx, |state, cx| {
+            state.replace_all(next.to_string(), window, cx);
+        });
+        cx.notify();
+    }
+
     /// Inserts `text` at the cursor as one undoable edit.
     fn insert_at_cursor(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {
@@ -3208,6 +3300,7 @@ impl AppShell {
             DialogKind::CountAll => self.count_all(window, cx),
             DialogKind::MarkAll => self.mark_all(window, cx),
             DialogKind::GenerateHash(tool) => self.confirm_hash(tool, window, cx),
+            DialogKind::ColumnEditor => self.confirm_column_editor(window, cx),
             DialogKind::Open => {
                 let raw = self.path_input.read(cx).value().trim().to_string();
                 if !raw.is_empty() {
@@ -3404,15 +3497,7 @@ impl AppShell {
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(kind.title()),
                         )
-                        .child(
-                            div()
-                                .border_1()
-                                .border_color(cx.theme().border)
-                                .rounded_sm()
-                                .px_2()
-                                .py_1()
-                                .child(self.dialog_input()),
-                        )
+                        .children(self.dialog_fields(cx))
                         .child(
                             div()
                                 .flex()
@@ -3429,6 +3514,49 @@ impl AppShell {
                         ),
                 ),
         )
+    }
+
+    /// The input rows the open dialog shows: one bordered field for every
+    /// dialog except the Column Editor, which offers text and number rows
+    /// like the reference's prompt.
+    fn dialog_fields(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let bordered = |element: AnyElement| {
+            div()
+                .border_1()
+                .border_color(cx.theme().border)
+                .rounded_sm()
+                .px_2()
+                .py_1()
+                .child(element)
+                .into_any_element()
+        };
+        match self.dialog {
+            Some(DialogKind::ColumnEditor) => vec![
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_size(px(12.)).child("Text to insert"))
+                    .child(bordered(
+                        Input::new(&self.column_text_input).into_any_element(),
+                    ))
+                    .into_any_element(),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .child("Number to insert (start, then step)"),
+                    )
+                    .child(bordered(
+                        Input::new(&self.column_number_input).into_any_element(),
+                    ))
+                    .into_any_element(),
+            ],
+            _ => vec![bordered(self.dialog_input().into_any_element())],
+        }
     }
 }
 
@@ -3487,6 +3615,9 @@ impl Render for AppShell {
             }))
             .on_action(cx.listener(|this, action: &SetLanguage, _, cx| {
                 this.set_language(action.language, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenColumnEditor, window, cx| {
+                this.open_column_editor(window, cx)
             }))
             .on_action(cx.listener(|this, _: &InsertDateTimeShort, window, cx| {
                 this.insert_date_time(false, window, cx)

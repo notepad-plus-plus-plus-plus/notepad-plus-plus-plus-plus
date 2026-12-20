@@ -63,6 +63,7 @@ pub use blank_ops::{
     trim_leading_whitespace,
 };
 pub use braces::matching_brace;
+pub use column::{ColumnValue, insert_column_at};
 pub use comments::toggle_line_comments;
 pub use encoding::{Detection, Encoding, detect_encoding};
 pub use error::DocumentError;
@@ -85,6 +86,7 @@ pub use transform::{
 
 mod blank_ops;
 mod braces;
+mod column;
 mod comments;
 mod document;
 mod encoding;
