@@ -4276,6 +4276,7 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "npp-core",
+ "npp-search",
  "npp-settings",
 ]
 
