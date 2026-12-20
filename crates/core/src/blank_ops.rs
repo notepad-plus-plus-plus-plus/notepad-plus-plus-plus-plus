@@ -217,13 +217,30 @@ pub fn trim_all_whitespace(text: &Rope) -> Rope {
 /// that ended `"a\nb\n "` ends up as `"a\nb\n"` — removing a trailing blank
 /// line never strips the separator of a real line.
 pub fn remove_blank_lines(text: &Rope) -> Rope {
+    remove_lines_if(text, is_blank)
+}
+
+/// Removes every line that is truly empty: no characters at all.
+///
+/// This is Notepad++'s "Remove Empty Lines", which the reference
+/// implements as the regex `^[\r\n]+`; lines made only of spaces and tabs
+/// survive here and fall to [`remove_blank_lines`] instead (the reference's
+/// "Containing Blank characters" variant). Terminator rules match
+/// [`remove_blank_lines`] exactly.
+pub fn remove_empty_lines(text: &Rope) -> Rope {
+    remove_lines_if(text, str::is_empty)
+}
+
+/// Shared body of the two remove-variants: drops the lines `predicate`
+/// accepts, terminators included.
+fn remove_lines_if(text: &Rope, predicate: fn(&str) -> bool) -> Rope {
     let mut out = SegBuffer::new();
     // The last kept line, held back so the input's final line — the only one
     // that may carry no terminator — is emitted with the right ending.
     let mut held: Option<Line> = None;
     for line in LineIter::new(text) {
         let (content, terminator) = line;
-        if is_blank(&content) {
+        if predicate(&content) {
             if let Some((held_content, held_terminator)) = held.take() {
                 out.push_str(&held_content);
                 match held_terminator {

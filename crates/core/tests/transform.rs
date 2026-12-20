@@ -7,8 +7,9 @@
 //! transformations pair them.
 
 use npp_core::{
-    Document, LineEnding, LineEndingCensus, Rope, SortOptions, SortOrder, convert_line_endings,
-    remove_duplicate_lines, sort_lines, to_lower, to_upper, trim_trailing_whitespace,
+    Document, LineEnding, LineEndingCensus, Rope, SortMode, SortOptions, SortOrder,
+    convert_line_endings, remove_duplicate_lines, sort_lines, to_lower, to_upper,
+    trim_trailing_whitespace,
 };
 
 fn rope(text: &str) -> Rope {
@@ -278,8 +279,10 @@ fn sort_options_document_their_defaults() {
         SortOptions::default(),
         SortOptions {
             order: SortOrder::Ascending,
+            mode: SortMode::Lexicographic,
             case_insensitive: false,
             remove_duplicates: false,
+            seed: 0,
         }
     );
     assert_eq!(SortOrder::default(), SortOrder::Ascending);
