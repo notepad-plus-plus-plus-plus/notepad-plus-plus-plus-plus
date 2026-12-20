@@ -40,9 +40,9 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Create new (untitled) files
 - [x] Open files (in-window path prompt; native dialogs pending)
 - [x] Save and Save As with safe atomic writes
-- [x] Recent files history
+- [x] Recent files history (Open Recent submenu with the file list plus Restore Recent Closed File, Open All Recent Files, and Empty Recent Files List)
 - [x] Last-session restore (reopens every document of the previous session at startup)
-- [x] Command-line file arguments (a path passed on the command line opens)
+- [x] Command-line file arguments (every path named on the command line opens in its own tab; unreadable paths are reported and skipped)
 - [x] Save back in the format the file was loaded with (encoding and BOM kept)
 - [x] Close, Save a Copy As, and Rename
 - [x] Save All, Close All, Close All But This
@@ -51,7 +51,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Reload from disk (File → Reload from Disk, with an unsaved-changes prompt)
 - [x] External change detection (files changed or removed outside the editor ask before the tab is reloaded or closed)
 - [x] Session snapshot & periodic backup (buffers with unsaved work snapshot to the per-user backup directory; the next start offers them back after a crash)
-- [ ] Open Containing Folder / shell integration
+- [x] Open Containing Folder (reveals the saved file in Explorer, Finder, or the desktop file manager)
 - [ ] Drag & drop files onto the window
 - [ ] Folder as Workspace panel
 - [ ] Workspace and project panels
@@ -91,7 +91,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Bounded, streaming search results with cancellation and per-file grouping
 - [x] Find dialog in the editor UI (current document, editor search panel: find, replace, whole word, match case; the panel is reachable through the Search and Replace actions)
 - [x] Find in Files in the editor UI (Search → Find in Files, with directory, filters, and match flags)
-- [x] Find Next / Find Previous
+- [x] Find Next / Find Previous (F3 / Shift+F3 with wrap-around; a selection seeds the search, and a miss reports transiently)
 - [x] Incremental search (Ctrl+F opens the editor's search panel; matches update as the query is typed, with whole-word and match-case toggles)
 - [x] Replace and Replace All in the current document
 - [x] Count All in the current document (literal, case-insensitive term)
@@ -122,7 +122,9 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Document Map (minimap)
 - [ ] Function List panel
 - [x] Find results panel in the UI (bottom dock of the Find in Files / Replace in Files panels)
-- [ ] Full screen, always-on-top, post-it mode
+- [x] Document Summary dialog (View → Summary: path and file timestamps when saved, characters without line endings, words, lines, document length, selection totals)
+- [x] Full screen (View → Toggle Full Screen, F11)
+- [ ] Always on top and post-it mode
 - [x] Document switcher (Window dialog, Window → Windows…, Alt+W)
 - [ ] Customizable toolbar
 
@@ -159,7 +161,8 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Malformed-settings recovery (errors are surfaced, never silently overwritten)
 - [x] Schema versioning and forward migration of older settings files
 - [x] Preferences applied at startup
-- [ ] Full Preferences dialog (editing, backup, multi-instance, cloud, search options)
+- [x] Preferences dialog (editor presentation, session behaviour, snapshots, and the new-document line ending; OK validates, applies to every open tab, and persists)
+- [ ] Full Preferences dialog parity (backup options, multi-instance, cloud, search options)
 - [ ] Shortcut Mapper (fully customizable keyboard shortcuts)
 - [ ] Style Configurator (per-language colors and fonts)
 - [x] Dark Mode / light theme switching (View → Dark Mode; System/Light/Dark preference applied at startup and persisted)
