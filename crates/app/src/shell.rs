@@ -8,11 +8,14 @@
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Duration;
 
 use chrono::{DateTime, Local};
 
 use gpui_kit::{
     component::button::Button,
+    component::checkbox::Checkbox,
     component::input::{
         Copy, Cut, Editor, EditorState, GutterDecoration, GutterDecorationCollection, Input,
         InputEvent, InputState, Paste, Position, RangeDecoration, RangeDecorationCollection,
@@ -37,7 +40,11 @@ use npp_core::{
     to_random_case, to_sentence_case, to_title_case, to_upper, toggle_line_comments,
     trim_all_whitespace, trim_leading_whitespace, trim_trailing_whitespace, url_decode, url_encode,
 };
-use npp_search::{BufferQuery, SearchMode, count_matches, find_in_buffer};
+use npp_search::{
+    BufferQuery, ReplaceEvent, ReplaceFileResult, ReplaceInFilesOptions, ReplaceOutcome,
+    ReplaceSkip, ReplaceSummary, ResultsCollector, SearchEvent, SearchHandle, SearchMode,
+    SearchOptions, count_matches, find_in_buffer, spawn_replace_in_files, spawn_search,
+};
 use npp_settings::{
     LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
     ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
@@ -64,6 +71,8 @@ actions!(
         CountAll,
         StyleAllOccurrences,
         RemoveStyledOccurrences,
+        FindInFiles,
+        ReplaceInFiles,
         ToggleBookmark,
         NextBookmark,
         PreviousBookmark,
@@ -612,6 +621,9 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Find…", Search),
                 MenuItem::action("Replace…", Replace),
                 MenuItem::separator(),
+                MenuItem::action("Find in Files…", FindInFiles),
+                MenuItem::action("Replace in Files…", ReplaceInFiles),
+                MenuItem::separator(),
                 MenuItem::action("Go to Matching Brace", GoToMatchingBrace),
                 MenuItem::action("Select Matching Braces", SelectMatchingBraces),
                 MenuItem::separator(),
@@ -692,21 +704,6 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 .collect(),
         },
         Menu {
-            name: "Language".into(),
-            disabled: false,
-            items: LanguageChoice::ALL
-                .iter()
-                .map(|language| {
-                    MenuItem::action(
-                        language.label(),
-                        SetLanguage {
-                            language: *language,
-                        },
-                    )
-                })
-                .collect(),
-        },
-        Menu {
             name: "Tools".into(),
             disabled: false,
             items: [
@@ -747,6 +744,42 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
 }
 
 pub const APP_NAME: &str = "Notepad++++";
+
+/// Files grouped in the Find in Files results panel before the rest is
+/// counted instead of stored.
+const FIND_RESULT_FILE_CAP: usize = 200;
+/// Matches retained by the Find in Files run (engine cap and collector cap;
+/// everything beyond is counted and reported).
+const FIND_RESULT_MATCH_CAP: u64 = 2000;
+/// Rewritten/failed files listed in the Replace in Files panel before the
+/// rest is counted instead of stored.
+const REPLACE_RESULT_FILE_CAP: usize = 200;
+/// Events forwarded to the shell per bridge update: a burst of matches
+/// costs one entity update instead of one per match.
+const EVENT_BATCH: usize = 256;
+/// How long the event bridge sleeps when the engine channel is empty.
+const BRIDGE_POLL_INTERVAL: Duration = Duration::from_millis(60);
+/// Fixed height of the bottom-docked results panels.
+const RESULTS_PANEL_HEIGHT: f32 = 280.0;
+
+/// Splits the reference's filter box contents into glob patterns: entries
+/// are separated by whitespace or commas, and empty entries are dropped.
+fn parse_filter_globs(raw: &str) -> Vec<String> {
+    raw.split([',', ' ', '\t'])
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The human-readable reason a Replace in Files run skipped a file.
+fn describe_replace_skip(reason: ReplaceSkip) -> &'static str {
+    match reason {
+        ReplaceSkip::Binary => "binary",
+        ReplaceSkip::Undecodable => "not UTF-8 or UTF-16 with BOM",
+        ReplaceSkip::TooLarge => "too large",
+    }
+}
 
 /// Recompute the line-ending census on every change only below this size;
 /// bigger documents keep their open-time census until the next save so a
@@ -974,6 +1007,10 @@ enum DialogKind {
     CountAll,
     /// Mark every line that contains a term.
     MarkAll,
+    /// Search a directory tree for the term (Find in Files).
+    FindInFiles,
+    /// Rewrite every file of a directory tree that contains the term.
+    ReplaceInFiles,
     /// Hash the prompt's text with the given tool, like the reference's
     /// Tools → hash → Generate dialogs.
     GenerateHash(ToolOperation),
@@ -992,6 +1029,8 @@ impl DialogKind {
             DialogKind::SplitLines => "Split lines",
             DialogKind::CountAll => "Count All",
             DialogKind::MarkAll => "Mark All",
+            DialogKind::FindInFiles => "Find in Files",
+            DialogKind::ReplaceInFiles => "Replace in Files",
             DialogKind::GenerateHash(tool) => tool.label(),
             DialogKind::ColumnEditor => "Column Editor",
         }
@@ -1007,6 +1046,8 @@ impl DialogKind {
             DialogKind::SplitLines => "Split",
             DialogKind::CountAll => "Count",
             DialogKind::MarkAll => "Mark",
+            DialogKind::FindInFiles => "Find All",
+            DialogKind::ReplaceInFiles => "Replace All",
             DialogKind::GenerateHash(_) => "Generate",
             DialogKind::ColumnEditor => "Insert",
         }
@@ -1087,6 +1128,32 @@ enum EndOfLinePolicy {
     Normalize(LineEnding),
 }
 
+/// The in-flight or finished state of one Find in Files run.
+struct FindInFilesRun {
+    /// Bounded, incremental collector: events are pushed as they arrive and
+    /// snapshots read on every redraw.
+    collector: ResultsCollector,
+    /// `true` while the engine is still streaming results.
+    running: bool,
+    /// Cancellation handle for the active run.
+    handle: Option<SearchHandle>,
+}
+
+/// The in-flight or finished state of one Replace in Files run.
+struct ReplaceInFilesRun {
+    /// Per-file results (rewritten and failed files), retained up to
+    /// [`REPLACE_RESULT_FILE_CAP`] entries.
+    results: Vec<ReplaceFileResult>,
+    /// Files beyond the retention cap, counted instead of stored.
+    dropped_files: u64,
+    /// The final summary, present once the run finished.
+    summary: Option<ReplaceSummary>,
+    /// `true` while the engine is still rewriting files.
+    running: bool,
+    /// Cancellation handle for the active run.
+    handle: Option<SearchHandle>,
+}
+
 /// The window root: everything visible in the editor window.
 pub struct AppShell {
     /// One editor state per open document; the buffer itself lives in the
@@ -1103,6 +1170,21 @@ pub struct AppShell {
     hash_input: Entity<InputState>,
     column_text_input: Entity<InputState>,
     column_number_input: Entity<InputState>,
+    /// Find in Files / Replace in Files prompt fields.
+    fif_pattern_input: Entity<InputState>,
+    fif_replacement_input: Entity<InputState>,
+    fif_directory_input: Entity<InputState>,
+    fif_filters_input: Entity<InputState>,
+    fif_excluded_input: Entity<InputState>,
+    /// Find in Files match flags, remembered across invocations like the
+    /// reference keeps its dialog state.
+    fif_regex_mode: bool,
+    fif_case_sensitive: bool,
+    fif_whole_word: bool,
+    /// The active or last Find in Files run, shown in the results panel.
+    fif_find_results: Option<FindInFilesRun>,
+    /// The active or last Replace in Files run, shown in its results panel.
+    fif_replace_results: Option<ReplaceInFilesRun>,
     dialog: Option<DialogKind>,
     preferences: Preferences,
     session: SessionState,
@@ -1142,6 +1224,14 @@ impl AppShell {
             cx.new(|cx| InputState::new(window, cx).placeholder("Text to insert"));
         let column_number_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Number to insert: start step"));
+        let fif_pattern_input = cx.new(|cx| InputState::new(window, cx).placeholder("Find what"));
+        let fif_replacement_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Replace with"));
+        let fif_directory_input = cx.new(|cx| InputState::new(window, cx).placeholder("Directory"));
+        let fif_filters_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Filters, e.g. *.rs *.toml"));
+        let fif_excluded_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Excluded filters"));
         let menu_bar = AppMenuBar::new(cx);
 
         // The saved zoom applies to the whole window from the first frame.
@@ -1162,6 +1252,16 @@ impl AppShell {
             hash_input,
             column_text_input,
             column_number_input,
+            fif_pattern_input,
+            fif_replacement_input,
+            fif_directory_input,
+            fif_filters_input,
+            fif_excluded_input,
+            fif_regex_mode: false,
+            fif_case_sensitive: false,
+            fif_whole_word: false,
+            fif_find_results: None,
+            fif_replace_results: None,
             dialog: None,
             preferences,
             session,
@@ -2263,6 +2363,585 @@ impl AppShell {
         }
     }
 
+    /// Asks for the Find in Files parameters with the in-window prompt,
+    /// pre-filling the directory with the current document's folder.
+    fn open_find_in_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let directory = self.default_fif_directory();
+        self.fif_directory_input.update(cx, |state, cx| {
+            state.set_value(directory, window, cx);
+        });
+        self.dialog = Some(DialogKind::FindInFiles);
+        self.fif_pattern_input
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Asks for the Replace in Files parameters, same pre-fill as Find in
+    /// Files.
+    fn open_replace_in_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let directory = self.default_fif_directory();
+        self.fif_directory_input.update(cx, |state, cx| {
+            state.set_value(directory, window, cx);
+        });
+        self.dialog = Some(DialogKind::ReplaceInFiles);
+        self.fif_pattern_input
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// The directory a new Find/Replace in Files run starts from: the
+    /// current document's folder, or the process directory for untitled
+    /// buffers.
+    fn default_fif_directory(&self) -> String {
+        if let Some(document) = self.opened() {
+            if let Some(parent) = Path::new(&document.path).parent() {
+                return parent.to_string_lossy().into_owned();
+            }
+            return document.path.to_string_lossy().into_owned();
+        }
+        std::env::current_dir()
+            .map(|directory| directory.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| ".".to_owned())
+    }
+
+    /// Reads the dialog fields and starts a Find in Files run. The engine
+    /// streams matches on its own thread; the panel fills in as they arrive
+    /// and the UI thread never touches the file system.
+    fn confirm_find_in_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pattern = self.fif_pattern_input.read(cx).value().trim().to_string();
+        if pattern.is_empty() {
+            report_problem("Find in Files", "Enter the text to search for.", window, cx);
+            return;
+        }
+        let directory = self.fif_directory_value(cx);
+        let filters = self.fif_filters_input.read(cx).value().trim().to_string();
+        let excluded = self.fif_excluded_input.read(cx).value().trim().to_string();
+        let options = SearchOptions {
+            pattern,
+            mode: self.fif_mode(),
+            case_sensitive: self.fif_case_sensitive,
+            whole_word: self.fif_whole_word,
+            include_globs: parse_filter_globs(&filters),
+            exclude_globs: parse_filter_globs(&excluded),
+            respect_ignore_files: true,
+            include_hidden: false,
+            context_lines: 0,
+            max_results: Some(FIND_RESULT_MATCH_CAP),
+        };
+
+        let (rx, handle) = match spawn_search(directory, options) {
+            Ok(pair) => pair,
+            Err(error) => {
+                report_problem("Find in Files", &error.to_string(), window, cx);
+                return;
+            }
+        };
+        self.fif_find_results = Some(FindInFilesRun {
+            collector: ResultsCollector::new(
+                Some(FIND_RESULT_FILE_CAP),
+                Some(FIND_RESULT_MATCH_CAP),
+            ),
+            running: true,
+            handle: Some(handle),
+        });
+        self.dialog = None;
+        cx.notify();
+        self.bridge_search_events(rx, cx);
+    }
+
+    /// Reads the dialog fields and starts a Replace in Files run. Files are
+    /// rewritten atomically by the engine; failures keep the originals and
+    /// are listed in the panel.
+    fn confirm_replace_in_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pattern = self.fif_pattern_input.read(cx).value().trim().to_string();
+        if pattern.is_empty() {
+            report_problem(
+                "Replace in Files",
+                "Enter the text to search for.",
+                window,
+                cx,
+            );
+            return;
+        }
+        let directory = self.fif_directory_value(cx);
+        let replacement = self.fif_replacement_input.read(cx).value().to_string();
+        let filters = self.fif_filters_input.read(cx).value().trim().to_string();
+        let excluded = self.fif_excluded_input.read(cx).value().trim().to_string();
+        let options = ReplaceInFilesOptions {
+            pattern,
+            replacement,
+            mode: self.fif_mode(),
+            case_sensitive: self.fif_case_sensitive,
+            whole_word: self.fif_whole_word,
+            include_globs: parse_filter_globs(&filters),
+            exclude_globs: parse_filter_globs(&excluded),
+            respect_ignore_files: true,
+            include_hidden: false,
+        };
+
+        let (rx, handle) = match spawn_replace_in_files(directory, options) {
+            Ok(pair) => pair,
+            Err(error) => {
+                report_problem("Replace in Files", &error.to_string(), window, cx);
+                return;
+            }
+        };
+        self.fif_replace_results = Some(ReplaceInFilesRun {
+            results: Vec::new(),
+            dropped_files: 0,
+            summary: None,
+            running: true,
+            handle: Some(handle),
+        });
+        self.dialog = None;
+        cx.notify();
+        self.bridge_replace_events(rx, cx);
+    }
+
+    /// The trimmed search directory from the dialog, falling back to the
+    /// default when the field is blank.
+    fn fif_directory_value(&self, cx: &Context<Self>) -> PathBuf {
+        let raw = self.fif_directory_input.read(cx).value().trim().to_string();
+        if raw.is_empty() {
+            PathBuf::from(self.default_fif_directory())
+        } else {
+            PathBuf::from(raw)
+        }
+    }
+
+    /// The match mode the checkboxes describe.
+    fn fif_mode(&self) -> SearchMode {
+        if self.fif_regex_mode {
+            SearchMode::Regex
+        } else {
+            SearchMode::Literal
+        }
+    }
+
+    /// Forwards Find in Files events into the panel state. Called from the
+    /// bridge on every batch, never from the UI thread itself.
+    fn push_search_event(&mut self, event: SearchEvent, cx: &mut Context<Self>) {
+        if let Some(run) = self.fif_find_results.as_mut() {
+            run.collector.push(&event);
+            if matches!(event, SearchEvent::Done(_)) {
+                run.running = false;
+                run.handle = None;
+            }
+            cx.notify();
+        }
+    }
+
+    /// Forwards Replace in Files events into the panel state.
+    fn push_replace_event(&mut self, event: ReplaceEvent, cx: &mut Context<Self>) {
+        if let Some(run) = self.fif_replace_results.as_mut() {
+            match event {
+                ReplaceEvent::File(result) => {
+                    if run.results.len() < REPLACE_RESULT_FILE_CAP {
+                        run.results.push(result);
+                    } else {
+                        run.dropped_files += 1;
+                    }
+                }
+                ReplaceEvent::Done(summary) => {
+                    run.summary = Some(summary);
+                    run.running = false;
+                    run.handle = None;
+                }
+            }
+            cx.notify();
+        }
+    }
+
+    /// Streams Find in Files events to the shell: the engine's channel is
+    /// drained in batches between short async sleeps, so the UI thread is
+    /// never blocked on file I/O and a burst of matches costs one update
+    /// instead of one per match. Dropping the receiver (closing the shell)
+    /// stops the engine through its abandon semantics.
+    fn bridge_search_events(&self, rx: Receiver<SearchEvent>, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                match rx.try_recv() {
+                    Ok(event) => {
+                        let mut batch = vec![event];
+                        while batch.len() < EVENT_BATCH {
+                            match rx.try_recv() {
+                                Ok(next) => batch.push(next),
+                                Err(_) => break,
+                            }
+                        }
+                        for event in batch {
+                            let finished = matches!(event, SearchEvent::Done(_));
+                            let delivered = this
+                                .update(cx, |shell, cx| shell.push_search_event(event, cx))
+                                .is_ok();
+                            if finished || !delivered {
+                                return;
+                            }
+                        }
+                    }
+                    Err(TryRecvError::Empty) => {
+                        cx.background_executor().timer(BRIDGE_POLL_INTERVAL).await;
+                    }
+                    Err(TryRecvError::Disconnected) => return,
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The Replace in Files counterpart of [`Self::bridge_search_events`].
+    fn bridge_replace_events(&self, rx: Receiver<ReplaceEvent>, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                match rx.try_recv() {
+                    Ok(event) => {
+                        let mut batch = vec![event];
+                        while batch.len() < EVENT_BATCH {
+                            match rx.try_recv() {
+                                Ok(next) => batch.push(next),
+                                Err(_) => break,
+                            }
+                        }
+                        for event in batch {
+                            let finished = matches!(event, ReplaceEvent::Done(_));
+                            let delivered = this
+                                .update(cx, |shell, cx| shell.push_replace_event(event, cx))
+                                .is_ok();
+                            if finished || !delivered {
+                                return;
+                            }
+                        }
+                    }
+                    Err(TryRecvError::Empty) => {
+                        cx.background_executor().timer(BRIDGE_POLL_INTERVAL).await;
+                    }
+                    Err(TryRecvError::Disconnected) => return,
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Requests cancellation of the active Find in Files run.
+    fn cancel_find_in_files(&mut self, cx: &mut Context<Self>) {
+        if let Some(run) = self.fif_find_results.as_mut()
+            && let Some(handle) = &run.handle
+        {
+            handle.cancel();
+        }
+        cx.notify();
+    }
+
+    /// Requests cancellation of the active Replace in Files run. Files the
+    /// engine already rewrote stay rewritten; the rest are left untouched.
+    fn cancel_replace_in_files(&mut self, cx: &mut Context<Self>) {
+        if let Some(run) = self.fif_replace_results.as_mut()
+            && let Some(handle) = &run.handle
+        {
+            handle.cancel();
+        }
+        cx.notify();
+    }
+
+    /// Dismisses the Find in Files panel. Closing the panel also drops the
+    /// event receiver, which stops an abandoned engine run promptly.
+    fn close_find_in_files(&mut self, cx: &mut Context<Self>) {
+        self.fif_find_results = None;
+        cx.notify();
+    }
+
+    /// Dismisses the Replace in Files panel.
+    fn close_replace_in_files(&mut self, cx: &mut Context<Self>) {
+        self.fif_replace_results = None;
+        cx.notify();
+    }
+
+    /// Opens the result's file (or switches to its tab) and puts the cursor
+    /// at the start of the matching line.
+    fn jump_to_match(
+        &mut self,
+        path: PathBuf,
+        line_number: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_path(path, window, cx);
+        let line_count = self.editor().read(cx).text().lines_len() as u64;
+        let line = (line_number.max(1).saturating_sub(1)).min(line_count.saturating_sub(1)) as u32;
+        self.editor().update(cx, |state, cx| {
+            state.set_cursor_position(Position { line, character: 0 }, window, cx);
+        });
+        cx.notify();
+    }
+
+    /// The bottom-docked Find in Files results panel, present while a run is
+    /// streaming or its results are being inspected. Rows are grouped per
+    /// file; clicking a match opens that file at that line.
+    fn find_results_panel(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let run = self.fif_find_results.as_ref()?;
+        let theme = cx.theme();
+        let snapshot = run.collector.snapshot();
+        let retained: usize = snapshot.files.iter().map(|file| file.matches.len()).sum();
+
+        let status = if run.running {
+            format!(
+                "Searching… {retained} matches in {} files so far",
+                snapshot.files.len()
+            )
+        } else if snapshot.summary.cancelled {
+            format!(
+                "Cancelled — {retained} matches in {} files",
+                snapshot.files.len()
+            )
+        } else {
+            let mut text = format!("{retained} matches in {} files", snapshot.files.len());
+            if snapshot.dropped_matches > 0 {
+                text.push_str(&format!(
+                    " ({} more matches not shown)",
+                    snapshot.dropped_matches
+                ));
+            }
+            if snapshot.dropped_files > 0 {
+                text.push_str(&format!(
+                    " ({} more files not shown)",
+                    snapshot.dropped_files
+                ));
+            }
+            text
+        };
+
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (file_index, file) in snapshot.files.iter().enumerate() {
+            rows.push(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.foreground)
+                    .child(file.path.display().to_string())
+                    .into_any_element(),
+            );
+            if file.truncated_in_file {
+                rows.push(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme.foreground)
+                        .child("    … more matches not shown")
+                        .into_any_element(),
+                );
+            }
+            for (match_index, found) in file.matches.iter().enumerate() {
+                let path = found.path.clone();
+                let line_number = found.line_number;
+                let label = format!("  {}: {}", found.line_number, found.line_text.trim());
+                rows.push(
+                    div()
+                        .id(SharedString::from(format!(
+                            "fif-{file_index}-{match_index}"
+                        )))
+                        .pl_6()
+                        .text_size(px(12.))
+                        .text_color(theme.foreground)
+                        .cursor_pointer()
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.jump_to_match(path.clone(), line_number, window, cx);
+                        }))
+                        .into_any_element(),
+                );
+            }
+        }
+
+        let mut buttons = Vec::new();
+        if run.running {
+            buttons.push(
+                Button::new("fif-cancel")
+                    .label("Cancel")
+                    .on_click(cx.listener(|this, _, _, cx| this.cancel_find_in_files(cx)))
+                    .into_any_element(),
+            );
+        }
+        buttons.push(
+            Button::new("fif-close")
+                .label("Close")
+                .on_click(cx.listener(|this, _, _, cx| this.close_find_in_files(cx)))
+                .into_any_element(),
+        );
+
+        Some(
+            div()
+                .border_t_1()
+                .border_color(theme.border)
+                .flex()
+                .flex_col()
+                .h(px(RESULTS_PANEL_HEIGHT))
+                .bg(theme.background)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_3()
+                        .py_1()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child("Find in Files"),
+                                )
+                                .child(div().text_size(px(12.)).child(status)),
+                        )
+                        .children(buttons),
+                )
+                .child(
+                    div()
+                        .id("fif-results-body")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .px_3()
+                        .py_1()
+                        .children(rows),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The bottom-docked Replace in Files panel: one row per rewritten or
+    /// failed file, plus the final summary. Clicking a rewritten file opens
+    /// it.
+    fn replace_results_panel(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let run = self.fif_replace_results.as_ref()?;
+        let theme = cx.theme();
+
+        let status = match (&run.summary, run.running) {
+            (Some(summary), _) => {
+                let mut text = format!(
+                    "{} files rewritten, {} replacements",
+                    summary.files_replaced, summary.replacements
+                );
+                if summary.cancelled {
+                    text.insert_str(0, "Cancelled — ");
+                }
+                if summary.files_failed > 0 {
+                    text.push_str(&format!(", {} failed", summary.files_failed));
+                }
+                if summary.files_skipped > 0 {
+                    text.push_str(&format!(
+                        ", {} skipped (binary or undecodable)",
+                        summary.files_skipped
+                    ));
+                }
+                text
+            }
+            (None, true) => "Replacing…".to_owned(),
+            (None, false) => "No results".to_owned(),
+        };
+
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (index, result) in run.results.iter().enumerate() {
+            let path = result.path.clone();
+            let label = match &result.outcome {
+                ReplaceOutcome::Replaced { replacements } => {
+                    format!("{} ({replacements} replacements)", result.path.display())
+                }
+                ReplaceOutcome::Failed(message) => {
+                    format!("{} (failed: {message})", result.path.display())
+                }
+                ReplaceOutcome::NoMatches => format!("{} (no matches)", result.path.display()),
+                ReplaceOutcome::Skipped(reason) => format!(
+                    "{} (skipped: {})",
+                    result.path.display(),
+                    describe_replace_skip(*reason)
+                ),
+            };
+            let clickable = matches!(result.outcome, ReplaceOutcome::Replaced { .. });
+            let mut row = div()
+                .id(SharedString::from(format!("rif-{index}")))
+                .text_size(px(12.))
+                .text_color(theme.foreground)
+                .child(label);
+            if clickable {
+                row = row
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_path(path.clone(), window, cx);
+                    }));
+            }
+            rows.push(row.into_any_element());
+        }
+        if run.dropped_files > 0 {
+            rows.push(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme.foreground)
+                    .child(format!("… {} more files not shown", run.dropped_files))
+                    .into_any_element(),
+            );
+        }
+
+        let mut buttons = Vec::new();
+        if run.running {
+            buttons.push(
+                Button::new("rif-cancel")
+                    .label("Cancel")
+                    .on_click(cx.listener(|this, _, _, cx| this.cancel_replace_in_files(cx)))
+                    .into_any_element(),
+            );
+        }
+        buttons.push(
+            Button::new("rif-close")
+                .label("Close")
+                .on_click(cx.listener(|this, _, _, cx| this.close_replace_in_files(cx)))
+                .into_any_element(),
+        );
+
+        Some(
+            div()
+                .border_t_1()
+                .border_color(theme.border)
+                .flex()
+                .flex_col()
+                .h(px(RESULTS_PANEL_HEIGHT))
+                .bg(theme.background)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_3()
+                        .py_1()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child("Replace in Files"),
+                                )
+                                .child(div().text_size(px(12.)).child(status)),
+                        )
+                        .children(buttons),
+                )
+                .child(
+                    div()
+                        .id("rif-results-body")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .px_3()
+                        .py_1()
+                        .children(rows),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// Asks for a path with the in-window prompt and opens it when the user
     /// confirms.
     fn open_via_dialog(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -3294,6 +3973,8 @@ impl AppShell {
             DialogKind::MarkAll => self.mark_all(window, cx),
             DialogKind::GenerateHash(tool) => self.confirm_hash(tool, window, cx),
             DialogKind::ColumnEditor => self.confirm_column_editor(window, cx),
+            DialogKind::FindInFiles => self.confirm_find_in_files(window, cx),
+            DialogKind::ReplaceInFiles => self.confirm_replace_in_files(window, cx),
             DialogKind::Open => {
                 let raw = self.path_input.read(cx).value().trim().to_string();
                 if !raw.is_empty() {
@@ -3548,6 +4229,65 @@ impl AppShell {
                     ))
                     .into_any_element(),
             ],
+            Some(DialogKind::FindInFiles | DialogKind::ReplaceInFiles) => {
+                let labeled = |label: &str, input: Input| -> AnyElement {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_size(px(12.)).child(label.to_owned()))
+                        .child(bordered(input.into_any_element()))
+                        .into_any_element()
+                };
+                let mut fields = vec![labeled("Find what", Input::new(&self.fif_pattern_input))];
+                if matches!(self.dialog, Some(DialogKind::ReplaceInFiles)) {
+                    fields.push(labeled(
+                        "Replace with",
+                        Input::new(&self.fif_replacement_input),
+                    ));
+                }
+                fields.push(labeled("Directory", Input::new(&self.fif_directory_input)));
+                fields.push(labeled("Filters", Input::new(&self.fif_filters_input)));
+                fields.push(labeled(
+                    "Excluded filters",
+                    Input::new(&self.fif_excluded_input),
+                ));
+                fields.push(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .child(
+                            Checkbox::new("fif-regex")
+                                .label("Regular expression")
+                                .checked(self.fif_regex_mode)
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.fif_regex_mode = *checked;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Checkbox::new("fif-case")
+                                .label("Match case")
+                                .checked(self.fif_case_sensitive)
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.fif_case_sensitive = *checked;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Checkbox::new("fif-word")
+                                .label("Whole word only")
+                                .checked(self.fif_whole_word)
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.fif_whole_word = *checked;
+                                    cx.notify();
+                                })),
+                        )
+                        .into_any_element(),
+                );
+                fields
+            }
             _ => vec![bordered(self.dialog_input().into_any_element())],
         }
     }
@@ -3654,6 +4394,14 @@ impl Render for AppShell {
             .on_action(
                 cx.listener(|this, _: &MarkAll, window, cx| this.open_mark_dialog(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &FindInFiles, window, cx| {
+                    this.open_find_in_files(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &ReplaceInFiles, window, cx| {
+                this.open_replace_in_files(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ClearAllMarks, _, cx| this.clear_marks(cx)))
             .on_action(
                 cx.listener(|this, _: &StyleAllOccurrences, _, cx| this.style_all_occurrences(cx)),
@@ -3953,6 +4701,8 @@ impl Render for AppShell {
                     .child(Editor::new(self.editor())),
             )
             .child(self.status_bar(cx))
+            .children(self.find_results_panel(cx))
+            .children(self.replace_results_panel(cx))
             .children(self.dialog_overlay(cx))
     }
 }
@@ -4138,7 +4888,22 @@ mod tests {
     // Explicit imports instead of `use super::*`: the glob would
     // transitively re-export `gpui_kit::*`, and combining that with the
     // test harness's own expansion blows past rustc's recursion limit.
-    use super::{CaseKind, LineEnding, Rope, TextOperation};
+    use super::{CaseKind, LineEnding, Rope, TextOperation, parse_filter_globs};
+
+    #[test]
+    fn filter_globs_split_on_spaces_and_commas() {
+        assert_eq!(
+            parse_filter_globs("*.rs *.toml"),
+            vec!["*.rs".to_owned(), "*.toml".to_owned()]
+        );
+        assert_eq!(
+            parse_filter_globs("*.rs,*.md ,  *.txt"),
+            vec!["*.rs".to_owned(), "*.md".to_owned(), "*.txt".to_owned()]
+        );
+        assert!(parse_filter_globs("").is_empty());
+        assert!(parse_filter_globs("   ").is_empty());
+        assert_eq!(parse_filter_globs("*.c"), vec!["*.c".to_owned()]);
+    }
 
     fn rope(text: &str) -> Rope {
         Rope::from_str(text)
