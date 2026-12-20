@@ -153,7 +153,9 @@ actions!(
         PreviousTab,
         // Search → Mark All / Clear All Marks.
         MarkAll,
-        ClearAllMarks
+        ClearAllMarks,
+        // Search → Highlight Occurrences (the smart-highlighting toggle).
+        HighlightOccurrences
     ]
 );
 
@@ -352,6 +354,15 @@ const STYLE_COLOR: Hsla = Hsla {
     s: 0.95,
     l: 0.62,
     a: 0.38,
+};
+
+/// The smart-highlight fill color: a soft cyan, distinct from the amber
+/// Style All Occurrences fill so both can be on at once.
+const SMART_COLOR: Hsla = Hsla {
+    h: 0.52,
+    s: 0.85,
+    l: 0.60,
+    a: 0.30,
 };
 
 /// The root font size at 100% zoom (gpui's default).
@@ -603,6 +614,7 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Style All Occurrences", StyleAllOccurrences),
                 MenuItem::action("Remove Styled Occurrences", RemoveStyledOccurrences),
+                MenuItem::action("Highlight Occurrences", HighlightOccurrences),
                 MenuItem::separator(),
                 MenuItem::action("Mark All…", MarkAll),
                 MenuItem::action("Clear All Marks", ClearAllMarks),
@@ -801,6 +813,10 @@ struct DocumentTab {
     bookmarks: Vec<Range<usize>>,
     /// Highlights from Style All Occurrences, or `None` until first used.
     style_decorations: Option<RangeDecorationCollection>,
+    /// The smart-highlighted occurrences of a term, with the term itself
+    /// so repeating the command on the same token clears the highlight.
+    smart_decorations: Option<RangeDecorationCollection>,
+    smart_term: Option<String>,
     /// The bookmark marks in the gutter, or `None` until first used.
     bookmark_decorations: Option<GutterDecorationCollection>,
     /// The Mark All marks in the gutter, or `None` until first used.
@@ -837,6 +853,9 @@ impl DocumentTab {
         if let Some(handle) = &self.style_decorations {
             handle.dispose(cx);
         }
+        if let Some(handle) = &self.smart_decorations {
+            handle.dispose(cx);
+        }
         if let Some(handle) = &self.bookmark_decorations {
             handle.dispose(cx);
         }
@@ -844,6 +863,8 @@ impl DocumentTab {
             handle.dispose(cx);
         }
         self.style_decorations = None;
+        self.smart_decorations = None;
+        self.smart_term = None;
         self.bookmark_decorations = None;
         self.mark_decorations = None;
     }
@@ -1181,6 +1202,8 @@ impl AppShell {
             stats,
             bookmarks: Vec::new(),
             style_decorations: None,
+            smart_decorations: None,
+            smart_term: None,
             bookmark_decorations: None,
             mark_decorations: None,
         }
@@ -1320,6 +1343,8 @@ impl AppShell {
                         stats: DocumentStats::default(),
                         bookmarks: Vec::new(),
                         style_decorations: None,
+                        smart_decorations: None,
+                        smart_term: None,
                         bookmark_decorations: None,
                         mark_decorations: None,
                     })
@@ -1425,6 +1450,10 @@ impl AppShell {
             handle.clear(cx);
         }
         if let Some(handle) = &tab.mark_decorations {
+            handle.clear(cx);
+        }
+        tab.smart_term = None;
+        if let Some(handle) = &tab.smart_decorations {
             handle.clear(cx);
         }
         tab.census = census_for(tab.editor.read(cx).text());
@@ -1889,6 +1918,72 @@ impl AppShell {
                         Some(state.create_range_decorations_collection(decorations, cx));
                 }
             }
+        });
+        cx.notify();
+    }
+
+    /// Highlights every occurrence of the selected token, or clears the
+    /// highlight when the same token is highlighted already.
+    ///
+    /// This is the reference's smart highlighting, driven by a command
+    /// instead of selection changes (the editor emits none). With a
+    /// selection the selected text is the token; without one the word under
+    /// the caret is. Occurrences match the reference's smart settings:
+    /// literal and case-insensitive, capped like the other decorations.
+    fn toggle_highlight_occurrences(&mut self, cx: &mut Context<Self>) {
+        let editor = self.editor().read(cx);
+        let mut term = editor.selected_value().to_string();
+        if term.is_empty() {
+            term = editor.text().word_at(editor.cursor());
+        }
+        let rope = editor.text().clone();
+        let _ = editor;
+        if term.is_empty() {
+            return;
+        }
+
+        // Repeating the command on the highlighted token clears it, like
+        // the reference's smart highlighting loses its state when the
+        // selection returns to the same word.
+        if self.tab().smart_term.as_deref() == Some(term.as_str()) {
+            let tab = self.tab_mut();
+            tab.smart_term = None;
+            if let Some(handle) = &tab.smart_decorations {
+                handle.clear(cx);
+            }
+            cx.notify();
+            return;
+        }
+
+        let query = BufferQuery {
+            pattern: term.clone(),
+            mode: SearchMode::Literal,
+            case_sensitive: false,
+            whole_word: false,
+        };
+        let Ok(matches) = find_in_buffer(&rope, &query, Some(MAX_STYLED_OCCURRENCES)) else {
+            return;
+        };
+        let decorations = matches
+            .into_iter()
+            .map(|m| {
+                RangeDecoration::new(m.byte_range)
+                    .with_style(RangeDecorationStyle::Fill)
+                    .with_color(SMART_COLOR)
+            })
+            .collect();
+
+        let editor = self.tab().editor.clone();
+        editor.update(cx, |state, cx| {
+            let tab = self.tab_mut();
+            match &tab.smart_decorations {
+                Some(handle) => handle.set(decorations, cx),
+                None => {
+                    tab.smart_decorations =
+                        Some(state.create_range_decorations_collection(decorations, cx));
+                }
+            }
+            tab.smart_term = Some(term);
         });
         cx.notify();
     }
@@ -3441,6 +3536,9 @@ impl Render for AppShell {
             )
             .on_action(cx.listener(|this, _: &RemoveStyledOccurrences, _, cx| {
                 this.remove_styled_occurrences(cx)
+            }))
+            .on_action(cx.listener(|this, _: &HighlightOccurrences, _, cx| {
+                this.toggle_highlight_occurrences(cx)
             }))
             .on_action(cx.listener(|this, _: &ToggleBookmark, _, cx| this.toggle_bookmark(cx)))
             .on_action(cx.listener(|this, _: &NextBookmark, window, cx| {
