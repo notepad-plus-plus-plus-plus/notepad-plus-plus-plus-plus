@@ -17,7 +17,7 @@ use shell::{
     Lowercase, MoveLinesDown, MoveLinesUp, NewFile, NextBookmark, NextTab, OpenFile,
     OpenedDocument, PreviousBookmark, PreviousTab, ReloadFile, Save, SaveAs, SelectMatchingBraces,
     SentenceCase, SentenceCaseBlend, SplitLines, StartupDocument, TitleCase, TitleCaseBlend,
-    ToggleBookmark, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
+    ToggleBookmark, ToggleLineComment, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
 };
 
 /// Decodes `path` strictly. A file that cannot be read or decoded yields
@@ -160,6 +160,8 @@ fn register_keybindings(cx: &mut App) {
         // Search commands with reference defaults: Ctrl+B goes to the
         // matching brace, Ctrl+Alt+B selects both braces.
         KeyBinding::new("ctrl-b", GoToMatchingBrace, None),
+        // Toggle Line Comment, the reference's Ctrl+Q default.
+        KeyBinding::new("ctrl-q", ToggleLineComment, None),
         KeyBinding::new("ctrl-alt-b", SelectMatchingBraces, None),
         // Tab-cycling defaults; the editor keeps its own Ctrl+Tab uses, so
         // these sit on the bare ctrl pair the reference leaves free.
