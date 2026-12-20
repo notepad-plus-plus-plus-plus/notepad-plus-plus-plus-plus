@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/icons/final-banner.png" alt="Notepad++++ — a chameleon riding a rocket pencil over the product name" width="720" />
+<img src="assets/banner.png" alt="Notepad++++ — a chameleon riding a rocket pencil over the product name" width="720" />
 
 # Notepad++++
 
