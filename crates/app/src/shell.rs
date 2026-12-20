@@ -82,6 +82,11 @@ actions!(
         ClearBookmarks,
         ToggleShowWhitespace,
         ToggleDarkMode,
+        // Code folding (View menu). FoldAtLevel carries the nesting level to
+        // fold: level 1 folds every candidate no other candidate contains,
+        // level 2 every candidate inside a level-1 candidate, and so on.
+        FoldAll,
+        UnfoldAll,
         // Case conversions and whole-buffer text operations (Edit menu).
         Uppercase,
         Lowercase,
@@ -286,6 +291,16 @@ impl EncodingChoice {
         EncodingChoice::Gbk,
         EncodingChoice::Big5,
     ];
+}
+
+/// Folds every fold candidate at one nesting level. Level 1 folds the
+/// candidates no other candidate contains; each further level folds one
+/// nesting step deeper, like the reference's Fold Level menu.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct FoldAtLevel {
+    /// The nesting level to fold, starting at 1.
+    pub level: usize,
 }
 
 /// Opens the Generate prompt for a hash tool.
@@ -711,6 +726,19 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Line Numbers", ToggleLineNumbers),
                 MenuItem::action("Word Wrap", ToggleWordWrap),
                 MenuItem::action("Show Whitespace", ToggleShowWhitespace),
+                MenuItem::separator(),
+                MenuItem::action("Fold All", FoldAll),
+                MenuItem::action("Unfold All", UnfoldAll),
+                MenuItem::submenu(Menu {
+                    name: "Fold Level".into(),
+                    disabled: false,
+                    items: (1..=8)
+                        .map(|level| {
+                            MenuItem::action(format!("Level {level}"), FoldAtLevel { level })
+                        })
+                        .collect(),
+                }),
+                MenuItem::separator(),
                 MenuItem::action("Dark Mode", ToggleDarkMode),
             ],
         },
@@ -1428,7 +1456,8 @@ impl AppShell {
             let mut state = EditorState::new(window, cx)
                 .line_number(preferences.editor.show_line_numbers)
                 .soft_wrap(preferences.editor.word_wrap)
-                .show_whitespaces(preferences.editor.show_whitespace);
+                .show_whitespaces(preferences.editor.show_whitespace)
+                .folding(true);
             if let Some(language) = language {
                 state = state.language(language.highlighter());
             }
@@ -1577,7 +1606,8 @@ impl AppShell {
                             let mut state = EditorState::new(window, cx)
                                 .line_number(self.preferences.editor.show_line_numbers)
                                 .soft_wrap(self.preferences.editor.word_wrap)
-                                .show_whitespaces(self.preferences.editor.show_whitespace);
+                                .show_whitespaces(self.preferences.editor.show_whitespace)
+                                .folding(true);
                             state.set_value(String::new(), window, cx);
                             state
                         }),
@@ -4726,6 +4756,20 @@ impl Render for AppShell {
                 this.toggle_show_whitespace(window, cx)
             }))
             .on_action(cx.listener(|this, _: &ToggleDarkMode, _, cx| this.toggle_dark_mode(cx)))
+            .on_action(cx.listener(|this, _: &FoldAll, _, cx| {
+                this.editor().update(cx, |state, cx| state.fold_all(cx));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &UnfoldAll, _, cx| {
+                this.editor().update(cx, |state, cx| state.unfold_all(cx));
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, action: &FoldAtLevel, _, cx| {
+                let level = action.level;
+                this.editor()
+                    .update(cx, |state, cx| state.fold_at_level(level, cx));
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &Uppercase, window, cx| {
                 this.run_case_operation(CaseKind::Upper, window, cx)
             }))

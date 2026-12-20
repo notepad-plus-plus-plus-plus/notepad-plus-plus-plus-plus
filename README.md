@@ -116,7 +116,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Show whitespace glyphs (View toggle, persisted)
 - [ ] Show end-of-line characters
 - [ ] Indent guides
-- [ ] Code folding (toggle fold, fold all, unfold all, fold levels)
+- [x] Code folding (View menu: Fold All, Unfold All, Fold Level 1-8; gutter arrows on the editor)
 - [ ] Split view: two views side by side, clone document to another view
 - [ ] Synchronized vertical/horizontal scrolling between views
 - [ ] Document Map (minimap)
