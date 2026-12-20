@@ -7,10 +7,11 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::input::{Replace, Search};
+use gpui_kit::component::theme::{Theme as UiTheme, ThemeMode};
 use gpui_kit::{assets::Assets, component::TitleBar, *};
 
 use npp_core::{Document, DocumentError};
-use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore};
+use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore, Theme};
 
 use shell::{
     APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, FindInFiles, GoToLine, GoToMatchingBrace,
@@ -212,6 +213,13 @@ fn main() {
 
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         gpui_kit::init(cx);
+        // The saved colour scheme applies from the first frame; System
+        // follows the operating system's light or dark preference.
+        match preferences.editor.theme {
+            Theme::Dark => UiTheme::change(ThemeMode::Dark, None, cx),
+            Theme::Light => UiTheme::change(ThemeMode::Light, None, cx),
+            Theme::System => UiTheme::sync_system_appearance(None, cx),
+        }
         cx.activate(true);
         register_keybindings(cx);
         install_menus(&session.recent_files, cx);

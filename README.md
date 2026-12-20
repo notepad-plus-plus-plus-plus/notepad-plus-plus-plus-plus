@@ -162,7 +162,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Full Preferences dialog (editing, backup, multi-instance, cloud, search options)
 - [ ] Shortcut Mapper (fully customizable keyboard shortcuts)
 - [ ] Style Configurator (per-language colors and fonts)
-- [ ] Dark Mode / light theme switching
+- [x] Dark Mode / light theme switching (View → Dark Mode; System/Light/Dark preference applied at startup and persisted)
 - [ ] Localization (~90 interface languages)
 - [ ] Settings import/export
 - [ ] Cloud settings sync
