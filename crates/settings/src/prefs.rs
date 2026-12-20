@@ -21,6 +21,12 @@ pub const ZOOM_LEVEL_MAX: f64 = 2.0;
 pub const RECENT_FILES_LIMIT_MIN: u32 = 1;
 /// Allowed inclusive maximum for [`GeneralPreferences::recent_files_limit`].
 pub const RECENT_FILES_LIMIT_MAX: u32 = 100;
+
+/// The shortest snapshot interval, in seconds. Below this the writes cost
+/// more than they protect.
+pub const SNAPSHOT_INTERVAL_MIN: u32 = 5;
+/// The longest snapshot interval, in seconds.
+pub const SNAPSHOT_INTERVAL_MAX: u32 = 3600;
 /// Allowed inclusive range for [`SearchPreferences::max_results`].
 pub const SEARCH_MAX_RESULTS_MIN: u32 = 1;
 /// Allowed inclusive maximum for [`SearchPreferences::max_results`].
@@ -77,6 +83,16 @@ pub struct GeneralPreferences {
     ///
     /// Default: `"%Y-%m-%d %H:%M:%S"`.
     pub date_time_format: String,
+    /// Periodically snapshot buffers with unsaved work so a crash can offer
+    /// them back at the next start.
+    ///
+    /// Default: `true`.
+    pub snapshot_enabled: bool,
+    /// How often the snapshot pass runs, in seconds, between
+    /// [`SNAPSHOT_INTERVAL_MIN`] and [`SNAPSHOT_INTERVAL_MAX`].
+    ///
+    /// Default: `130`, the reference's snapshot periodicity.
+    pub snapshot_interval_seconds: u32,
 }
 
 impl Default for GeneralPreferences {
@@ -85,6 +101,8 @@ impl Default for GeneralPreferences {
             restore_last_session: true,
             recent_files_limit: 10,
             date_time_format: "%Y-%m-%d %H:%M:%S".to_string(),
+            snapshot_enabled: true,
+            snapshot_interval_seconds: 130,
         }
     }
 }
@@ -96,6 +114,12 @@ impl GeneralPreferences {
             f64::from(self.recent_files_limit),
             f64::from(RECENT_FILES_LIMIT_MIN),
             f64::from(RECENT_FILES_LIMIT_MAX),
+        )?;
+        check_range(
+            "general.snapshot_interval_seconds",
+            f64::from(self.snapshot_interval_seconds),
+            f64::from(SNAPSHOT_INTERVAL_MIN),
+            f64::from(SNAPSHOT_INTERVAL_MAX),
         )
     }
 }
