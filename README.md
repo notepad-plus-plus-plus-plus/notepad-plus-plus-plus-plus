@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/final-banner.png" alt="Notepad++++ — a chameleon riding a rocket pencil over the product name" width="720" />
+<img src="assets/icons/final-banner.png" alt="Notepad++++ — a chameleon riding a rocket pencil over the product name" width="720" />
 
 # Notepad++++
 
@@ -65,13 +65,13 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Column (rectangular) selection (editor foundation)
 - [x] Word wrap toggle
 - [ ] Column Editor (insert text or numbers down a rectangular selection)
-- [ ] Line operations: duplicate, delete, move up/down, join, split
+- [x] Line operations: duplicate, delete, move up/down, join, split
 - [x] Trim trailing whitespace
 - [x] Blank operations: trim leading whitespace, trim all whitespace, remove empty lines, collapse consecutive blank lines
 - [x] Case conversion: upper case, lower case
-- [ ] Case conversion: title case, sentence case, inverted
+- [x] Case conversion: title case, sentence case, inverted
 - [x] Sort lines ascending / descending; remove duplicate lines
-- [ ] Sort lines integer and decimal
+- [x] Sort lines integer and decimal (plus reverse, shuffle, and by-length orders)
 - [ ] Insert date and time, insert file path
 - [ ] Clipboard history and paste special
 - [ ] Character panel and character insertion
