@@ -21,7 +21,7 @@ use gpui_kit::{
     component::input::{
         Copy, Cut, Editor, EditorState, GutterDecoration, GutterDecorationCollection, Input,
         InputEvent, InputState, Paste, Position, RangeDecoration, RangeDecorationCollection,
-        RangeDecorationStyle, Redo, Replace, RopeExt, Search, SelectAll, Undo,
+        RangeDecorationStyle, Redo, Replace, RopeExt, Search, SelectAll, TabSize, Undo,
     },
     component::menu::AppMenuBar,
     component::notification::Notification,
@@ -91,6 +91,12 @@ actions!(
         ClearBookmarks,
         ToggleShowWhitespace,
         ToggleDarkMode,
+        // View → Toggle Full Screen (F11): the window fills the screen and
+        // comes back without losing layout state.
+        ToggleFullScreen,
+        // Settings → Preferences: edits the persisted preferences and
+        // applies the editor-visible ones to every open tab.
+        OpenPreferences,
         // Code folding (View menu). FoldAtLevel carries the nesting level to
         // fold: level 1 folds every candidate no other candidate contains,
         // level 2 every candidate inside a level-1 candidate, and so on.
@@ -772,6 +778,7 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
             name: "View".into(),
             disabled: false,
             items: vec![
+                MenuItem::action("Toggle Full Screen", ToggleFullScreen),
                 MenuItem::action("Zoom In", ZoomIn),
                 MenuItem::action("Zoom Out", ZoomOut),
                 MenuItem::action("Reset Zoom", ZoomReset),
@@ -909,6 +916,11 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 }),
             ])
             .collect(),
+        },
+        Menu {
+            name: "Settings".into(),
+            disabled: false,
+            items: vec![MenuItem::action("Preferences…", OpenPreferences)],
         },
     ]
 }
@@ -1276,6 +1288,8 @@ enum DialogKind {
     GenerateHash(ToolOperation),
     /// Insert text or a number sequence down the selected lines' column.
     ColumnEditor,
+    /// Edit the persisted preferences.
+    Preferences,
 }
 
 impl DialogKind {
@@ -1294,6 +1308,7 @@ impl DialogKind {
             DialogKind::DocumentSwitcher => "Windows",
             DialogKind::GenerateHash(tool) => tool.label(),
             DialogKind::ColumnEditor => "Column Editor",
+            DialogKind::Preferences => "Preferences",
         }
     }
 
@@ -1312,6 +1327,7 @@ impl DialogKind {
             DialogKind::DocumentSwitcher => "Activate",
             DialogKind::GenerateHash(_) => "Generate",
             DialogKind::ColumnEditor => "Insert",
+            DialogKind::Preferences => "OK",
         }
     }
 }
@@ -1443,6 +1459,13 @@ pub struct AppShell {
     fif_regex_mode: bool,
     fif_case_sensitive: bool,
     fif_whole_word: bool,
+    /// The preference edits the Preferences dialog is collecting. `None`
+    /// unless the dialog is open; confirming applies the copy, cancelling
+    /// drops it.
+    pending_preferences: Option<Preferences>,
+    prefs_tab_input: Entity<InputState>,
+    prefs_recent_input: Entity<InputState>,
+    prefs_interval_input: Entity<InputState>,
     /// The active or last Find in Files run, shown in the results panel.
     fif_find_results: Option<FindInFilesRun>,
     /// The active or last Replace in Files run, shown in its results panel.
@@ -1503,6 +1526,11 @@ impl AppShell {
             cx.new(|cx| InputState::new(window, cx).placeholder("Filters, e.g. *.rs *.toml"));
         let fif_excluded_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Excluded filters"));
+        let prefs_tab_input = cx.new(|cx| InputState::new(window, cx).placeholder("Tab size"));
+        let prefs_recent_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Recent files limit"));
+        let prefs_interval_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Snapshot interval (seconds)"));
         let menu_bar = AppMenuBar::new(cx);
 
         // Watches the open files for changes made outside the editor: the
@@ -1540,6 +1568,10 @@ impl AppShell {
             fif_regex_mode: false,
             fif_case_sensitive: false,
             fif_whole_word: false,
+            pending_preferences: None,
+            prefs_tab_input,
+            prefs_recent_input,
+            prefs_interval_input,
             fif_find_results: None,
             fif_replace_results: None,
             switcher_selection: 0,
@@ -1679,6 +1711,10 @@ impl AppShell {
                 .line_number(preferences.editor.show_line_numbers)
                 .soft_wrap(preferences.editor.word_wrap)
                 .show_whitespaces(preferences.editor.show_whitespace)
+                .tab_size(TabSize {
+                    tab_size: usize::from(preferences.editor.tab_size),
+                    hard_tabs: !preferences.editor.insert_spaces,
+                })
                 .folding(true)
                 // The editor's built-in search panel answers the Search and
                 // Replace actions (Ctrl+F / Ctrl+H): find, replace, whole
@@ -1844,6 +1880,10 @@ impl AppShell {
                                 .line_number(self.preferences.editor.show_line_numbers)
                                 .soft_wrap(self.preferences.editor.word_wrap)
                                 .show_whitespaces(self.preferences.editor.show_whitespace)
+                                .tab_size(TabSize {
+                                    tab_size: usize::from(self.preferences.editor.tab_size),
+                                    hard_tabs: !self.preferences.editor.insert_spaces,
+                                })
                                 .folding(true)
                                 .searchable(true);
                             state.set_value(String::new(), window, cx);
@@ -4147,6 +4187,119 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Opens the Preferences dialog, seeding every field from the current
+    /// persisted preferences. Edits collect into a copy; OK applies them,
+    /// Cancel drops them.
+    fn open_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_preferences = Some(self.preferences.clone());
+        let tab_size = self.preferences.editor.tab_size.to_string();
+        let recent_limit = self.preferences.general.recent_files_limit.to_string();
+        let interval = self
+            .preferences
+            .general
+            .snapshot_interval_seconds
+            .to_string();
+        self.prefs_tab_input
+            .update(cx, |state, cx| state.set_value(tab_size, window, cx));
+        self.prefs_recent_input
+            .update(cx, |state, cx| state.set_value(recent_limit, window, cx));
+        self.prefs_interval_input
+            .update(cx, |state, cx| state.set_value(interval, window, cx));
+        self.dialog = Some(DialogKind::Preferences);
+        cx.notify();
+    }
+
+    /// Applies the Preferences dialog's edits: every numeric field is
+    /// validated before anything changes, and an invalid value reopens the
+    /// dialog with the edits kept instead of applying a partial set. The
+    /// editor-visible settings then reach every open tab.
+    fn confirm_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut pending) = self.pending_preferences.take() else {
+            return;
+        };
+        let tab_size = match self.prefs_tab_input.read(cx).value().trim().parse::<u8>() {
+            Ok(size) if (1..=16).contains(&size) => size,
+            _ => {
+                self.pending_preferences = Some(pending);
+                self.dialog = Some(DialogKind::Preferences);
+                report_problem(
+                    "Preferences",
+                    "the tab size must be a number between 1 and 16",
+                    window,
+                    cx,
+                );
+                return;
+            }
+        };
+        let recent_limit = match self
+            .prefs_recent_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<u32>()
+        {
+            Ok(limit) => limit,
+            _ => {
+                self.pending_preferences = Some(pending);
+                self.dialog = Some(DialogKind::Preferences);
+                report_problem(
+                    "Preferences",
+                    "the recent files limit must be a non-negative number",
+                    window,
+                    cx,
+                );
+                return;
+            }
+        };
+        let interval = match self
+            .prefs_interval_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<u32>()
+        {
+            // Zero would spin the snapshot pass with no pause.
+            Ok(seconds) if seconds >= 1 => seconds,
+            _ => {
+                self.pending_preferences = Some(pending);
+                self.dialog = Some(DialogKind::Preferences);
+                report_problem(
+                    "Preferences",
+                    "the snapshot interval must be at least one second",
+                    window,
+                    cx,
+                );
+                return;
+            }
+        };
+
+        pending.editor.tab_size = tab_size;
+        pending.general.recent_files_limit = recent_limit;
+        pending.general.snapshot_interval_seconds = interval;
+        let show_line_numbers = pending.editor.show_line_numbers;
+        let word_wrap = pending.editor.word_wrap;
+        let show_whitespace = pending.editor.show_whitespace;
+        let tab_size_setting = TabSize {
+            tab_size: usize::from(pending.editor.tab_size),
+            hard_tabs: !pending.editor.insert_spaces,
+        };
+        self.preferences = pending;
+        self.persist_preferences();
+
+        // The editor-visible settings reach every open tab, not just the
+        // active one; the snapshot loop picks up its interval on the next
+        // pass by reading the preferences each tick.
+        for tab in &self.tabs {
+            tab.editor.update(cx, |state, cx| {
+                state.set_line_number(show_line_numbers, window, cx);
+                state.set_soft_wrap(word_wrap, window, cx);
+                state.set_show_whitespaces(show_whitespace, window, cx);
+                state.set_tab_size(tab_size_setting, cx);
+            });
+        }
+        cx.notify();
+    }
+
     /// Reveals the current file's folder in the platform file manager (the
     /// reference's Open Containing Folder): Explorer selects the file,
     /// Finder reveals it, and other desktops open the folder. Untitled
@@ -4386,6 +4539,13 @@ impl AppShell {
             None,
             cx,
         );
+        cx.notify();
+    }
+
+    /// Switches the window between its normal size and filling the screen
+    /// (the reference's Toggle Full Screen, F11).
+    fn toggle_full_screen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.toggle_fullscreen();
         cx.notify();
     }
 
@@ -5111,6 +5271,7 @@ impl AppShell {
             DialogKind::MarkAll => self.mark_all(window, cx),
             DialogKind::GenerateHash(tool) => self.confirm_hash(tool, window, cx),
             DialogKind::ColumnEditor => self.confirm_column_editor(window, cx),
+            DialogKind::Preferences => self.confirm_preferences(window, cx),
             DialogKind::FindInFiles => self.confirm_find_in_files(window, cx),
             DialogKind::ReplaceInFiles => self.confirm_replace_in_files(window, cx),
             DialogKind::DocumentSwitcher => {
@@ -5435,6 +5596,174 @@ impl AppShell {
                 );
                 fields
             }
+            Some(DialogKind::Preferences) => {
+                let Some(pending) = self.pending_preferences.as_ref() else {
+                    return vec![];
+                };
+                let section = |title: &'static str| {
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(title)
+                        .into_any_element()
+                };
+                let check = |id: &'static str,
+                             label: &'static str,
+                             checked: bool,
+                             set: fn(&mut Preferences, bool)|
+                 -> AnyElement {
+                    Checkbox::new(id)
+                        .label(label)
+                        .checked(checked)
+                        .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                            if let Some(pending) = this.pending_preferences.as_mut() {
+                                set(pending, *checked);
+                                cx.notify();
+                            }
+                        }))
+                        .into_any_element()
+                };
+                let line_ending_choice = |id: &'static str,
+                                          label: &'static str,
+                                          choice: LineEndingPreference,
+                                          checked: bool|
+                 -> AnyElement {
+                    Checkbox::new(id)
+                        .label(label)
+                        .checked(checked)
+                        .on_click(cx.listener(move |this, picked: &bool, _, cx| {
+                            // The four choices are exclusive: picking one
+                            // clears the others, like a radio group.
+                            if *picked && let Some(pending) = this.pending_preferences.as_mut() {
+                                pending.files.default_line_ending = choice;
+                                cx.notify();
+                            }
+                        }))
+                        .into_any_element()
+                };
+                vec![
+                    section("Editor"),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .children(vec![
+                            check(
+                                "prefs-tabs",
+                                "Insert spaces",
+                                pending.editor.insert_spaces,
+                                |prefs, value| prefs.editor.insert_spaces = value,
+                            ),
+                            check(
+                                "prefs-linenum",
+                                "Show line numbers",
+                                pending.editor.show_line_numbers,
+                                |prefs, value| prefs.editor.show_line_numbers = value,
+                            ),
+                            check(
+                                "prefs-wrap",
+                                "Word wrap",
+                                pending.editor.word_wrap,
+                                |prefs, value| prefs.editor.word_wrap = value,
+                            ),
+                            check(
+                                "prefs-ws",
+                                "Show whitespace",
+                                pending.editor.show_whitespace,
+                                |prefs, value| prefs.editor.show_whitespace = value,
+                            ),
+                        ])
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().text_size(px(12.)).child("Tab size"))
+                        .child(bordered(
+                            Input::new(&self.prefs_tab_input).into_any_element(),
+                        ))
+                        .into_any_element(),
+                    section("General"),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .children(vec![
+                            check(
+                                "prefs-restore",
+                                "Restore last session on start",
+                                pending.general.restore_last_session,
+                                |prefs, value| prefs.general.restore_last_session = value,
+                            ),
+                            check(
+                                "prefs-snapshot",
+                                "Keep crash-recovery snapshots",
+                                pending.general.snapshot_enabled,
+                                |prefs, value| prefs.general.snapshot_enabled = value,
+                            ),
+                        ])
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .children(vec![
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(div().text_size(px(12.)).child("Recent files limit"))
+                                .child(bordered(
+                                    Input::new(&self.prefs_recent_input).into_any_element(),
+                                )),
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .child("Snapshot interval (seconds)"),
+                                )
+                                .child(bordered(
+                                    Input::new(&self.prefs_interval_input).into_any_element(),
+                                )),
+                        ])
+                        .into_any_element(),
+                    section("New documents"),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .children(vec![
+                            line_ending_choice(
+                                "prefs-eol-auto",
+                                "Auto (platform)",
+                                LineEndingPreference::Auto,
+                                pending.files.default_line_ending == LineEndingPreference::Auto,
+                            ),
+                            line_ending_choice(
+                                "prefs-eol-crlf",
+                                "Windows (CRLF)",
+                                LineEndingPreference::Crlf,
+                                pending.files.default_line_ending == LineEndingPreference::Crlf,
+                            ),
+                            line_ending_choice(
+                                "prefs-eol-lf",
+                                "Unix (LF)",
+                                LineEndingPreference::Lf,
+                                pending.files.default_line_ending == LineEndingPreference::Lf,
+                            ),
+                            line_ending_choice(
+                                "prefs-eol-cr",
+                                "classic Mac (CR)",
+                                LineEndingPreference::Cr,
+                                pending.files.default_line_ending == LineEndingPreference::Cr,
+                            ),
+                        ])
+                        .into_any_element(),
+                ]
+            }
             Some(DialogKind::DocumentSwitcher) => {
                 let rows: Vec<AnyElement> = self
                     .tabs
@@ -5723,6 +6052,12 @@ impl Render for AppShell {
                 this.toggle_show_whitespace(window, cx)
             }))
             .on_action(cx.listener(|this, _: &ToggleDarkMode, _, cx| this.toggle_dark_mode(cx)))
+            .on_action(cx.listener(|this, _: &ToggleFullScreen, window, cx| {
+                this.toggle_full_screen(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenPreferences, window, cx| {
+                this.open_preferences(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleReadOnly, _, cx| this.toggle_read_only(cx)))
             .on_action(cx.listener(|this, _: &FoldAll, _, cx| {
                 this.editor().update(cx, |state, cx| state.fold_all(cx));
