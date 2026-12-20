@@ -24,11 +24,13 @@ use npp_core::{
     DecimalSeparator, Detection, Document, DocumentStats, Encoding, LineEnding, LineEndingCensus,
     Rope, SortMode, SortOptions, SortOrder, collapse_blank_lines, convert_line_endings,
     delete_lines, document_stats, duplicate_lines, insert_blank_line_above,
-    insert_blank_line_below, join_lines, line_count, move_lines_down, move_lines_up,
-    remove_blank_lines, remove_duplicate_lines, remove_empty_lines, sort_lines, sort_lines_decimal,
-    split_lines, to_invert_case, to_lower, to_random_case, to_sentence_case, to_title_case,
-    to_upper, trim_all_whitespace, trim_leading_whitespace, trim_trailing_whitespace,
+    insert_blank_line_below, join_lines, line_count, matching_brace, move_lines_down,
+    move_lines_up, remove_blank_lines, remove_duplicate_lines, remove_empty_lines, sort_lines,
+    sort_lines_decimal, split_lines, to_invert_case, to_lower, to_random_case, to_sentence_case,
+    to_title_case, to_upper, trim_all_whitespace, trim_leading_whitespace,
+    trim_trailing_whitespace,
 };
+use npp_search::{BufferQuery, SearchMode, count_matches};
 use npp_settings::{
     LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
     ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
@@ -40,6 +42,7 @@ actions!(
     [
         NewFile,
         OpenFile,
+        ReloadFile,
         Save,
         SaveAs,
         Quit,
@@ -49,6 +52,9 @@ actions!(
         ZoomOut,
         ZoomReset,
         GoToLine,
+        GoToMatchingBrace,
+        SelectMatchingBraces,
+        CountAll,
         ToggleShowWhitespace,
         // Case conversions and whole-buffer text operations (Edit menu).
         Uppercase,
@@ -169,6 +175,8 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
     file_items.extend([
         MenuItem::action("Save", Save),
         MenuItem::action("Save As…", SaveAs),
+        MenuItem::separator(),
+        MenuItem::action("Reload from Disk", ReloadFile),
         MenuItem::separator(),
         MenuItem::action("Exit", Quit),
     ]);
@@ -309,6 +317,10 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Find…", Search),
                 MenuItem::action("Replace…", Replace),
                 MenuItem::separator(),
+                MenuItem::action("Go to Matching Brace", GoToMatchingBrace),
+                MenuItem::action("Select Matching Braces", SelectMatchingBraces),
+                MenuItem::separator(),
+                MenuItem::action("Count All…", CountAll),
                 MenuItem::action("Go to Line…", GoToLine),
             ],
         },
@@ -414,6 +426,8 @@ enum DialogKind {
     GoToLine,
     /// Split the selection's lines at a fixed character count.
     SplitLines,
+    /// Count the occurrences of a term in the current document.
+    CountAll,
 }
 
 impl DialogKind {
@@ -423,6 +437,7 @@ impl DialogKind {
             DialogKind::SaveAs => "Save as",
             DialogKind::GoToLine => "Go to line",
             DialogKind::SplitLines => "Split lines",
+            DialogKind::CountAll => "Count All",
         }
     }
 
@@ -432,6 +447,7 @@ impl DialogKind {
             DialogKind::SaveAs => "Save",
             DialogKind::GoToLine => "Go",
             DialogKind::SplitLines => "Split",
+            DialogKind::CountAll => "Count",
         }
     }
 }
@@ -517,6 +533,7 @@ pub struct AppShell {
     path_input: Entity<InputState>,
     goto_input: Entity<InputState>,
     split_input: Entity<InputState>,
+    count_input: Entity<InputState>,
     document: Option<OpenedDocument>,
     modified: bool,
     /// Suppresses the modified flag while the buffer is being replaced
@@ -567,6 +584,7 @@ impl AppShell {
         let goto_input = cx.new(|cx| InputState::new(window, cx).placeholder("Line number"));
         let split_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Characters per line"));
+        let count_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search term"));
         let menu_bar = AppMenuBar::new(cx);
 
         // The saved zoom applies to the whole window from the first frame.
@@ -581,6 +599,7 @@ impl AppShell {
             path_input,
             goto_input,
             split_input,
+            count_input,
             document: startup.opened,
             modified: false,
             restoring: false,
@@ -662,23 +681,25 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Reads `path` and decodes it strictly, returning the editor text and
+    /// the encoding detection found in the bytes.
+    fn load_file(path: &Path) -> Result<(String, Detection), Box<str>> {
+        let bytes = std::fs::read(path).map_err(|error| {
+            format!("could not read {}: {error}", path.display()).into_boxed_str()
+        })?;
+        let document = Document::from_bytes(&bytes).map_err(|error| {
+            format!("could not open {}: {error}", path.display()).into_boxed_str()
+        })?;
+        let detection = document.detection();
+        Ok((document.into_rope().to_string(), detection))
+    }
+
     /// Loads `path` and opens it, reporting failures in a dialog.
     fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let loaded = std::fs::read(&path).map_err(|error| {
-            format!("could not read {}: {error}", path.display()).into_boxed_str()
-        });
-        let loaded = loaded.and_then(|bytes| {
-            Document::from_bytes(&bytes).map_err(|error| {
-                format!("could not open {}: {error}", path.display()).into_boxed_str()
-            })
-        });
-
-        match loaded {
-            Ok(document) => {
-                let detection = document.detection();
-                let rope = document.into_rope();
+        match Self::load_file(&path) {
+            Ok((text, detection)) => {
                 self.replace_buffer(
-                    rope.to_string(),
+                    text,
                     Some(OpenedDocument {
                         path,
                         detection,
@@ -694,6 +715,120 @@ impl AppShell {
             }
             Err(problem) => {
                 report_problem("Open failed", &problem, window, cx);
+            }
+        }
+    }
+
+    /// Re-reads the current file from disk, discarding unsaved changes.
+    ///
+    /// Like the reference's Reload from Disk, a modified buffer is asked
+    /// about first and a clean one reloads silently. The buffer's explicit
+    /// encoding selection survives the reload (the reference keeps the
+    /// buffer's encoding setting), while an auto-detected file is detected
+    /// fresh from the new bytes. The recent-files list is untouched.
+    fn reload_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(document) = self.document.clone() else {
+            return;
+        };
+        let path = document.path.clone();
+        let selected = document.selected;
+        self.confirm_discard_changes(
+            move |shell, window, cx| {
+                let loaded = std::fs::read(&path).map_err(|error| {
+                    format!("could not read {}: {error}", path.display()).into_boxed_str()
+                });
+                let loaded = loaded.and_then(|bytes| {
+                    let decoded = selected.map_or_else(
+                        || Document::from_bytes(&bytes),
+                        |encoding| Document::from_bytes_with_encoding(&bytes, encoding),
+                    );
+                    decoded.map_err(|error| {
+                        format!("could not open {}: {error}", path.display()).into_boxed_str()
+                    })
+                });
+
+                match loaded {
+                    Ok(new_document) => {
+                        let detection = new_document.detection();
+                        let rope = new_document.into_rope();
+                        shell.replace_buffer(
+                            rope.to_string(),
+                            Some(OpenedDocument {
+                                path,
+                                detection,
+                                selected,
+                            }),
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(problem) => {
+                        report_problem("Reload failed", &problem, window, cx);
+                    }
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Moves the caret to the bracket matching the one at the caret, or
+    /// selects both brackets in the select variant.
+    ///
+    /// The bracket before the caret has priority over the one under it and
+    /// an unmatched bracket does nothing, matching the reference command.
+    fn go_to_matching_brace(&mut self, select: bool, cx: &mut Context<Self>) {
+        let editor = self.editor.read(cx);
+        let rope = editor.text().clone();
+        let caret = editor.cursor();
+        let _ = editor;
+
+        let Some((at, opposite)) = matching_brace(&rope, caret) else {
+            return;
+        };
+        self.editor.update(cx, |state, cx| {
+            if select {
+                let start = at.min(opposite);
+                let end = at.max(opposite) + 1;
+                state.set_selected_range(start..end, cx);
+            } else {
+                state.set_selected_range(opposite..opposite, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    /// Counts the occurrences of the prompted term in the current document
+    /// and reports the total in an info dialog.
+    ///
+    /// The count uses the reference's default find settings: a literal,
+    /// case-insensitive, non-whole-word match.
+    fn count_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.count_input.read(cx).value().trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        let rope = self.editor.read(cx).text().clone();
+        let query = BufferQuery {
+            pattern: raw,
+            mode: SearchMode::Literal,
+            case_sensitive: false,
+            whole_word: false,
+        };
+        match count_matches(&rope, &query) {
+            Ok(count) => report_info(
+                "Count All",
+                &format!("{count} matches were found in the current document."),
+                window,
+                cx,
+            ),
+            Err(error) => {
+                report_problem(
+                    "Count All",
+                    &format!("could not count matches: {error}"),
+                    window,
+                    cx,
+                );
             }
         }
     }
@@ -1327,6 +1462,7 @@ impl AppShell {
         match kind {
             DialogKind::GoToLine => self.goto_line(window, cx),
             DialogKind::SplitLines => self.confirm_split(window, cx),
+            DialogKind::CountAll => self.count_all(window, cx),
             DialogKind::Open => {
                 let raw = self.path_input.read(cx).value().trim().to_string();
                 if !raw.is_empty() {
@@ -1355,8 +1491,20 @@ impl AppShell {
         match self.dialog {
             Some(DialogKind::GoToLine) => Input::new(&self.goto_input),
             Some(DialogKind::SplitLines) => Input::new(&self.split_input),
+            Some(DialogKind::CountAll) => Input::new(&self.count_input),
             _ => Input::new(&self.path_input),
         }
+    }
+
+    /// Opens the Count All prompt with the field cleared and focused.
+    fn open_count_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.count_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.dialog = Some(DialogKind::CountAll);
+        self.count_input
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
     }
 
     /// Opens the line-number prompt with the field cleared and focused.
@@ -1509,6 +1657,16 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, _: &NewFile, window, cx| this.new_file(window, cx)))
             .on_action(
                 cx.listener(|this, _: &OpenFile, window, cx| this.open_via_dialog(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ReloadFile, window, cx| this.reload_file(window, cx)))
+            .on_action(cx.listener(|this, _: &GoToMatchingBrace, _, cx| {
+                this.go_to_matching_brace(false, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectMatchingBraces, _, cx| {
+                this.go_to_matching_brace(true, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &CountAll, window, cx| this.open_count_dialog(window, cx)),
             )
             .on_action(cx.listener(|this, _: &Save, window, cx| this.save(window, cx)))
             .on_action(cx.listener(|this, _: &SaveAs, window, cx| this.save_as(window, cx)))
@@ -1776,6 +1934,11 @@ fn report_problem(title: &str, detail: &str, window: &mut Window, cx: &mut App) 
     // Dropping the receiver cancels the response channel; the dialog still
     // shows, and there is nothing to do with the answer.
     drop(window.prompt(PromptLevel::Critical, title, Some(detail), &["OK"], cx));
+}
+
+/// Reports a result in an informational modal dialog.
+fn report_info(title: &str, detail: &str, window: &mut Window, cx: &mut App) {
+    drop(window.prompt(PromptLevel::Info, title, Some(detail), &["OK"], cx));
 }
 
 /// The line-ending description for the status bar.
