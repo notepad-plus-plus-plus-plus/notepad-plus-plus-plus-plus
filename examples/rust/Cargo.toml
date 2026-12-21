@@ -1,0 +1,10 @@
+[package]
+name = "rust-ced-example"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# An external Rust consumer uses the safe `rust-ced` crate directly —
+# no C ABI involved.
+[dependencies]
+rust-ced = { path = "../../crates/rust-ced" }

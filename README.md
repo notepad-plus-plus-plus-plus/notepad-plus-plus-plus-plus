@@ -21,8 +21,9 @@ that dependency with a first-party Rust library:
 
 - same inputs → same encodings, languages and confidences as upstream
   uchardet (differentially verified, see *Testing*),
-- memory-safe by construction (`#![forbid(unsafe_code)]`, zero
-  dependencies),
+- Same engine available as a **drop-in native `libuchardet` replacement** (C ABI)
+- memory-safe by construction (`#![forbid(unsafe_code)]` in the engine; the
+  C ABI adds a thin, audited FFI layer),
 - incremental/streaming or one-shot detection, reusable detectors,
 - no dependency on the C/C++ implementation at build or run time.
 
@@ -30,7 +31,8 @@ that dependency with a first-party Rust library:
 
 | Goal | Status |
 | --- | --- |
-| Native Rust implementation, independent runtime | Done — no FFI, no upstream code at runtime |
+| Native Rust implementation, independent runtime | Done — engine has zero dependencies and no `unsafe`; no upstream code at runtime |
+| Drop-in native `libuchardet` replacement (C ABI) | Done — all 12 upstream symbols, byte-exact ABI differential vs the upstream oracle; see [`docs/c-abi.md`](docs/c-abi.md) |
 | Accurate charset detection | Done — full candidate-level parity with upstream over the corpus |
 | Historical behaviour preservation | Done — regression tests map to upstream commits |
 | Memory safety | Done — `unsafe` forbidden; upstream heap-overflow input handled safely (see *Divergences*) |
@@ -167,6 +169,62 @@ adversarial inputs, lifecycle and weighting sequences, 2500+ fuzz cases —
 matches upstream **bit-for-bit** on candidate lists, ordering, languages
 and confidences.
 
+## Native C/C++ library (drop-in uchardet replacement)
+
+Rust.CED builds a native library that **replaces upstream `libuchardet`
+in existing C/C++ applications**: the same twelve public functions, the
+same header, the same soname (`libuchardet.so.0`), link-compatible
+names (`-luchardet`, `uchardet.lib`, pkg-config `uchardet`).
+
+```c
+#include <uchardet.h>
+
+uchardet_t ud = uchardet_new();
+uchardet_handle_data(ud, buf, len);
+uchardet_data_end(ud);
+const char *cs = uchardet_get_encoding(ud, 0);   /* "" if unknown */
+const char *lang = uchardet_get_language(ud, 0); /* NULL if none    */
+float conf = uchardet_get_confidence(ud, 0);
+uchardet_delete(ud);
+```
+
+* **What it replaces**: upstream uchardet (pinned reference
+  `06029ec3340cdf6bf9a6a537dafb3f39eda0560e`) as a source- and
+  link-time dependency, in C or C++.
+* **Verified compatibility**: ABI-level differential against the real
+  upstream library — 383,182 output lines (18,950 scenarios, 364,232
+candidate-level observations over the 158-file corpus, 33 encoding
+samples and 41 adversarial inputs at ~120 chunking/weighting/lifecycle
+schedules each) are **byte-identical**; 29,681 C + 13 C++ consumer
+checks pass; the exported symbol set is exactly upstream's 12.
+* **Supported platforms**: Windows x86_64 (`.dll` + `uchardet.lib`),
+  Linux x86_64 (`libuchardet.so`/`.a`) — both exercised in CI; other
+targets (Linux/Windows aarch64, macOS) build with the same standard
+toolchain but are not CI-verified.
+* **Installation**: CMake package (`find_package(RustCED)` →
+  `RustCED::RustCED`), pkg-config, or manual linking — see
+  [`docs/integration.md`](docs/integration.md).
+* **Ownership rules and intentional divergences** (defined null
+  handling instead of upstream's crashes, panic containment, safe
+  handling of upstream's memory bugs): see [`docs/c-abi.md`](docs/c-abi.md).
+* **Safety**: the engine keeps `#![forbid(unsafe_code)]`; all `unsafe`
+  code lives in the small, documented FFI crate
+  [`crates/ced-cabi`](crates/ced-cabi).
+
+Repository layout for the native surface:
+
+```
+include/uchardet.h            public C header (upstream's own file)
+crates/ced-cabi/               uchardet-compatible C ABI (cdylib+staticlib,
+                              the only crate with unsafe code)
+c-tests/                       C/C++ consumer tests, ABI differential driver,
+                              performance driver, generated samples
+examples/                      minimal C, C++, Rust and CMake consumers
+CMakeLists.txt, cmake/         build + install + RustCED::RustCED package
+scripts/package-release.sh     release packaging
+ci/abi-linux.sh, ci/abi-windows.ps1  native pipelines (run by CI)
+```
+
 ## Architecture
 
 ```
@@ -247,6 +305,14 @@ cargo build --workspace --release
   oracle) over `tests/corpus/` — runs in CI without the oracle;
   `tests/parity_exact.rs` pins oracle-exact IEEE-754 confidence bits for
   the threshold-crossing regimes the corpus never reaches.
+- **C ABI tests (native library):** `c-tests/test_abi.c` (29,681 checks,
+  C consumer against the real shared library) and `c-tests/test_abi.cpp`
+  (C++ consumer); ABI-level differential vs the upstream oracle via
+  `c-tests/differential_abi.c` — 383,182 output lines byte-identical
+  (see [`docs/c-abi.md`](docs/c-abi.md)); exported-symbol verification;
+  CMake install + external consumer + pkg-config + static-link checks.
+  Run locally with `bash ci/abi-linux.sh` / `pwsh ci/abi-windows.ps1`;
+  both run in CI on Linux and Windows.
 - **Property tests:** `tests/properties.rs` — no panics on arbitrary
   bytes and schedules, deterministic results, reset isolation,
   independent and concurrent instances (seeded, dependency-free).
@@ -266,9 +332,13 @@ models, the CJK detector, escape detection and the candidate/weighting
 API, with full bit-exact differential parity over the corpus and the
 adversarial suite (see
 [`docs/parity-certification.md`](docs/parity-certification.md) for the
-independent verification). The CLI mirrors the upstream tool's modes
-(`--verbose`, `--language`, `--weight`, multi-file `file: ` prefixes,
-`--version`), plus `--chunk-size` as a differential-testing extension.
+independent verification). **Native library: complete** — the
+uchardet-compatible C ABI ships all 12 upstream symbols with an
+ABI-level differential of 383,182 byte-identical output lines against
+the upstream oracle ([`docs/c-abi.md`](docs/c-abi.md)). The CLI mirrors
+the upstream tool's modes (`--verbose`, `--language`, `--weight`,
+multi-file `file: ` prefixes, `--version`), plus `--chunk-size` as a
+differential-testing extension.
 
 Not done / open:
 
@@ -276,10 +346,11 @@ Not done / open:
   decision; ported table provenance and upstream licence obligations are
   documented in `src/data/README.md`.
 - The Latin-1 prober remains disabled (upstream parity).
-- There is **no C ABI**: `rust-ced` is a Rust API. Consuming C/C++ code
-  (or a drop-in `libuchardet` replacement) would need a separate FFI
-  layer; nothing in this crate provides or claims binary compatibility
-  with the upstream C library.
+- The C ABI covers **upstream's full public interface** (12 symbols) and
+  is differentially verified on Linux and Windows x86_64; other targets
+  (aarch64, macOS) are expected to work but are not CI-verified. It is
+  an ABI-compatible replacement at the *source and link level* — it is
+  not a shared `libuchardet` build from upstream's own code.
 - Integration into the Notepad++++ application is deliberately out of
   scope for this repository.
 
@@ -289,10 +360,17 @@ Not done / open:
 cargo build --release          # library + cedetect CLI
 cargo test                     # unit + parity + regression suites
 BENCH=1 cargo bench            # timing harness (no criterion dependency)
+
+cargo build --release -p ced-cabi   # native libuchardet replacement
+                                    # (libuchardet.so / uchardet.dll + .a/.lib)
+bash ci/abi-linux.sh                # C/C++ consumers + oracle differential
+                                    # + CMake install + packaging checks
+bash scripts/package-release.sh     # release tarball/zip
 ```
 
 Rust 1.88 or newer (verified MSRV; the crate declares `rust-version =
-"1.88"`). No external dependencies; no `unsafe`.
+"1.88"`). No external Rust dependencies. The engine crate forbids
+`unsafe`; the C ABI crate is the single, documented FFI boundary.
 
 ## Performance
 
@@ -304,6 +382,15 @@ by the 122-prober single-byte group and the GB18030 state machines.
 Detector instances are 1 KiB values; processing is in-place with bounded,
 input-independent memory. Full numbers and methodology:
 [`docs/parity-certification.md`](docs/parity-certification.md) §15.
+
+Through the **C ABI** (same inputs and schedules, upstream library vs
+Rust.CED shared library): whole-buffer detection at parity (≈866 vs
+870 MB/s on 2 MB UTF-8); candidate enumeration 16–18 ns/call; a ~1–2 ns
+call overhead is visible only in pathological 1-byte-chunk feeding
+(190 vs 259 MB/s); detector create/destroy costs 232 ns (upstream: 64 ns)
+— negligible next to any real detection. No allocation per submitted
+byte or per getter call; 200,000 create/use/destroy cycles show 0 kB
+RSS growth. Details: [`docs/c-abi.md`](docs/c-abi.md) §Performance.
 
 ## Relationship to upstream
 

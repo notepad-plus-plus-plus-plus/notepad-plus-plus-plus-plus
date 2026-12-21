@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "ced-cabi"
+version = "0.1.0"
+dependencies = [
+ "rust-ced",
+]
+
+[[package]]
 name = "rust-ced"
 version = "0.1.0"

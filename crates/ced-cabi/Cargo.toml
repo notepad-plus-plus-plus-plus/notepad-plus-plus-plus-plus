@@ -1,0 +1,32 @@
+[package]
+name = "ced-cabi"
+description = "Upstream-compatible uchardet C ABI for rust-ced (drop-in native library)"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["uchardet", "encoding", "ffi", "cdylib", "charsets"]
+categories = ["text-processing", "external-ffi-bindings"]
+# This crate intentionally contains the only `unsafe` code in the
+# workspace: the audited C ABI boundary. The detection engine
+# (`rust-ced`) keeps `#![forbid(unsafe_code)]`.
+
+[lib]
+# The library is named `uchardet` so that the produced cdylib/staticlib
+# are drop-in replacements for upstream libuchardet (link with
+# `-luchardet`, `uchardet.dll`, `libuchardet.so.0`, ...).
+name = "uchardet"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[lints.rust]
+# Does NOT inherit the workspace table: the workspace forbids `unsafe`
+# for the engine; this crate is the deliberate, minimal FFI boundary.
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+rust-ced = { path = "../rust-ced", version = "0.1.0" }

@@ -1,3 +1,11 @@
 /target
 Cargo.lock.bak
 *.pdb
+# CMake / native-library build trees and packaging output
+/build-cmake/
+/build-package/
+/dist/
+/staging/
+
+# Rust example build output
+examples/rust/target/

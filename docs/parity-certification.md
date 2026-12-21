@@ -286,9 +286,9 @@ known-broken tests).
 - Ownership/lifetimes: `&'static str` encodings/languages; no global
   state; instances are independent values usable concurrently
   (thread test). Large input: bounded, input-independent memory.
-- **There is no C ABI.** Rust.CED is not a binary- or ABI-compatible
-  replacement for `libuchardet`; a C consumer would need a separate FFI
-  layer (not provided, not claimed). For a Rust consumer it is a
+- **There is no C ABI** *(accurate for the certified engine commit
+  `4522d8d`; superseded — see the addendum below)*. A C consumer would
+  need a separate FFI layer. For a Rust consumer the engine is a
   drop-in functional replacement.
 - External consumption verified: an out-of-tree crate
   (`rust-harness`) drives the complete lifecycle through the **public
@@ -386,3 +386,34 @@ Environment: pinned upstream checkout at `06029ec` (full clone of
 
 Every count in this document comes from these commands run against
 `4522d8d` (Rust.CED) and `06029ec` (upstream).
+
+---
+
+## Addendum (post-certification): C ABI layer
+
+This certification covers the **Rust API** of the detection engine at
+commit `4522d8d` — the engine is unmodified since. A subsequent change
+added a **C ABI layer** (`crates/ced-cabi`) exposing upstream uchardet's
+twelve public symbols as a drop-in native `libuchardet` replacement.
+That layer has its own, separate verification and documentation:
+
+- Scope of this document: **Rust API parity** of the engine (all
+  counts above refer to it). The engine still passes its full suite
+  unchanged, including the goldens-based parity tests in CI.
+- C ABI verification: **ABI-level differential** against the same
+  pinned upstream revision (`06029ec`): 383,182 output lines
+  (18,950 scenarios, 364,232 candidate-level observations — 158-file
+  corpus, 33 encoding samples, 41 adversarial inputs at ~120
+  chunking/weighting/lifecycle schedules each) byte-identical between
+  the upstream shared library and Rust.CED's shared library, on Linux
+  and Windows CI; 29,681 C + 13 C++ consumer checks; exported-symbol
+  set equality (exactly the 12 upstream symbols); CMake install +
+  external consumer verification.
+- Intentional, documented ABI-level divergences (defined null-pointer
+  behaviour instead of upstream's undefined behaviour; full-length
+  processing of >4 GiB inputs; panic containment) are listed in
+  [`docs/c-abi.md`](c-abi.md) — none of them affect any input for
+  which upstream behaviour is defined.
+- Details, methodology and reproduction commands:
+  [`docs/c-abi.md`](c-abi.md) and `ci/abi-linux.sh` /
+  `ci/abi-windows.ps1`.

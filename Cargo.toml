@@ -1,7 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/rust-ced"]
-default-members = ["crates/rust-ced"]
+members = ["crates/rust-ced", "crates/ced-cabi"]
+default-members = ["crates/rust-ced", "crates/ced-cabi"]
+
+# The Rust example consumer is a standalone project (it must show how an
+# external crate depends on rust-ced), so it is excluded from the
+# workspace.
+exclude = ["examples/rust"]
 
 [workspace.package]
 version = "0.1.0"

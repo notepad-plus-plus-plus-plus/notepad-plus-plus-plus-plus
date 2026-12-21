@@ -1,0 +1,109 @@
+name: C ABI
+
+# Native-library pipeline for the uchardet-compatible C ABI:
+#   - build the cdylib/staticlib (release)
+#   - verify the exported symbol set (exactly the 12 upstream symbols)
+#   - build & run the C and C++ consumers against the real shared library
+#   - build upstream uchardet at the pinned revision and run the
+#     byte-exact ABI-level differential (synthetic + samples + corpus,
+#     all chunk schedules, weighting and lifecycle scenarios)
+#   - install via CMake into a clean prefix and compile an external
+#     consumer against the installed package
+#   - package the release artifact
+#
+# The existing ci.yml (fmt/clippy/tests/release on Linux+Windows) is
+# unaffected; this workflow adds the C ABI surface on top.
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: abi-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UCHARDET_PIN: 06029ec3340cdf6bf9a6a537dafb3f39eda0560e
+
+jobs:
+  abi:
+    name: ${{ matrix.os }} · native ABI
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          rustc --version
+          cargo --version
+          cmake --version
+
+      - name: Rust workspace tests (engine + ABI crate)
+        run: cargo test --workspace --all-targets
+
+      - name: Build the native library (release)
+        run: cargo build --release -p ced-cabi
+
+      # ----------------------------------------------------------------
+      # Exported symbol verification
+      # ----------------------------------------------------------------
+      - name: Verify exported symbols (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          nm -D --defined-only target/release/libuchardet.so | awk '{print $NF}' | sort > /tmp/exported.txt
+          grep -v '^#' crates/ced-cabi/symbols.txt | sed '/^$/d' | sort > /tmp/expected.txt
+          echo "Exported symbols:"
+          cat /tmp/exported.txt
+          diff /tmp/expected.txt /tmp/exported.txt
+          test "$(wc -l < /tmp/exported.txt)" -eq 12
+          readelf -d target/release/libuchardet.so | grep -q 'SONAME.*libuchardet.so.0' \
+            && echo "SONAME OK: libuchardet.so.0"
+
+      # ----------------------------------------------------------------
+      # Linux: C/C++ consumers + upstream oracle differential + CMake
+      # ----------------------------------------------------------------
+      - name: C/C++ consumers, oracle differential, CMake install (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash ci/abi-linux.sh
+
+      # ----------------------------------------------------------------
+      # Windows: same pipeline with MSVC
+      # ----------------------------------------------------------------
+      - name: C/C++ consumers, oracle differential, CMake install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh ci/abi-windows.ps1
+
+      # ----------------------------------------------------------------
+      # Release packaging
+      # ----------------------------------------------------------------
+      - name: Package release artifact
+        shell: bash
+        run: |
+          cmake -S . -B build-package -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build build-package --target rustced_native > /dev/null
+          cmake --install build-package --prefix staging/rustced > /dev/null
+          mkdir -p staging
+          cp README.md staging/rustced/README.md
+          echo "packaged $(find staging -type f -o -type l | wc -l) files"
+
+      - name: Upload release artifact
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustced-native-${{ matrix.os }}
+          path: staging/
+          if-no-files-found: error
