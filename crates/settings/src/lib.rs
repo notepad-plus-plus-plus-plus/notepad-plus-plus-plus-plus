@@ -39,6 +39,13 @@
 //! `session.toml` with the same atomic-write and recovery protocols, bounded
 //! by [`GeneralPreferences::recent_files_limit`].
 //!
+//! # Macros and saved run commands
+//!
+//! Recorded macros ([`MacroEntry`], [`MacroStep`]) and Run-menu commands
+//! ([`RunCommandEntry`]) persist in the settings file under the
+//! `automation` section, taking the place the reference gives `shortcuts.xml`
+//! with the same typed-defaults and atomic-write guarantees.
+//!
 //! # Malformed-file recovery
 //!
 //! Loading never destroys data:
@@ -68,6 +75,12 @@
 //! none may be added: application settings must never store authentication
 //! data.
 
+pub use automation::{
+    AUTOMATION_COMMAND_MAX, AUTOMATION_NAME_MAX, AutomationPreferences, CaseOp,
+    DecimalSeparatorKind, LineEndingKind, LineOp, MACRO_STEPS_MAX, MACROS_MAX, MacroCommand,
+    MacroEntry, MacroStep, RUN_COMMANDS_MAX, RUN_HISTORY_MAX, RunCommandEntry, SortModeKind,
+    SortOrderKind, TabSpaceOp, TextOp,
+};
 pub use backup::{BackupStore, SNAPSHOT_TEXT_MAX, SnapshotDocument};
 pub use error::SettingsError;
 pub use paths::{user_backup_dir, user_config_dir, user_session_file, user_settings_file};
@@ -79,6 +92,7 @@ pub use prefs::{
 pub use session::{LoadedSession, SessionState, SessionStore};
 pub use store::{LoadedPreferences, PreferencesStore};
 
+mod automation;
 mod backup;
 mod error;
 mod migrate;

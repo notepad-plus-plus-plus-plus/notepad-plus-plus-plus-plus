@@ -20,8 +20,9 @@ use gpui_kit::{
     component::checkbox::Checkbox,
     component::input::{
         Copy, Cut, Editor, EditorState, GutterDecoration, GutterDecorationCollection, Input,
-        InputEvent, InputState, Paste, Position, RangeDecoration, RangeDecorationCollection,
-        RangeDecorationStyle, Redo, Replace, RopeExt, Search, SelectAll, TabSize, Undo,
+        InputEdit, InputEditsEvent, InputEvent, InputState, Paste, Position, RangeDecoration,
+        RangeDecorationCollection, RangeDecorationStyle, Redo, Replace, RopeExt, Search, SelectAll,
+        TabSize, Undo,
     },
     component::menu::AppMenuBar,
     component::notification::Notification,
@@ -51,8 +52,11 @@ use npp_search::{
     SearchOptions, count_matches, find_in_buffer, spawn_replace_in_files, spawn_search,
 };
 use npp_settings::{
-    BackupStore, LineEndingPreference, Preferences, PreferencesStore, SessionState, SessionStore,
-    SnapshotDocument, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
+    BackupStore, CaseOp, DecimalSeparatorKind, LineEndingKind, LineEndingPreference, LineOp,
+    MACRO_STEPS_MAX, MACROS_MAX, MacroCommand, MacroEntry, MacroStep, Preferences,
+    PreferencesStore, RUN_COMMANDS_MAX, RunCommandEntry, SessionState, SessionStore,
+    SnapshotDocument, SortModeKind, SortOrderKind, TabSpaceOp, TextOp, ZOOM_LEVEL_MAX,
+    ZOOM_LEVEL_MIN,
 };
 
 use crate::watch::{FileStamp, FileWatchEvent, SharedWatchRegistry, WatchRegistry, run_watcher};
@@ -220,7 +224,19 @@ actions!(
         // Search → Highlight Occurrences (the smart-highlighting toggle).
         HighlightOccurrences,
         // Edit → Column Editor (insert text or numbers down a column).
-        OpenColumnEditor
+        OpenColumnEditor,
+        // Macro menu: recording, playback, and management. Recording is a
+        // single toggle action like the reference's
+        // IDM_MACRO_STARTRECORDINGMACRO / IDM_MACRO_STOPRECORDINGMACRO
+        // pair, which the menu labels from one slot.
+        ToggleMacroRecording,
+        PlaybackRecordedMacro,
+        RunAMacroDialog,
+        SaveCurrentMacroDialog,
+        ClearRecordedMacros,
+        // Run menu: the F5 command prompt and the commands saved from it.
+        OpenRunDialog,
+        ClearRunCommands
     ]
 );
 
@@ -355,6 +371,22 @@ pub struct HashSelection {
 pub struct OpenRecentFile {
     /// The file to open.
     pub path: PathBuf,
+}
+
+/// Plays a macro saved by name, chosen from the Macro menu.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct PlaybackNamedMacro {
+    /// The saved macro's name, matching its MacroEntry.
+    pub name: String,
+}
+
+/// Runs a command saved by name, chosen from the Run menu.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct ExecuteRunCommand {
+    /// The saved command's name, matching its RunCommandEntry.
+    pub name: String,
 }
 
 /// Sets the active document's syntax language explicitly.
@@ -493,29 +525,53 @@ const ZOOM_MIN: f32 = 0.5;
 /// Largest allowed zoom level.
 const ZOOM_MAX: f32 = 2.0;
 
+/// Everything the dynamic parts of the menu bar show.
+///
+/// The menus are rebuilt whenever one of these changes: the recent-file
+/// list, the macro recording state (the Start/Stop Recording slot swaps
+/// labels like the reference's single menu slot), the saved macros, or the
+/// saved Run commands.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MenuBarState {
+    /// The File → Open Recent submenu.
+    pub recent_files: Vec<PathBuf>,
+    /// Whether a macro recording is in progress right now.
+    pub recording_macro: bool,
+    /// Whether a stopped recording is waiting (Playback / Run a Macro can
+    /// use it, and Save Currently Recorded Macro can persist it).
+    pub has_recorded_macro: bool,
+    /// The macros saved in the settings store.
+    pub macros: Vec<MacroEntry>,
+    /// The Run commands saved in the settings store.
+    pub run_commands: Vec<RunCommandEntry>,
+}
+
+impl gpui_kit::Global for MenuBarState {}
+
 /// Builds and installs the application menu bar.
 ///
 /// Called at startup with the restored session's recent files and again
-/// whenever the recent list changes. The menus are installed twice: on the
-/// platform (`App::set_menus`, used by native menu bars) and in the
-/// `GlobalState` the in-application `AppMenuBar` renders from; the caller
-/// reloads that bar after installing. `gpui::Menu` is not `Clone`, so the
-/// set is constructed once per destination.
-pub fn install_menus(recent_files: &[PathBuf], cx: &mut App) {
-    cx.set_menus(build_menus(recent_files));
+/// whenever one of the dynamic menu inputs changes. The menus are installed
+/// twice: on the platform (`App::set_menus`, used by native menu bars) and
+/// in the `GlobalState` the in-application `AppMenuBar` renders from; the
+/// caller reloads that bar after installing. `gpui::Menu` is not `Clone`,
+/// so the set is constructed once per destination.
+pub fn install_menus(state: MenuBarState, cx: &mut App) {
+    cx.set_menus(build_menus(&state));
     // The in-application menu bar does not read the platform menu set; it
     // renders from this global. Without the mirror the bar stays empty.
     GlobalState::global_mut(cx).set_app_menus(
-        build_menus(recent_files)
+        build_menus(&state)
             .into_iter()
             .map(gpui_kit::Menu::owned)
             .collect(),
     );
 }
 
-/// Constructs the application menu set from the current recent-file list.
-fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
-    let recent: Vec<MenuItem> = recent_files
+/// Constructs the application menu set from the current dynamic state.
+fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
+    let recent: Vec<MenuItem> = state
+        .recent_files
         .iter()
         .take(RECENT_MENU_LIMIT)
         .map(|path| {
@@ -920,6 +976,71 @@ fn build_menus(recent_files: &[PathBuf]) -> Vec<gpui_kit::Menu> {
             .collect(),
         },
         Menu {
+            name: "Macro".into(),
+            disabled: false,
+            items: {
+                let mut items = vec![
+                    // One slot like the reference: the label swaps between
+                    // Start Recording and Stop Recording with the state.
+                    MenuItem::action(
+                        if state.recording_macro {
+                            "Stop Recording"
+                        } else {
+                            "Start Recording"
+                        },
+                        ToggleMacroRecording,
+                    ),
+                    MenuItem::action("Playback", PlaybackRecordedMacro),
+                    MenuItem::action("Run a Macro Multiple Times…", RunAMacroDialog),
+                    MenuItem::action("Save Currently Recorded Macro…", SaveCurrentMacroDialog),
+                ];
+                if !state.macros.is_empty() {
+                    items.push(MenuItem::separator());
+                    items.extend(state.macros.iter().map(|macro_entry| {
+                        MenuItem::action(
+                            macro_entry.name.clone(),
+                            PlaybackNamedMacro {
+                                name: macro_entry.name.clone(),
+                            },
+                        )
+                    }));
+                }
+                items.push(MenuItem::separator());
+                items.push(MenuItem::action(
+                    "Clear Recorded Macros",
+                    ClearRecordedMacros,
+                ));
+                items
+            },
+        },
+        Menu {
+            name: "Run".into(),
+            disabled: false,
+            items: {
+                let mut items = vec![MenuItem::action("Run…", OpenRunDialog)];
+                if !state.run_commands.is_empty() {
+                    items.push(MenuItem::separator());
+                    items.extend(state.run_commands.iter().map(|command| {
+                        MenuItem::action(
+                            command.name.clone(),
+                            ExecuteRunCommand {
+                                name: command.name.clone(),
+                            },
+                        )
+                    }));
+                    // The reference deletes saved commands through the
+                    // Shortcut Mapper; until that exists, this management
+                    // command takes its place.
+                    items.push(MenuItem::separator());
+                    items.push(MenuItem::action(
+                        "Clear All Saved Run Commands",
+                        ClearRunCommands,
+                    ));
+                }
+                items
+            },
+        },
+        Menu {
             name: "Settings".into(),
             disabled: false,
             items: vec![MenuItem::action("Preferences…", OpenPreferences)],
@@ -1079,6 +1200,14 @@ struct DocumentTab {
     /// The bracket pair currently highlighted, so a caret move that leaves
     /// the pair unchanged does not touch the decorations.
     brace_pair: Option<(usize, usize)>,
+    /// The buffer text as of the tab's last edit event, for the macro
+    /// recorder to diff against. Kept per tab so a recording survives tab
+    /// switches; replaced wholesale on programmatic content swaps.
+    macro_snapshot_rope: Rope,
+    /// The selection as of the tab's last edit event: how the recorder
+    /// tells a backspace (caret at the removed range's end) from a delete
+    /// (caret at its start) and a typed-over selection from a pure edit.
+    macro_snapshot_selection: Range<usize>,
 }
 
 impl DocumentTab {
@@ -1262,6 +1391,15 @@ enum SearchStep {
     Previous,
 }
 
+/// How many times a macro playback runs: the Run a Macro dialog's fixed
+/// count, or the reference's run-until-end-of-file loop.
+enum PlaybackPlan {
+    /// A fixed number of passes.
+    Times(u32),
+    /// Repeat until the caret stops advancing through the document.
+    UntilEndOfFile,
+}
+
 /// Which operation the path prompt is performing.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DialogKind {
@@ -1292,6 +1430,15 @@ enum DialogKind {
     ColumnEditor,
     /// Edit the persisted preferences.
     Preferences,
+    /// Run a saved or just-recorded macro, once, N times, or until the
+    /// macro no longer advances through the document.
+    RunMacroDialog,
+    /// Name and persist the macro recorded most recently.
+    SaveMacroDialog,
+    /// The Run menu's command prompt (F5).
+    Run,
+    /// Name and save the command the Run prompt currently holds.
+    SaveRunCommand,
 }
 
 impl DialogKind {
@@ -1311,6 +1458,10 @@ impl DialogKind {
             DialogKind::GenerateHash(tool) => tool.label(),
             DialogKind::ColumnEditor => "Column Editor",
             DialogKind::Preferences => "Preferences",
+            DialogKind::RunMacroDialog => "Run a Macro Multiple Times",
+            DialogKind::SaveMacroDialog => "Save Currently Recorded Macro",
+            DialogKind::Run => "Run",
+            DialogKind::SaveRunCommand => "Save Command",
         }
     }
 
@@ -1330,6 +1481,10 @@ impl DialogKind {
             DialogKind::GenerateHash(_) => "Generate",
             DialogKind::ColumnEditor => "Insert",
             DialogKind::Preferences => "OK",
+            DialogKind::RunMacroDialog => "Run",
+            DialogKind::SaveMacroDialog => "Save",
+            DialogKind::Run => "Run",
+            DialogKind::SaveRunCommand => "Save",
         }
     }
 }
@@ -1474,6 +1629,33 @@ pub struct AppShell {
     fif_replace_results: Option<ReplaceInFilesRun>,
     /// The row highlighted in the document switcher dialog.
     switcher_selection: usize,
+    /// The macro recording in progress: `Some` from Start Recording until
+    /// Stop Recording. Steps accumulate in recording order.
+    recording: Option<Vec<MacroStep>>,
+    /// The most recent completed recording, what Playback and the Run a
+    /// Macro dialog's "Current recorded macro" entry play.
+    recorded_macro: Option<Vec<MacroStep>>,
+    /// `true` while macro steps replay. Replayed edits are suppressed from
+    /// recording, exactly like the reference's `_playingBackMacro` guard.
+    playing_back: bool,
+    /// How many small programmatic edits to skip in the recorder: Insert
+    /// commands record themselves as command steps, so their text edits
+    /// (date-time expansion, path insertion) must not double-record as
+    /// typed steps.
+    suppress_typed_recording: u32,
+    /// The row highlighted in the Run a Macro dialog's macro list.
+    run_macro_selection: usize,
+    /// Whether the Run a Macro dialog plays until end of file instead of a
+    /// fixed number of times.
+    run_macro_until_eof: bool,
+    /// The Run a Macro dialog's repeat count.
+    run_macro_times_input: Entity<InputState>,
+    /// The Save Macro dialog's name field.
+    save_macro_name_input: Entity<InputState>,
+    /// The Run prompt's command line.
+    run_command_input: Entity<InputState>,
+    /// The Save Command dialog's name field.
+    run_command_name_input: Entity<InputState>,
     dialog: Option<DialogKind>,
     preferences: Preferences,
     session: SessionState,
@@ -1533,6 +1715,13 @@ impl AppShell {
             cx.new(|cx| InputState::new(window, cx).placeholder("Recent files limit"));
         let prefs_interval_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Snapshot interval (seconds)"));
+        let run_macro_times_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Times to run"));
+        let save_macro_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Macro name"));
+        let run_command_input = cx.new(|cx| InputState::new(window, cx).placeholder("Command"));
+        let run_command_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Command name"));
         let menu_bar = AppMenuBar::new(cx);
 
         // Watches the open files for changes made outside the editor: the
@@ -1577,6 +1766,16 @@ impl AppShell {
             fif_find_results: None,
             fif_replace_results: None,
             switcher_selection: 0,
+            recording: None,
+            recorded_macro: None,
+            playing_back: false,
+            suppress_typed_recording: 0,
+            run_macro_selection: 0,
+            run_macro_until_eof: false,
+            run_macro_times_input,
+            save_macro_name_input,
+            run_command_input,
+            run_command_name_input,
             dialog: None,
             preferences,
             session,
@@ -1732,6 +1931,8 @@ impl AppShell {
 
         let census = census_for(editor.read(cx).text());
         let stats = document_stats(editor.read(cx).text());
+        let macro_snapshot_rope = editor.read(cx).text().clone();
+        let macro_snapshot_selection = editor.read(cx).selected_range();
         DocumentTab {
             editor,
             document: startup.opened.clone(),
@@ -1750,6 +1951,8 @@ impl AppShell {
             mark_decorations: None,
             brace_decorations: None,
             brace_pair: None,
+            macro_snapshot_rope,
+            macro_snapshot_selection,
         }
     }
 
@@ -1784,6 +1987,16 @@ impl AppShell {
                     }
                 }
                 cx.notify();
+            },
+        )
+        .detach();
+        // The macro recorder: every edit event carries the precise byte
+        // ranges of what was removed and inserted, so typed steps are
+        // classified without diffing guesses.
+        cx.subscribe(
+            &editor,
+            |this: &mut Self, editor, event: &InputEditsEvent, cx: &mut Context<Self>| {
+                this.observe_macro_edits(&editor, event, cx);
             },
         )
         .detach();
@@ -1909,6 +2122,8 @@ impl AppShell {
                         mark_decorations: None,
                         brace_decorations: None,
                         brace_pair: None,
+                        macro_snapshot_rope: Rope::from_str(""),
+                        macro_snapshot_selection: 0..0,
                     })
                 };
                 let opened = OpenedDocument {
@@ -2033,6 +2248,13 @@ impl AppShell {
         // The buffer content was replaced from disk, so any snapshot of
         // the previous content is stale.
         self.discard_tab_snapshot(index);
+        // The macro recorder's diff baseline follows the swap explicitly:
+        // a freshly built tab is not subscribed yet, so it would otherwise
+        // keep an empty baseline and misclassify the first typed edit.
+        let rope = self.tabs[index].editor.read(cx).text().clone();
+        let selection = self.tabs[index].editor.read(cx).selected_range();
+        self.tabs[index].macro_snapshot_rope = rope;
+        self.tabs[index].macro_snapshot_selection = selection;
         cx.notify();
     }
 
@@ -4147,10 +4369,7 @@ impl AppShell {
         self.sync_session();
         // The recent list the File menu shows comes from the session; a
         // change must rebuild the menus before the next time the user looks.
-        let recent = self.session.recent_files.clone();
-        install_menus(&recent, cx);
-        self.menu_bar.update(cx, |bar, cx| bar.reload(cx));
-        cx.notify();
+        self.refresh_menus(cx);
     }
 
     /// Reopens the most recent entry of the recent list (the reference's
@@ -4189,10 +4408,7 @@ impl AppShell {
         }
         self.session.recent_files.clear();
         self.sync_session();
-        let recent = self.session.recent_files.clone();
-        install_menus(&recent, cx);
-        self.menu_bar.update(cx, |bar, cx| bar.reload(cx));
-        cx.notify();
+        self.refresh_menus(cx);
     }
 
     /// Opens the Preferences dialog, seeding every field from the current
@@ -4620,6 +4836,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.record_command_step(text_operation_into_macro(operation), window, cx);
         let rope = self.editor().read(cx).text().clone();
         let next = operation.apply(&rope);
         if next == rope.slice(0..rope.len()) {
@@ -4727,6 +4944,13 @@ impl AppShell {
     /// restored over the converted region afterwards, as the reference
     /// keeps the converted text selected.
     fn run_case_operation(&mut self, kind: CaseKind, window: &mut Window, cx: &mut Context<Self>) {
+        self.record_command_step(
+            MacroCommand::Case {
+                case: case_kind_into_macro(kind),
+            },
+            window,
+            cx,
+        );
         let editor = self.editor().read(cx);
         let range = editor.selected_range();
         if range.is_empty() {
@@ -4752,6 +4976,7 @@ impl AppShell {
     /// Runs a sort or order command (lexicographic, integer, length,
     /// reverse, shuffle) over the scoped line range.
     fn run_sort(&mut self, options: SortOptions, window: &mut Window, cx: &mut Context<Self>) {
+        self.record_command_step(sort_options_into_macro(&options), window, cx);
         let scope = self.operation_scope(cx);
         let restore = self.apply_scoped(&scope, |text| sort_lines(text, &options), window, cx);
         if let Some(new_range) = restore {
@@ -4774,6 +4999,17 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.record_command_step(
+            MacroCommand::DecimalSort {
+                order: sort_order_into_macro(order),
+                separator: match separator {
+                    DecimalSeparator::Dot => DecimalSeparatorKind::Dot,
+                    DecimalSeparator::Comma => DecimalSeparatorKind::Comma,
+                },
+            },
+            window,
+            cx,
+        );
         let rope = self.editor().read(cx).text().clone();
         let scope = self.operation_scope(cx);
         let (start, end, from_line) = match &scope {
@@ -4831,6 +5067,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.record_command_step(line_operation_into_macro(&operation), window, cx);
         let scope = self.operation_scope(cx);
         let (from_line, to_line) = match &scope {
             Scope::Whole => {
@@ -4929,6 +5166,15 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.record_command_step(
+            if consecutive_only {
+                MacroCommand::RemoveConsecutiveDuplicateLines
+            } else {
+                MacroCommand::RemoveDuplicateLines
+            },
+            window,
+            cx,
+        );
         let scope = self.operation_scope(cx);
         if let Some(new_range) = self.apply_scoped(
             &scope,
@@ -4951,6 +5197,7 @@ impl AppShell {
     /// preference. The selection covers the indented region afterwards, so
     /// another indent command can run on the same block immediately.
     fn run_indent(&mut self, increase: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.record_command_step(MacroCommand::Indent { increase }, window, cx);
         let scope = self.operation_scope(cx);
         let (from_line, to_line) = match &scope {
             Scope::Whole => {
@@ -5007,6 +5254,7 @@ impl AppShell {
     /// A document without a language has no token to insert, so the
     /// command reports that instead of guessing.
     fn run_comment_toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.record_command_step(MacroCommand::ToggleLineComment, window, cx);
         let Some(language) = self.tab().language() else {
             report_info(
                 "Toggle Line Comment",
@@ -5048,6 +5296,19 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.record_command_step(
+            MacroCommand::TabSpace {
+                conversion: if to_spaces {
+                    TabSpaceOp::TabToSpace
+                } else if leading_only {
+                    TabSpaceOp::SpaceToTabLeading
+                } else {
+                    TabSpaceOp::SpaceToTabAll
+                },
+            },
+            window,
+            cx,
+        );
         let width = usize::from(self.preferences.editor.tab_size);
         let rope = self.editor().read(cx).text().clone();
         let next = if to_spaces {
@@ -5142,9 +5403,20 @@ impl AppShell {
     }
 
     /// Inserts `text` at the cursor as one undoable edit.
+    ///
+    /// The edit is flagged for the macro recorder: insert commands record
+    /// themselves as command steps, so their produced text must not also
+    /// record as a typed step.
     fn insert_at_cursor(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {
             return;
+        }
+        // Only a live recording needs the skip: the command records itself
+        // as a step, so its text edit must not also record as typed. During
+        // playback the recorder is off anyway, and a stale counter would
+        // otherwise swallow the first typed edit after recording starts.
+        if self.recording.is_some() {
+            self.suppress_typed_recording += 1;
         }
         self.editor().update(cx, |state, cx| {
             state.insert(text, window, cx);
@@ -5157,6 +5429,14 @@ impl AppShell {
     /// `short` follows the reference's time-first default (and Microsoft
     /// Notepad's F5 result); `long` spells out the weekday, month, and day.
     fn insert_date_time(&mut self, long: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.record_command_step(
+            MacroCommand::InsertDateTime {
+                long,
+                customized: false,
+            },
+            window,
+            cx,
+        );
         let now = Local::now();
         let text = if long {
             long_date_time(&now)
@@ -5169,6 +5449,14 @@ impl AppShell {
     /// Inserts the current local time and date expanded from the saved
     /// strftime-style pattern.
     fn insert_custom_date_time(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.record_command_step(
+            MacroCommand::InsertDateTime {
+                long: false,
+                customized: true,
+            },
+            window,
+            cx,
+        );
         let pattern = self.preferences.general.date_time_format.clone();
         if pattern.trim().is_empty() {
             return;
@@ -5185,6 +5473,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.record_command_step(MacroCommand::InsertFilePath { name_only }, window, cx);
         let Some(path) = self.opened().map(|document| document.path.clone()) else {
             return;
         };
@@ -5264,6 +5553,798 @@ impl AppShell {
         }
     }
 
+    /// Rebuilds the menu bar from the shell's dynamic state: the recent
+    /// list, the macro recording state, the saved macros, and the saved
+    /// Run commands.
+    fn refresh_menus(&mut self, cx: &mut Context<Self>) {
+        let state = MenuBarState {
+            recent_files: self.session.recent_files.clone(),
+            recording_macro: self.recording.is_some(),
+            has_recorded_macro: self
+                .recorded_macro
+                .as_ref()
+                .is_some_and(|steps| !steps.is_empty()),
+            macros: self.preferences.automation.macros.clone(),
+            run_commands: self.preferences.automation.run_commands.clone(),
+        };
+        install_menus(state, cx);
+        self.menu_bar.update(cx, |bar, cx| bar.reload(cx));
+        cx.notify();
+    }
+
+    // ---- Macro recording and playback ---------------------------------
+
+    /// Starts or stops macro recording, the reference's single toggle slot:
+    /// starting clears the recording buffer, stopping keeps the recorded
+    /// steps for Playback and the Run a Macro dialog.
+    fn toggle_macro_recording(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(finished) = self.recording.take() {
+            self.recorded_macro = Some(finished);
+        } else {
+            self.recording = Some(Vec::new());
+        }
+        self.refresh_menus(cx);
+    }
+
+    /// Records one menu command step while a recording is active. The
+    /// reference records the command id and re-executes it at playback, so
+    /// effects like date-time insertion expand at playback time; this does
+    /// the same by identity.
+    fn record_command_step(
+        &mut self,
+        command: MacroCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(steps) = self.recording.as_mut() else {
+            return;
+        };
+        if steps.len() < MACRO_STEPS_MAX {
+            steps.push(MacroStep::Command { command });
+            return;
+        }
+        self.recording = None;
+        report_info(
+            "Macro Recording",
+            "The recording reached its step limit and stopped.",
+            window,
+            cx,
+        );
+        self.refresh_menus(cx);
+    }
+
+    /// Updates the per-tab recorder bookkeeping and classifies the event's
+    /// edits into typed macro steps.
+    ///
+    /// Recording skips: replayed edits (`playing_back`), programmatic
+    /// content swaps (`restoring`), suppressed command effects (the insert
+    /// commands record themselves as command steps), and full-document
+    /// replacements (every command-driven edit goes through the undoable
+    /// whole-buffer path).
+    fn observe_macro_edits(
+        &mut self,
+        editor: &Entity<EditorState>,
+        event: &InputEditsEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let edited_entity = editor.entity_id();
+        let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.editor.entity_id() == edited_entity)
+        else {
+            return;
+        };
+
+        // Bookkeeping runs whether or not a recording is active, so the
+        // diff baseline stays correct across suppressed edits.
+        let selection = editor.read(cx).selected_range();
+        let final_rope = editor.read(cx).text().clone();
+        let previous_rope =
+            std::mem::replace(&mut self.tabs[index].macro_snapshot_rope, final_rope);
+        let previous_selection =
+            std::mem::replace(&mut self.tabs[index].macro_snapshot_selection, selection);
+
+        if self.recording.is_none() || self.playing_back || self.restoring {
+            return;
+        }
+        if self.suppress_typed_recording > 0 {
+            self.suppress_typed_recording -= 1;
+            return;
+        }
+
+        let mut before = previous_rope;
+        let mut steps: Vec<MacroStep> = Vec::new();
+        for (edit, after) in event.edits() {
+            // Full-document replacements come from the command paths and
+            // programmatic content swaps; on an empty buffer a command edit
+            // is indistinguishable from typing and may record — a known,
+            // harmless edge (commands on empty documents are mostly no-ops).
+            if edit.start_byte == 0 && edit.old_end_byte == before.len() && before.len() > 0 {
+                before = after.clone();
+                continue;
+            }
+            let removed = if edit.old_end_byte > edit.start_byte {
+                before.slice(edit.start_byte..edit.old_end_byte).to_string()
+            } else {
+                String::new()
+            };
+            let inserted = if edit.new_end_byte > edit.start_byte {
+                after.slice(edit.start_byte..edit.new_end_byte).to_string()
+            } else {
+                String::new()
+            };
+            if let Some(step) = classify_typed_step(&previous_selection, edit, &removed, &inserted)
+            {
+                steps.push(step);
+            }
+            before = after.clone();
+        }
+        if steps.is_empty() {
+            return;
+        }
+        if let Some(recording) = self.recording.as_mut() {
+            let room = MACRO_STEPS_MAX.saturating_sub(recording.len());
+            recording.extend(steps.into_iter().take(room));
+        }
+    }
+
+    /// Plays the most recent completed recording once (Macro → Playback).
+    /// Like the reference's IDM_MACRO_PLAYBACKRECORDEDMACRO, playback only
+    /// runs when a recording is not in progress.
+    fn playback_recorded_macro(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.recording.is_some() {
+            return;
+        }
+        let Some(steps) = self.recorded_macro.clone() else {
+            return;
+        };
+        self.playback_with_plan(&steps, PlaybackPlan::Times(1), window, cx);
+    }
+
+    /// Plays a macro saved by name, chosen from the Macro menu.
+    fn playback_named_macro(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.recording.is_some() {
+            return;
+        }
+        let Some(entry) = self
+            .preferences
+            .automation
+            .macros
+            .iter()
+            .find(|macro_entry| macro_entry.name == name)
+        else {
+            return;
+        };
+        let steps = entry.steps.clone();
+        self.playback_with_plan(&steps, PlaybackPlan::Times(1), window, cx);
+    }
+
+    /// The selectable entries of the Run a Macro dialog, in order: the
+    /// current recorded macro first (when one is waiting), then the saved
+    /// macros. Mirrors the reference's macro combo, which prepends
+    /// "Current recorded macro" when a stopped recording exists.
+    fn run_macro_entries(&self) -> Vec<(String, Vec<MacroStep>)> {
+        let mut entries = Vec::new();
+        if let Some(steps) = &self.recorded_macro
+            && !steps.is_empty()
+        {
+            entries.push(("Current recorded macro".to_string(), steps.clone()));
+        }
+        for macro_entry in &self.preferences.automation.macros {
+            entries.push((macro_entry.name.clone(), macro_entry.steps.clone()));
+        }
+        entries
+    }
+
+    /// Opens the Run a Macro Multiple Times dialog. Like the reference's
+    /// IDM_MACRO_RUNMULTIMACRODLG, the dialog only opens while a recording
+    /// is not running.
+    fn open_run_macro_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.recording.is_some() {
+            return;
+        }
+        self.run_macro_selection = 0;
+        self.run_macro_until_eof = false;
+        self.run_macro_times_input.update(cx, |state, cx| {
+            state.set_value("1", window, cx);
+        });
+        self.dialog = Some(DialogKind::RunMacroDialog);
+        cx.notify();
+    }
+
+    /// Runs the dialog-selected macro with the dialog-selected plan.
+    fn confirm_run_macro_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut entries = self.run_macro_entries();
+        if entries.is_empty() {
+            return;
+        }
+        let selection = self.run_macro_selection.min(entries.len() - 1);
+        let (_, steps) = entries.remove(selection);
+        let plan = if self.run_macro_until_eof {
+            PlaybackPlan::UntilEndOfFile
+        } else {
+            let raw = self
+                .run_macro_times_input
+                .read(cx)
+                .value()
+                .trim()
+                .to_string();
+            let times = raw
+                .parse::<u32>()
+                .ok()
+                .filter(|times| *times >= 1)
+                .unwrap_or(1);
+            PlaybackPlan::Times(times)
+        };
+        self.playback_with_plan(&steps, plan, window, cx);
+    }
+
+    /// Opens the Save Currently Recorded Macro prompt.
+    fn open_save_macro_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.recording.is_some() {
+            report_info(
+                "Save Currently Recorded Macro",
+                "Stop recording before saving the macro.",
+                window,
+                cx,
+            );
+            return;
+        }
+        let has_recording = self
+            .recorded_macro
+            .as_ref()
+            .is_some_and(|steps| !steps.is_empty());
+        if !has_recording {
+            report_info(
+                "Save Currently Recorded Macro",
+                "Record a macro first (Macro → Start Recording).",
+                window,
+                cx,
+            );
+            return;
+        }
+        self.save_macro_name_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.dialog = Some(DialogKind::SaveMacroDialog);
+        self.save_macro_name_input
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Saves the recorded macro under the prompt's name and rebuilds the
+    /// Macro menu. Re-saving a name replaces the older macro, like editing
+    /// an entry in the reference's macro list.
+    fn confirm_save_macro_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self
+            .save_macro_name_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        if name.is_empty() {
+            return;
+        }
+        let Some(steps) = self.recorded_macro.clone() else {
+            return;
+        };
+        if steps.is_empty() {
+            return;
+        }
+        if self.preferences.automation.macros.len() >= MACROS_MAX {
+            report_problem(
+                "Save Currently Recorded Macro",
+                "The saved-macro list is full.",
+                window,
+                cx,
+            );
+            return;
+        }
+        self.preferences
+            .automation
+            .macros
+            .retain(|macro_entry| macro_entry.name != name);
+        self.preferences
+            .automation
+            .macros
+            .push(MacroEntry { name, steps });
+        self.persist_preferences();
+        self.refresh_menus(cx);
+    }
+
+    /// Deletes every saved macro, the reference's Clear Recorded Macros
+    /// command (which also deletes without a confirmation prompt).
+    fn clear_recorded_macros(&mut self, cx: &mut Context<Self>) {
+        if self.preferences.automation.macros.is_empty() {
+            return;
+        }
+        self.preferences.automation.macros.clear();
+        self.persist_preferences();
+        self.refresh_menus(cx);
+    }
+
+    /// Plays `steps` back under `plan`.
+    fn playback_with_plan(
+        &mut self,
+        steps: &[MacroStep],
+        plan: PlaybackPlan,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if steps.is_empty() {
+            return;
+        }
+        match plan {
+            PlaybackPlan::Times(times) => {
+                for _ in 0..times {
+                    self.playback_steps(steps, window, cx);
+                }
+            }
+            PlaybackPlan::UntilEndOfFile => {
+                self.playback_until_eof(steps, window, cx);
+            }
+        }
+    }
+
+    /// One pass of the macro's steps over the active document.
+    fn playback_steps(&mut self, steps: &[MacroStep], window: &mut Window, cx: &mut Context<Self>) {
+        self.playing_back = true;
+        for step in steps {
+            self.playback_step(step, window, cx);
+        }
+        self.playing_back = false;
+    }
+
+    /// Runs the macro repeatedly until it stops advancing the caret through
+    /// the document, porting the reference's WM_MACRODLGRUNMACRO loop: the
+    /// loop ends when the current line stops moving (with no lines removed)
+    /// or when the movement direction flips on a document that is not
+    /// shrinking. The iteration backstop is this port's addition; the
+    /// reference relies on its heuristics alone.
+    fn playback_until_eof(
+        &mut self,
+        steps: &[MacroStep],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        const MAX_ITERATIONS: u64 = 100_000;
+        let mut counter: u64 = 0;
+        let mut last_line = self.document_last_line(cx) as i64;
+        let mut curr_line = self.cursor_line(cx) as i64;
+        let mut delta_last_line: i64 = 0;
+        let mut delta_curr_line: i64 = 0;
+        let mut cursor_moved_up = false;
+        loop {
+            self.playback_steps(steps, window, cx);
+            counter += 1;
+            if counter > 2 && cursor_moved_up != (delta_curr_line < 0) && delta_last_line >= 0 {
+                break;
+            }
+            cursor_moved_up = delta_curr_line < 0;
+            let new_last_line = self.document_last_line(cx) as i64;
+            let new_curr_line = self.cursor_line(cx) as i64;
+            delta_last_line = new_last_line - last_line;
+            delta_curr_line = new_curr_line - curr_line;
+            if delta_curr_line == 0 && delta_last_line >= 0 {
+                break;
+            }
+            // Update the line count only while the document is shrinking;
+            // otherwise a growing document could loop forever.
+            if delta_last_line < delta_curr_line {
+                last_line += delta_last_line;
+            }
+            curr_line += delta_curr_line;
+            if curr_line > last_line
+                || curr_line < 0
+                || (delta_curr_line == 0
+                    && curr_line == 0
+                    && (delta_last_line >= 0 || cursor_moved_up))
+            {
+                break;
+            }
+            if counter >= MAX_ITERATIONS {
+                break;
+            }
+        }
+    }
+
+    /// The active document's last line index, the core's real line count
+    /// minus one (0 for an empty document, matching a one-line buffer).
+    fn document_last_line(&self, cx: &Context<Self>) -> usize {
+        let lines = line_count(self.editor().read(cx).text());
+        lines.saturating_sub(1)
+    }
+
+    /// Replays one macro step against the active document.
+    fn playback_step(&mut self, step: &MacroStep, window: &mut Window, cx: &mut Context<Self>) {
+        match step {
+            MacroStep::ReplaceSelection { text } => {
+                // `replace` deletes the current selection when there is
+                // one, or inserts at the caret when there is not — the
+                // SCI_REPLACESEL semantics the step records.
+                self.editor().update(cx, |state, cx| {
+                    state.replace(text.clone(), window, cx);
+                });
+                cx.notify();
+            }
+            MacroStep::Backspace { count } => self.delete_relative(*count, true, window, cx),
+            MacroStep::DeleteForward { count } => self.delete_relative(*count, false, window, cx),
+            MacroStep::DeleteSelection => self.delete_current_selection(window, cx),
+            MacroStep::Command { command } => self.playback_command(*command, window, cx),
+        }
+    }
+
+    /// Deletes `count` characters before (Backspace) or after (Delete) the
+    /// caret. A selection deletes the selection instead, the way the
+    /// reference's SCI_DELETEBACK and SCI_CLEAR do.
+    fn delete_relative(
+        &mut self,
+        count: u32,
+        backward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selection = self.editor().read(cx).selected_range();
+        if selection.start != selection.end {
+            self.delete_current_selection(window, cx);
+            return;
+        }
+        let rope = self.editor().read(cx).text().clone();
+        let caret = selection.start;
+        let (start, end) = if backward {
+            let caret_char = rope.byte_to_char_idx(caret);
+            let target = caret_char.saturating_sub(count as usize);
+            (rope.char_to_byte_idx(target), caret)
+        } else {
+            let caret_char = rope.byte_to_char_idx(caret);
+            let target = (caret_char + count as usize).min(rope.len_chars());
+            (caret, rope.char_to_byte_idx(target))
+        };
+        if start == end {
+            return;
+        }
+        let mut next = String::with_capacity(rope.len() - (end - start));
+        next.push_str(&rope.slice(0..start).to_string());
+        next.push_str(&rope.slice(end..rope.len()).to_string());
+        self.editor().update(cx, |state, cx| {
+            state.replace_all(next, window, cx);
+            state.set_selected_range(start..start, cx);
+        });
+        cx.notify();
+    }
+
+    /// Deletes the current selection; a no-op when the selection is empty.
+    fn delete_current_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selection = self.editor().read(cx).selected_range();
+        if selection.start == selection.end {
+            return;
+        }
+        let rope = self.editor().read(cx).text().clone();
+        let mut next = String::with_capacity(rope.len() - (selection.end - selection.start));
+        next.push_str(&rope.slice(0..selection.start).to_string());
+        next.push_str(&rope.slice(selection.end..rope.len()).to_string());
+        self.editor().update(cx, |state, cx| {
+            state.replace_all(next, window, cx);
+            state.set_selected_range(selection.start..selection.start, cx);
+        });
+        cx.notify();
+    }
+
+    /// Re-runs a recorded menu command. The commands replay through the
+    /// same handlers the menu actions use, so their behaviour — including
+    /// re-expanding date-time strings and applying the current
+    /// preferences — matches a fresh invocation.
+    fn playback_command(
+        &mut self,
+        command: MacroCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match command {
+            MacroCommand::Case { case } => {
+                self.run_case_operation(case_kind_from_macro(case), window, cx);
+            }
+            MacroCommand::Text { text } => {
+                self.run_text_operation(text_operation_from_macro(text), window, cx);
+            }
+            MacroCommand::ConvertEndings { line_ending } => {
+                let ending = match line_ending {
+                    LineEndingKind::Lf => LineEnding::Lf,
+                    LineEndingKind::Crlf => LineEnding::Crlf,
+                    LineEndingKind::Cr => LineEnding::Cr,
+                };
+                self.run_text_operation(TextOperation::ConvertEndings(ending), window, cx);
+            }
+            MacroCommand::Sort {
+                order,
+                mode,
+                case_insensitive,
+            } => {
+                self.run_sort(
+                    sort_options_from_macro(order, mode, case_insensitive),
+                    window,
+                    cx,
+                );
+            }
+            MacroCommand::DecimalSort { order, separator } => {
+                self.run_decimal_sort(
+                    sort_order_from_macro(order),
+                    match separator {
+                        DecimalSeparatorKind::Dot => DecimalSeparator::Dot,
+                        DecimalSeparatorKind::Comma => DecimalSeparator::Comma,
+                    },
+                    window,
+                    cx,
+                );
+            }
+            MacroCommand::ReverseLineOrder => {
+                self.run_sort(
+                    SortOptions {
+                        mode: SortMode::Reverse,
+                        ..SortOptions::default()
+                    },
+                    window,
+                    cx,
+                );
+            }
+            MacroCommand::ShuffleLines => {
+                self.run_sort(
+                    SortOptions {
+                        mode: SortMode::Random,
+                        seed: random_seed(),
+                        ..SortOptions::default()
+                    },
+                    window,
+                    cx,
+                );
+            }
+            MacroCommand::RemoveDuplicateLines => self.run_remove_duplicates(false, window, cx),
+            MacroCommand::RemoveConsecutiveDuplicateLines => {
+                self.run_remove_duplicates(true, window, cx);
+            }
+            MacroCommand::Line { line } => {
+                self.run_line_operation(line_operation_from_macro(line), window, cx);
+            }
+            MacroCommand::Indent { increase } => self.run_indent(increase, window, cx),
+            MacroCommand::ToggleLineComment => self.run_comment_toggle(window, cx),
+            MacroCommand::TabSpace { conversion } => {
+                let (leading_only, to_spaces) = match conversion {
+                    TabSpaceOp::TabToSpace => (false, true),
+                    TabSpaceOp::SpaceToTabAll => (false, false),
+                    TabSpaceOp::SpaceToTabLeading => (true, false),
+                };
+                self.run_tab_conversion(leading_only, to_spaces, window, cx);
+            }
+            MacroCommand::InsertDateTime { long, customized } => {
+                if customized {
+                    self.insert_custom_date_time(window, cx);
+                } else {
+                    self.insert_date_time(long, window, cx);
+                }
+            }
+            MacroCommand::InsertFilePath { name_only } => {
+                self.insert_document_path(name_only, window, cx);
+            }
+            MacroCommand::GoToLine { line } => self.playback_goto_line(line, window, cx),
+        }
+    }
+
+    /// Jumps the caret to the recorded 1-based line, clamped like Go to
+    /// Line.
+    fn playback_goto_line(&mut self, line: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let line_count = self.editor().read(cx).text().lines_len();
+        let line = (line.max(1) as usize - 1).min(line_count.saturating_sub(1)) as u32;
+        self.editor().update(cx, |state, cx| {
+            state.set_cursor_position(Position { line, character: 0 }, window, cx);
+        });
+        cx.notify();
+    }
+
+    // ---- Run menu ------------------------------------------------------
+
+    /// Opens the Run prompt (F5), prefilled with the most recent command
+    /// like the reference's combo opens on the last run.
+    fn open_run_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let last = self
+            .preferences
+            .automation
+            .run_history
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        self.run_command_input.update(cx, |state, cx| {
+            state.set_value(last, window, cx);
+        });
+        self.dialog = Some(DialogKind::Run);
+        self.run_command_input
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Runs the prompt's command line.
+    fn confirm_run_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let command = self.run_command_input.read(cx).value().trim().to_string();
+        if command.is_empty() {
+            return;
+        }
+        self.execute_run_command_line(&command, window, cx);
+    }
+
+    /// The Run prompt's "Save…" button: switches to the Save Command
+    /// prompt with the typed command still in place.
+    fn switch_to_save_run_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let command = self.run_command_input.read(cx).value().trim().to_string();
+        if command.is_empty() {
+            report_info("Save Command", "Type the command to run first.", window, cx);
+            return;
+        }
+        self.run_command_name_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.dialog = Some(DialogKind::SaveRunCommand);
+        self.run_command_name_input
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Saves the Run prompt's command under the prompt's name and rebuilds
+    /// the Run menu. Re-saving a name replaces the older command.
+    fn confirm_save_run_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self
+            .run_command_name_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        let command = self.run_command_input.read(cx).value().trim().to_string();
+        if name.is_empty() || command.is_empty() {
+            return;
+        }
+        if self.preferences.automation.run_commands.len() >= RUN_COMMANDS_MAX {
+            report_problem(
+                "Save Command",
+                "The saved-command list is full.",
+                window,
+                cx,
+            );
+            return;
+        }
+        self.preferences
+            .automation
+            .run_commands
+            .retain(|entry| entry.name != name);
+        self.preferences
+            .automation
+            .run_commands
+            .push(RunCommandEntry { name, command });
+        self.persist_preferences();
+        self.refresh_menus(cx);
+    }
+
+    /// Runs a command saved by name, chosen from the Run menu.
+    fn execute_named_run_command(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(entry) = self
+            .preferences
+            .automation
+            .run_commands
+            .iter()
+            .find(|entry| entry.name == name)
+        else {
+            return;
+        };
+        let command = entry.command.clone();
+        self.execute_run_command_line(&command, window, cx);
+    }
+
+    /// Expands the command's `$(...)` variables, remembers it in the run
+    /// history, splits it into program and arguments, and launches it.
+    /// Launch failures report the command and the reason, the way the
+    /// reference's ShellExecute error box does.
+    fn execute_run_command_line(
+        &mut self,
+        command_line: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.preferences
+            .automation
+            .remember_run(command_line.to_string());
+        self.persist_preferences();
+
+        let context = self.run_variable_context(cx);
+        let expanded = expand_run_variables(command_line, &context);
+        let (program, arguments) = split_run_command(&expanded);
+        let mut command = build_run_command(&program, &arguments);
+        match command.spawn() {
+            Ok(_) => {}
+            Err(error) => {
+                report_problem(
+                    "Run Command",
+                    &format!(
+                        "The command could not be executed.\n----------\nCommand: {program}\nArguments: {arguments}\n{error}"
+                    ),
+                    window,
+                    cx,
+                );
+            }
+        }
+    }
+
+    /// Deletes every saved Run command. The reference deletes commands
+    /// through the Shortcut Mapper; this management command stands in
+    /// until that dialog exists.
+    fn clear_run_commands(&mut self, cx: &mut Context<Self>) {
+        if self.preferences.automation.run_commands.is_empty() {
+            return;
+        }
+        self.preferences.automation.run_commands.clear();
+        self.persist_preferences();
+        self.refresh_menus(cx);
+    }
+
+    /// The document state the Run variables expand from, gathered once per
+    /// execution.
+    fn run_variable_context(&self, cx: &Context<Self>) -> RunVariableContext {
+        let editor = self.editor().read(cx);
+        let rope = editor.text();
+        let path = self.opened().map(|document| document.path.clone());
+        let full_path = path
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let current_dir = path
+            .as_ref()
+            .and_then(|path| path.parent())
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let file_name = path
+            .as_ref()
+            .map(|path| file_name_of(path))
+            .unwrap_or_default();
+        let name_part = path
+            .as_ref()
+            .and_then(|path| path.file_stem())
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let ext_part = path
+            .as_ref()
+            .and_then(|path| path.extension())
+            .map(|extension| extension.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let selection = editor.selected_range();
+        let current_word = if selection.start != selection.end && selection.end <= rope.len() {
+            rope.slice(selection.start..selection.end).to_string()
+        } else {
+            rope.word_at(selection.start.min(rope.len()))
+        };
+        let npp_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        let line = self.cursor_line(cx);
+        let current_line = line + 1;
+        let current_column = editor.cursor_position().character as usize + 1;
+        let current_linestr = rope.slice_line(line).to_string();
+        RunVariableContext {
+            full_path,
+            current_dir,
+            file_name,
+            name_part,
+            ext_part,
+            current_word,
+            npp_dir,
+            current_line,
+            current_column,
+            current_linestr,
+        }
+    }
+
     /// Shows the path prompt for `kind`, pre-filling Save As with the
     /// active tab's current path when there is one.
     fn start_dialog(&mut self, kind: DialogKind, window: &mut Window, cx: &mut Context<Self>) {
@@ -5295,6 +6376,10 @@ impl AppShell {
             DialogKind::Preferences => self.confirm_preferences(window, cx),
             DialogKind::FindInFiles => self.confirm_find_in_files(window, cx),
             DialogKind::ReplaceInFiles => self.confirm_replace_in_files(window, cx),
+            DialogKind::RunMacroDialog => self.confirm_run_macro_dialog(window, cx),
+            DialogKind::SaveMacroDialog => self.confirm_save_macro_dialog(window, cx),
+            DialogKind::Run => self.confirm_run_dialog(window, cx),
+            DialogKind::SaveRunCommand => self.confirm_save_run_command(window, cx),
             DialogKind::DocumentSwitcher => {
                 let index = self
                     .switcher_selection
@@ -5372,6 +6457,10 @@ impl AppShell {
             Some(DialogKind::CountAll) => Input::new(&self.count_input),
             Some(DialogKind::MarkAll) => Input::new(&self.mark_input),
             Some(DialogKind::GenerateHash(_)) => Input::new(&self.hash_input),
+            Some(DialogKind::RunMacroDialog) => Input::new(&self.run_macro_times_input),
+            Some(DialogKind::SaveMacroDialog) => Input::new(&self.save_macro_name_input),
+            Some(DialogKind::Run) => Input::new(&self.run_command_input),
+            Some(DialogKind::SaveRunCommand) => Input::new(&self.run_command_name_input),
             _ => Input::new(&self.path_input),
         }
     }
@@ -5402,14 +6491,15 @@ impl AppShell {
     /// document. Column 0 keeps Notepad++'s go-to-line behaviour.
     fn goto_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let raw = self.goto_input.read(cx).value().trim().to_string();
-        let Ok(line_number) = raw.parse::<usize>() else {
+        let Ok(line_number) = raw.parse::<u32>() else {
             self.dialog = None;
             cx.notify();
             return;
         };
         self.dialog = None;
+        self.record_command_step(MacroCommand::GoToLine { line: line_number }, window, cx);
         let line_count = self.editor().read(cx).text().lines_len();
-        let line = (line_number.max(1) - 1).min(line_count.saturating_sub(1)) as u32;
+        let line = (line_number.max(1) as usize - 1).min(line_count.saturating_sub(1)) as u32;
         self.editor().update(cx, |state, cx| {
             state.set_cursor_position(Position { line, character: 0 }, window, cx);
         });
@@ -5842,6 +6932,151 @@ impl AppShell {
                         .into_any_element(),
                 ]
             }
+            Some(DialogKind::RunMacroDialog) => {
+                let entries = self.run_macro_entries();
+                let selected = self
+                    .run_macro_selection
+                    .min(entries.len().saturating_sub(1));
+                let rows: Vec<AnyElement> = entries
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (label, _))| {
+                        let chosen = index == selected;
+                        let row = div()
+                            .id(SharedString::from(format!("run-macro-{index}")))
+                            .px_2()
+                            .py_1()
+                            .text_size(px(13.))
+                            .text_color(cx.theme().foreground)
+                            .cursor_pointer()
+                            .child(if chosen {
+                                format!("▸ {label}")
+                            } else {
+                                format!("  {label}")
+                            });
+                        let row = if chosen {
+                            row.font_weight(FontWeight::MEDIUM)
+                        } else {
+                            row
+                        };
+                        row.on_click(cx.listener(move |this, _, _, cx| {
+                            this.run_macro_selection = index;
+                            cx.notify();
+                        }))
+                        .into_any_element()
+                    })
+                    .collect();
+
+                let mut fields = vec![
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_size(px(12.)).child("Macro to run"))
+                        .child(
+                            div()
+                                .id("run-macro-list")
+                                .max_h(px(220.))
+                                .overflow_y_scroll()
+                                .children(rows),
+                        )
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .child(
+                            Checkbox::new("run-macro-times")
+                                .label("Run multiple times")
+                                .checked(!self.run_macro_until_eof)
+                                .on_click(cx.listener(|this, picked: &bool, _, cx| {
+                                    // The two choices are exclusive, like a
+                                    // radio group.
+                                    if *picked {
+                                        this.run_macro_until_eof = false;
+                                        cx.notify();
+                                    }
+                                })),
+                        )
+                        .child(
+                            Checkbox::new("run-macro-eof")
+                                .label("Run until end of file")
+                                .checked(self.run_macro_until_eof)
+                                .on_click(cx.listener(|this, picked: &bool, _, cx| {
+                                    if *picked {
+                                        this.run_macro_until_eof = true;
+                                        cx.notify();
+                                    }
+                                })),
+                        )
+                        .into_any_element(),
+                ];
+                if !self.run_macro_until_eof {
+                    fields.push(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(div().text_size(px(12.)).child("Times"))
+                            .child(bordered(
+                                Input::new(&self.run_macro_times_input).into_any_element(),
+                            ))
+                            .into_any_element(),
+                    );
+                }
+                fields
+            }
+            Some(DialogKind::SaveMacroDialog) => vec![bordered(
+                Input::new(&self.save_macro_name_input).into_any_element(),
+            )],
+            Some(DialogKind::Run) => {
+                vec![
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_size(px(12.)).child("The Program to Run"))
+                        .child(bordered(
+                            Input::new(&self.run_command_input).into_any_element(),
+                        ))
+                        .into_any_element(),
+                    div()
+                        .text_size(px(11.))
+                        .opacity(0.7)
+                        .child(
+                            "Variables: $(FULL_CURRENT_PATH) $(CURRENT_DIRECTORY) $(FILE_NAME) \
+                             $(NAME_PART) $(EXT_PART) $(CURRENT_WORD) $(NPP_DIRECTORY) \
+                             $(CURRENT_LINE) $(CURRENT_COLUMN) $(CURRENT_LINESTR)",
+                        )
+                        .into_any_element(),
+                    div()
+                        .child(Button::new("run-save").label("Save…").on_click(cx.listener(
+                            |this, _, window, cx| {
+                                this.switch_to_save_run_command(window, cx);
+                            },
+                        )))
+                        .into_any_element(),
+                ]
+            }
+            Some(DialogKind::SaveRunCommand) => {
+                let command = self.run_command_input.read(cx).value().trim().to_string();
+                vec![
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_size(px(12.)).child("Command name"))
+                        .child(bordered(
+                            Input::new(&self.run_command_name_input).into_any_element(),
+                        ))
+                        .into_any_element(),
+                    div()
+                        .text_size(px(12.))
+                        .opacity(0.7)
+                        .child(format!("Command: {command}"))
+                        .into_any_element(),
+                ]
+            }
             _ => vec![bordered(self.dialog_input().into_any_element())],
         }
     }
@@ -5942,6 +7177,33 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, _: &OpenColumnEditor, window, cx| {
                 this.open_column_editor(window, cx)
             }))
+            .on_action(cx.listener(|this, _: &ToggleMacroRecording, window, cx| {
+                this.toggle_macro_recording(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PlaybackRecordedMacro, window, cx| {
+                this.playback_recorded_macro(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &RunAMacroDialog, window, cx| {
+                this.open_run_macro_dialog(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SaveCurrentMacroDialog, window, cx| {
+                this.open_save_macro_dialog(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &ClearRecordedMacros, _, cx| this.clear_recorded_macros(cx)),
+            )
+            .on_action(
+                cx.listener(|this, action: &PlaybackNamedMacro, window, cx| {
+                    this.playback_named_macro(&action.name, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &OpenRunDialog, window, cx| this.open_run_dialog(window, cx)),
+            )
+            .on_action(cx.listener(|this, action: &ExecuteRunCommand, window, cx| {
+                this.execute_named_run_command(&action.name, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ClearRunCommands, _, cx| this.clear_run_commands(cx)))
             .on_action(cx.listener(|this, _: &InsertDateTimeShort, window, cx| {
                 this.insert_date_time(false, window, cx)
             }))
@@ -6560,6 +7822,333 @@ fn language_for_path(path: &Path) -> Option<LanguageChoice> {
     })
 }
 
+// ---- Macro model conversions ------------------------------------------
+
+/// The document-core sort settings a recorded Sort step expands to.
+fn sort_options_from_macro(
+    order: SortOrderKind,
+    mode: SortModeKind,
+    case_insensitive: bool,
+) -> SortOptions {
+    SortOptions {
+        order: sort_order_from_macro(order),
+        mode: match mode {
+            SortModeKind::Lexicographic => SortMode::Lexicographic,
+            SortModeKind::Integer => SortMode::Integer,
+            SortModeKind::Length => SortMode::ByLength,
+        },
+        case_insensitive,
+        ..SortOptions::default()
+    }
+}
+
+fn sort_order_from_macro(order: SortOrderKind) -> SortOrder {
+    match order {
+        SortOrderKind::Ascending => SortOrder::Ascending,
+        SortOrderKind::Descending => SortOrder::Descending,
+    }
+}
+
+fn sort_order_into_macro(order: SortOrder) -> SortOrderKind {
+    match order {
+        SortOrder::Ascending => SortOrderKind::Ascending,
+        SortOrder::Descending => SortOrderKind::Descending,
+    }
+}
+
+/// The recorded Sort step a sort command produces. The reverse and shuffle
+/// modes record as their own commands, like the reference records their
+/// menu ids.
+fn sort_options_into_macro(options: &SortOptions) -> MacroCommand {
+    match options.mode {
+        SortMode::Reverse => MacroCommand::ReverseLineOrder,
+        SortMode::Random => MacroCommand::ShuffleLines,
+        SortMode::ByLength => MacroCommand::Sort {
+            order: sort_order_into_macro(options.order),
+            mode: SortModeKind::Length,
+            case_insensitive: false,
+        },
+        SortMode::Integer => MacroCommand::Sort {
+            order: sort_order_into_macro(options.order),
+            mode: SortModeKind::Integer,
+            case_insensitive: false,
+        },
+        SortMode::Lexicographic => MacroCommand::Sort {
+            order: sort_order_into_macro(options.order),
+            mode: SortModeKind::Lexicographic,
+            case_insensitive: options.case_insensitive,
+        },
+    }
+}
+
+fn case_kind_from_macro(case: CaseOp) -> CaseKind {
+    match case {
+        CaseOp::Upper => CaseKind::Upper,
+        CaseOp::Lower => CaseKind::Lower,
+        CaseOp::Title { blend } => CaseKind::Title { blend },
+        CaseOp::Sentence { blend } => CaseKind::Sentence { blend },
+        CaseOp::Invert => CaseKind::Invert,
+        CaseOp::Random => CaseKind::Random,
+    }
+}
+
+fn case_kind_into_macro(kind: CaseKind) -> CaseOp {
+    match kind {
+        CaseKind::Upper => CaseOp::Upper,
+        CaseKind::Lower => CaseOp::Lower,
+        CaseKind::Title { blend } => CaseOp::Title { blend },
+        CaseKind::Sentence { blend } => CaseOp::Sentence { blend },
+        CaseKind::Invert => CaseOp::Invert,
+        CaseKind::Random => CaseOp::Random,
+    }
+}
+
+fn text_operation_from_macro(text: TextOp) -> TextOperation {
+    match text {
+        TextOp::TrimTrailing => TextOperation::TrimTrailingWhitespace,
+        TextOp::TrimLeading => TextOperation::TrimLeadingWhitespace,
+        TextOp::TrimAll => TextOperation::TrimAllWhitespace,
+        TextOp::RemoveBlankLines => TextOperation::RemoveBlankLines,
+        TextOp::RemoveEmptyLines => TextOperation::RemoveEmptyLines,
+        TextOp::CollapseBlankLines => TextOperation::CollapseBlankLines,
+    }
+}
+
+fn text_operation_into_macro(operation: TextOperation) -> MacroCommand {
+    match operation {
+        TextOperation::TrimTrailingWhitespace => MacroCommand::Text {
+            text: TextOp::TrimTrailing,
+        },
+        TextOperation::TrimLeadingWhitespace => MacroCommand::Text {
+            text: TextOp::TrimLeading,
+        },
+        TextOperation::TrimAllWhitespace => MacroCommand::Text {
+            text: TextOp::TrimAll,
+        },
+        TextOperation::RemoveBlankLines => MacroCommand::Text {
+            text: TextOp::RemoveBlankLines,
+        },
+        TextOperation::RemoveEmptyLines => MacroCommand::Text {
+            text: TextOp::RemoveEmptyLines,
+        },
+        TextOperation::CollapseBlankLines => MacroCommand::Text {
+            text: TextOp::CollapseBlankLines,
+        },
+        TextOperation::ConvertEndings(style) => MacroCommand::ConvertEndings {
+            line_ending: match style {
+                LineEnding::Lf => LineEndingKind::Lf,
+                LineEnding::Crlf => LineEndingKind::Crlf,
+                LineEnding::Cr => LineEndingKind::Cr,
+            },
+        },
+    }
+}
+
+fn line_operation_from_macro(line: LineOp) -> LineOperation {
+    match line {
+        LineOp::Duplicate => LineOperation::Duplicate,
+        LineOp::Delete => LineOperation::Delete,
+        LineOp::MoveUp => LineOperation::MoveUp,
+        LineOp::MoveDown => LineOperation::MoveDown,
+        LineOp::Join => LineOperation::Join,
+        LineOp::Split { columns } => LineOperation::Split { columns },
+        LineOp::InsertBlankAbove => LineOperation::InsertBlankAbove,
+        LineOp::InsertBlankBelow => LineOperation::InsertBlankBelow,
+    }
+}
+
+fn line_operation_into_macro(operation: &LineOperation) -> MacroCommand {
+    MacroCommand::Line {
+        line: match *operation {
+            LineOperation::Duplicate => LineOp::Duplicate,
+            LineOperation::Delete => LineOp::Delete,
+            LineOperation::MoveUp => LineOp::MoveUp,
+            LineOperation::MoveDown => LineOp::MoveDown,
+            LineOperation::Join => LineOp::Join,
+            LineOperation::Split { columns } => LineOp::Split { columns },
+            LineOperation::InsertBlankAbove => LineOp::InsertBlankAbove,
+            LineOperation::InsertBlankBelow => LineOp::InsertBlankBelow,
+        },
+    }
+}
+
+// ---- Macro step classification ----------------------------------------
+
+/// Classifies one edit into the caret-relative typed step it represents,
+/// using the selection the tab had before the edit arrived.
+///
+/// The rules follow the reference's Scintilla message semantics: an
+/// insertion (with or without a removed selection) is `SCI_REPLACESEL`, a
+/// removal with the caret at the removed range's end is `SCI_DELETEBACK`,
+/// one with the caret at its start is a forward delete, and a removal that
+/// exactly covered the selection is a cut or explicit selection delete.
+/// Nothing here names a byte offset, so a step replays wherever the caret
+/// happens to be.
+fn classify_typed_step(
+    previous_selection: &Range<usize>,
+    edit: &InputEdit,
+    removed: &str,
+    inserted: &str,
+) -> Option<MacroStep> {
+    if !inserted.is_empty() {
+        return Some(MacroStep::ReplaceSelection {
+            text: inserted.to_string(),
+        });
+    }
+    if removed.is_empty() {
+        return None;
+    }
+    let removed_range = edit.start_byte..edit.old_end_byte;
+    let count = u32::try_from(removed.chars().count()).unwrap_or(u32::MAX);
+    if previous_selection.start != previous_selection.end && *previous_selection == removed_range {
+        return Some(MacroStep::DeleteSelection);
+    }
+    if previous_selection.start == previous_selection.end {
+        if previous_selection.end == edit.old_end_byte {
+            return Some(MacroStep::Backspace { count });
+        }
+        if previous_selection.start == edit.start_byte {
+            return Some(MacroStep::DeleteForward { count });
+        }
+    }
+    // A selection that only partly covered the removed range: playback
+    // clears whatever is selected, the closest caret-relative behaviour.
+    Some(MacroStep::DeleteSelection)
+}
+
+// ---- Run command support ----------------------------------------------
+
+/// The document state the Run variables expand from.
+struct RunVariableContext {
+    full_path: String,
+    current_dir: String,
+    file_name: String,
+    name_part: String,
+    ext_part: String,
+    current_word: String,
+    npp_dir: String,
+    current_line: usize,
+    current_column: usize,
+    current_linestr: String,
+}
+
+/// Expands the reference's Run-menu variables: `$(FULL_CURRENT_PATH)` and
+/// friends. A recognized variable expands (possibly to an empty string for
+/// an untitled document); an unrecognized or unterminated one stays
+/// literal, the way the reference's `expandNppEnvironmentStrs` treats it.
+fn expand_run_variables(input: &str, context: &RunVariableContext) -> String {
+    let mut expanded = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find("$(") {
+        expanded.push_str(&rest[..start]);
+        let after = &rest[start + "$(".len()..];
+        match after.find(')') {
+            Some(end) => {
+                let name = &after[..end];
+                expanded.push_str(&run_variable_value(name, context));
+                rest = &after[end + 1..];
+            }
+            // No closing parenthesis: the marker stays literal text.
+            None => {
+                expanded.push_str("$(");
+                rest = after;
+            }
+        }
+    }
+    expanded.push_str(rest);
+    expanded
+}
+
+fn run_variable_value(name: &str, context: &RunVariableContext) -> String {
+    match name {
+        "FULL_CURRENT_PATH" | "NPP_FULL_FILE_PATH" => context.full_path.clone(),
+        "CURRENT_DIRECTORY" => context.current_dir.clone(),
+        "FILE_NAME" => context.file_name.clone(),
+        "NAME_PART" => context.name_part.clone(),
+        "EXT_PART" => context.ext_part.clone(),
+        "CURRENT_WORD" => context.current_word.clone(),
+        "NPP_DIRECTORY" => context.npp_dir.clone(),
+        "CURRENT_LINE" => context.current_line.to_string(),
+        "CURRENT_COLUMN" => context.current_column.to_string(),
+        "CURRENT_LINESTR" => context.current_linestr.clone(),
+        _ => format!("$({name})"),
+    }
+}
+
+/// Splits a command line into the program and the raw arguments string,
+/// the reference's `extractArgs`: the program runs to the first unquoted
+/// space, with quotes consumed rather than kept.
+fn split_run_command(command_line: &str) -> (String, String) {
+    let trimmed = command_line.trim();
+    let mut program = String::new();
+    let mut quoted = false;
+    for (index, character) in trimmed.char_indices() {
+        match character {
+            '"' => quoted = !quoted,
+            ' ' if !quoted => {
+                return (program, trimmed[index..].trim_start().to_string());
+            }
+            _ => program.push(character),
+        }
+    }
+    (program, String::new())
+}
+
+/// Splits an arguments string into tokens with double-quote grouping, the
+/// rules command-line arguments need on platforms without a shell to parse
+/// for them. Backslashes stay literal; a quote toggles grouping.
+fn parse_command_arguments(arguments: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut token = String::new();
+    let mut in_quotes = false;
+    let mut started = false;
+    for character in arguments.chars() {
+        match character {
+            '"' => {
+                started = true;
+                in_quotes = !in_quotes;
+            }
+            ' ' | '\t' if !in_quotes => {
+                if started {
+                    tokens.push(std::mem::take(&mut token));
+                    started = false;
+                }
+            }
+            _ => {
+                started = true;
+                token.push(character);
+            }
+        }
+    }
+    if started || !token.is_empty() {
+        tokens.push(token);
+    }
+    tokens
+}
+
+/// Builds the launch command. Windows passes the arguments string through
+/// verbatim (`raw_arg`), exactly what ShellExecute hands the system; other
+/// platforms parse the tokens first because there is no system shell
+/// involved.
+#[cfg(windows)]
+fn build_run_command(program: &str, arguments: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = std::process::Command::new(program);
+    if !arguments.is_empty() {
+        command.raw_arg(arguments);
+    }
+    command
+}
+
+#[cfg(not(windows))]
+fn build_run_command(program: &str, arguments: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    for token in parse_command_arguments(arguments) {
+        command.arg(token);
+    }
+    command
+}
+
 #[cfg(test)]
 mod tests {
     // Explicit imports instead of `use super::*`: the glob would
@@ -6657,5 +8246,180 @@ mod tests {
         let text = rope("same\n");
         assert!(text == text.slice(0..text.len()));
         assert!(Rope::from_str("other") != text.slice(0..text.len()));
+    }
+
+    fn run_context() -> super::RunVariableContext {
+        super::RunVariableContext {
+            full_path: "/tmp/docs/example.txt".to_string(),
+            current_dir: "/tmp/docs".to_string(),
+            file_name: "example.txt".to_string(),
+            name_part: "example".to_string(),
+            ext_part: "txt".to_string(),
+            current_word: "caretword".to_string(),
+            npp_dir: "/opt/editor".to_string(),
+            current_line: 7,
+            current_column: 4,
+            current_linestr: "let value = 1;".to_string(),
+        }
+    }
+
+    #[test]
+    fn run_variables_expand_every_documented_name() {
+        let context = run_context();
+        let expanded = super::expand_run_variables(
+            "tool $(FULL_CURRENT_PATH) --dir $(CURRENT_DIRECTORY) -n $(NAME_PART) \
+             -e $(EXT_PART) -f $(FILE_NAME)",
+            &context,
+        );
+        assert_eq!(
+            expanded,
+            "tool /tmp/docs/example.txt --dir /tmp/docs -n example -e txt -f example.txt"
+        );
+    }
+
+    #[test]
+    fn run_variables_expand_line_and_word_names() {
+        let context = run_context();
+        let expanded = super::expand_run_variables(
+            "$(CURRENT_LINE):$(CURRENT_COLUMN) [$(CURRENT_WORD)] in \
+             '$(CURRENT_LINESTR)' from $(NPP_DIRECTORY)",
+            &context,
+        );
+        assert_eq!(
+            expanded,
+            "7:4 [caretword] in 'let value = 1;' from /opt/editor"
+        );
+    }
+
+    #[test]
+    fn unknown_run_variables_stay_literal() {
+        let context = run_context();
+        assert_eq!(
+            super::expand_run_variables("x $(NOT_A_VARIABLE) y", &context),
+            "x $(NOT_A_VARIABLE) y"
+        );
+        // An unterminated marker stays literal too.
+        assert_eq!(
+            super::expand_run_variables("x $(BROKEN y", &context),
+            "x $(BROKEN y"
+        );
+    }
+
+    #[test]
+    fn split_run_command_separates_program_and_arguments() {
+        assert_eq!(
+            super::split_run_command("notepad file.txt"),
+            ("notepad".to_string(), "file.txt".to_string())
+        );
+        // Quotes group the program name and keep the split off its spaces.
+        assert_eq!(
+            super::split_run_command("\"my tools/run me.exe\" --flag value"),
+            (
+                "my tools/run me.exe".to_string(),
+                "--flag value".to_string()
+            )
+        );
+        assert_eq!(
+            super::split_run_command("  single  "),
+            ("single".to_string(), String::new())
+        );
+    }
+
+    #[test]
+    fn command_arguments_split_with_quote_grouping() {
+        assert_eq!(
+            super::parse_command_arguments("--dir \"my folder\" tail"),
+            vec![
+                "--dir".to_string(),
+                "my folder".to_string(),
+                "tail".to_string()
+            ]
+        );
+        assert_eq!(super::parse_command_arguments("   "), Vec::<String>::new());
+        assert_eq!(
+            super::parse_command_arguments("\"quoted\""),
+            vec!["quoted".to_string()]
+        );
+    }
+
+    #[test]
+    fn typed_edits_classify_into_caret_relative_steps() {
+        use super::{InputEdit, MacroStep};
+
+        let origin = gpui_kit::component::input::Point::new(0, 0);
+        let insertion = InputEdit {
+            start_byte: 3,
+            old_end_byte: 3,
+            new_end_byte: 8,
+            start_position: origin,
+            old_end_position: origin,
+            new_end_position: origin,
+        };
+        assert_eq!(
+            super::classify_typed_step(&(3..3), &insertion, "", "hello"),
+            Some(MacroStep::ReplaceSelection {
+                text: "hello".to_string()
+            })
+        );
+
+        let backspace = InputEdit {
+            start_byte: 2,
+            old_end_byte: 5,
+            new_end_byte: 2,
+            start_position: origin,
+            old_end_position: origin,
+            new_end_position: origin,
+        };
+        // Caret at the removed range's end: backspace.
+        assert_eq!(
+            super::classify_typed_step(&(5..5), &backspace, "abc", ""),
+            Some(MacroStep::Backspace { count: 3 })
+        );
+        // Caret at the removed range's start: forward delete.
+        assert_eq!(
+            super::classify_typed_step(&(2..2), &backspace, "abc", ""),
+            Some(MacroStep::DeleteForward { count: 3 })
+        );
+        // The removal covered the previous selection exactly: a cut or
+        // selection delete.
+        assert_eq!(
+            super::classify_typed_step(&(2..5), &backspace, "abc", ""),
+            Some(MacroStep::DeleteSelection)
+        );
+    }
+
+    #[test]
+    fn macro_command_conversions_round_trip() {
+        use super::{LineOperation, SortMode, SortOptions};
+
+        let sort = SortOptions {
+            order: super::SortOrder::Descending,
+            mode: SortMode::Lexicographic,
+            case_insensitive: true,
+            ..SortOptions::default()
+        };
+        match super::sort_options_into_macro(&sort) {
+            super::MacroCommand::Sort {
+                order,
+                mode,
+                case_insensitive,
+            } => {
+                assert_eq!(order, super::SortOrderKind::Descending);
+                assert_eq!(mode, super::SortModeKind::Lexicographic);
+                assert!(case_insensitive);
+            }
+            other => panic!("unexpected macro command: {other:?}"),
+        }
+
+        assert_eq!(
+            super::line_operation_from_macro(super::LineOp::Split { columns: 42 }),
+            LineOperation::Split { columns: 42 }
+        );
+        match super::line_operation_into_macro(&LineOperation::Split { columns: 42 }) {
+            super::MacroCommand::Line {
+                line: super::LineOp::Split { columns },
+            } => assert_eq!(columns, 42),
+            other => panic!("unexpected macro command: {other:?}"),
+        }
     }
 }
