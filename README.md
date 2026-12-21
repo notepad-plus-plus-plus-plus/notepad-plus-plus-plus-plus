@@ -86,7 +86,8 @@ textdetect_free(td);
 
 Applications that already use uchardet can keep their code unchanged:
 `libtextdetect` also exports the twelve `uchardet_*` symbols, and the
-repository ships a drop-in `libuchardet` with upstream's header. See the
+repository ships a drop-in `libuchardet` with the compatibility
+header. See the
 [wiki](https://github.com/notepad-plus-plus-plus-plus/TextDetect/wiki)
 for details.
 
