@@ -3,7 +3,7 @@
 Method first, numbers second. Everything below is reproducible from
 the committed harnesses:
 
-- **Rust API**: `BENCH=1 cargo bench -p textdetect --bench timings` —
+- **Rust API**: `BENCH=1 cargo bench -p encode-detect --bench timings` —
   workloads are deterministic (real corpus text repeated to size,
   fixed-seed synthetic patterns), each measurement is the median of
   repeated runs on a warm detector.

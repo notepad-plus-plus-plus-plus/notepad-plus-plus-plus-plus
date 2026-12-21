@@ -65,7 +65,7 @@ set(TEXTDETECT_CARGO_TARGET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/target"
 # One cargo invocation builds both cdylibs and both staticlibs.
 add_custom_target(textdetect_native
     COMMAND ${CARGO_EXECUTABLE} build --release
-        -p textdetect-capi -p uchardet-compat
+        -p encode-detect-capi -p uchardet-compat
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMENT "Building EncodeDetect native libraries (cargo, release)"
     VERBATIM
