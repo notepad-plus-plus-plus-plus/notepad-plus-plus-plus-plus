@@ -76,8 +76,8 @@ Write-Host "== Build upstream uchardet oracle at $Pin =="
 if ($LASTEXITCODE) { throw 'upstream clone failed' }
 & git -C "$Work\uchardet" checkout --quiet $Pin
 if ($LASTEXITCODE) { throw "upstream checkout of $Pin failed" }
-& cmake -S "$Work\uchardet" -B "$Work\oracle-build" -DBUILD_BINARY=OFF `
-    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 | Out-Null
+& cmake -S "$Work\uchardet" -B "$Work\oracle-build" "-DBUILD_BINARY=OFF" `
+    "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" | Out-Null
 if ($LASTEXITCODE) { throw 'oracle cmake configure failed' }
 & cmake --build "$Work\oracle-build" --config Release --parallel 2 | Out-Null
 if ($LASTEXITCODE) { throw 'oracle build failed' }
@@ -132,7 +132,7 @@ Assert-DiffIdentical 'corpus' $corR $corU
 # CMake install + external consumer
 # ----------------------------------------------------------------------
 Write-Host "== CMake: install to a clean prefix, build external consumer =="
-& cmake -S . -B "$Work\build-cmake" -DCMAKE_BUILD_TYPE=Release | Out-Null
+& cmake -S . -B "$Work\build-cmake" "-DCMAKE_BUILD_TYPE=Release" | Out-Null
 if ($LASTEXITCODE) { throw 'cmake configure failed' }
 & cmake --build "$Work\build-cmake" --parallel 2 | Out-Null
 if ($LASTEXITCODE) { throw 'cmake build failed' }
@@ -142,7 +142,7 @@ $prefix = "$Work\prefix"
 & cmake --install "$Work\build-cmake" --prefix $prefix | Out-Null
 if ($LASTEXITCODE) { throw 'cmake install failed' }
 & cmake -S examples\cmake-consumer -B "$Work\build-consumer" `
-    -DCMAKE_PREFIX_PATH=$prefix -DCMAKE_BUILD_TYPE=Release | Out-Null
+    "-DCMAKE_PREFIX_PATH=$prefix" "-DCMAKE_BUILD_TYPE=Release" | Out-Null
 if ($LASTEXITCODE) { throw 'consumer configure failed' }
 & cmake --build "$Work\build-consumer" | Out-Null
 if ($LASTEXITCODE) { throw 'consumer build failed' }
