@@ -77,7 +77,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Sort lines ascending / descending; remove duplicate lines
 - [x] Sort lines integer and decimal (plus reverse, shuffle, and by-length orders)
 - [x] Insert date and time (short, long, and customized format), insert file path and file name
-- [ ] Clipboard history and paste special
+- [x] Clipboard history (Edit → Clipboard History…: the system clipboard is polled like the reference's clipboard viewer, text copies land newest-first with duplicates moved to the top, a row click pastes at the caret, and Clear History empties the ring; Paste Special is pending platform clipboard support beyond plain text)
 - [x] Character Panel (Edit → Character Panel: the reference's 256-row grid with decimal, hexadecimal, glyph, HTML entity name, and HTML decimal/hex references; a row inserts its byte decoded through the active document's code page)
 - [ ] URL detection with clickable links
 - [x] Line indent increase / decrease (tab or space units, from the saved preferences)
