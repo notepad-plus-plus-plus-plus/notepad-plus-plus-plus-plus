@@ -2,7 +2,7 @@
 //! logical/visual prober, and the group that runs every model (ports of
 //! `nsSBCharSetProber`, `nsHebrewProber`, `nsSBCSGroupProber`).
 
-use crate::prober::{Candidate, ProbingState, filter_without_english_letters};
+use crate::prober::{Candidate, ProbingState, filter_without_english_letters_into};
 
 // Special orders in the generated charToOrderMap tables.
 const ILL: u8 = 255;
@@ -320,6 +320,8 @@ pub(crate) struct SbcsGroupProber {
     is_active: Vec<bool>,
     best_guess: isize,
     state: ProbingState,
+    /// Reused filter scratch so feeding does not allocate.
+    filter_buf: Vec<u8>,
 }
 
 macro_rules! model {
@@ -525,11 +527,19 @@ impl SbcsGroupProber {
             is_active,
             best_guess: -1,
             state: ProbingState::Detecting,
+            filter_buf: Vec::new(),
         }
     }
 
     pub(crate) fn handle_data(&mut self, buf: &[u8]) -> ProbingState {
-        let filtered = filter_without_english_letters(buf);
+        // A finished or rejected group is final: a FoundIt group stops
+        // the whole detector, and a NotMe group has no active probers
+        // left, so feeding more data changes nothing observable.
+        if self.state != ProbingState::Detecting {
+            return self.state;
+        }
+        filter_without_english_letters_into(buf, &mut self.filter_buf);
+        let filtered = &self.filter_buf;
         if filtered.is_empty() {
             return self.state;
         }
@@ -555,11 +565,11 @@ impl SbcsGroupProber {
                     _ => None,
                 };
                 match &mut self.entries[i] {
-                    GroupEntry::Model(p) => p.handle_data(&filtered),
+                    GroupEntry::Model(p) => p.handle_data(filtered),
                     GroupEntry::Hebrew(p) => {
                         let (ls, vs) = model_states
                             .unwrap_or((ProbingState::Detecting, ProbingState::Detecting));
-                        p.handle_data(&filtered, ls, vs)
+                        p.handle_data(filtered, ls, vs)
                     }
                 }
             };

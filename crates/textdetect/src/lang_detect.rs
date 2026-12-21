@@ -40,6 +40,14 @@ pub(crate) enum DetectState {
 /// A detector over one language model, fed Unicode code points.
 pub(crate) struct LanguageDetector {
     model: &'static LanguageModel,
+    /// The model's codepoint range (`char_order_table` is sorted, so
+    /// these are its first and last entries). Codepoints outside the
+    /// range cannot be in the table; skipping the binary search for
+    /// them keeps the 39-detector pass cheap — through any given
+    /// language's detector, almost every codepoint of foreign-script
+    /// text is out of range.
+    min_cp: i32,
+    max_cp: i32,
     state: DetectState,
     last_order: i32,
     total_seqs: u32,
@@ -53,8 +61,19 @@ pub(crate) struct LanguageDetector {
 
 impl LanguageDetector {
     pub(crate) fn new(model: &'static LanguageModel) -> Self {
+        let size = model.char_order_table_size;
+        let (min_cp, max_cp) = if size == 0 {
+            (1, 0) // empty table: every codepoint is out of range
+        } else {
+            (
+                model.char_order_table[0] as i32,
+                model.char_order_table[2 * (size - 1)] as i32,
+            )
+        };
         LanguageDetector {
             model,
+            min_cp,
+            max_cp,
             state: DetectState::Detecting,
             last_order: -1,
             total_seqs: 0,
@@ -85,7 +104,13 @@ impl LanguageDetector {
 
     pub(crate) fn handle_data(&mut self, codepoints: &[i32]) -> DetectState {
         for &cp in codepoints {
-            let mut order = self.get_order_from_code_point(cp);
+            let mut order = if cp < self.min_cp || cp > self.max_cp {
+                // Outside the model's codepoint range: the binary
+                // search would return -1; skip it.
+                -1
+            } else {
+                self.get_order_from_code_point(cp)
+            };
 
             self.total_char += 1;
 

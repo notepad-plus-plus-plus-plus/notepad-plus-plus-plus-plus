@@ -25,8 +25,20 @@ pub(crate) struct Candidate {
 /// each kept segment; the segment delimiter itself is dropped.
 ///
 /// Exact port of `nsCharSetProber::FilterWithoutEnglishLetters`.
+/// Allocating form used by the unit tests; the group prober uses the
+/// `_into` variant below.
+#[cfg(test)]
 pub(crate) fn filter_without_english_letters(buf: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(buf.len());
+    filter_without_english_letters_into(buf, &mut out);
+    out
+}
+
+/// The same filter writing into a reusable scratch buffer (the SBCS
+/// group calls it once per fed buffer; reusing the allocation keeps
+/// incremental feeding allocation-free).
+pub(crate) fn filter_without_english_letters_into(buf: &[u8], out: &mut Vec<u8>) {
+    out.clear();
     let mut meet_msb = false;
     let mut prev = 0usize; // start of the current segment
     for cur in 0..buf.len() {
@@ -50,7 +62,6 @@ pub(crate) fn filter_without_english_letters(buf: &[u8]) -> Vec<u8> {
     if meet_msb && buf.len() > prev {
         out.extend_from_slice(&buf[prev..]);
     }
-    out
 }
 
 /// `FilterWithEnglishLetters`: keep segments that contain more than a lone

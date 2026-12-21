@@ -1,0 +1,171 @@
+# Benchmarks
+
+Method first, numbers second. Everything below is reproducible from
+the committed harnesses:
+
+- **Rust API**: `BENCH=1 cargo bench -p textdetect --bench timings` —
+  workloads are deterministic (real corpus text repeated to size,
+  fixed-seed synthetic patterns), each measurement is the median of
+  repeated runs on a warm detector.
+- **Allocations**: `cargo run --release --manifest-path
+  examples/alloc-bench/Cargo.toml` — a counting global allocator
+  reports allocations per lifecycle stage.
+- **C ABI vs upstream**: `c-tests/bench_abi.c` — the same driver is
+  linked against upstream uchardet and TextDetect's compatibility
+  library and run with identical inputs; `ci/abi-linux.sh` builds the
+  upstream oracle at the pinned revision.
+
+Numbers below were measured on the CI-runner-class Linux x86-64
+machine that produced them; treat the ratios as the result and the
+absolute values as machine-specific. The suite exists to catch
+regressions and to attribute costs, not to win marketing tables.
+
+## Cost structure (what actually takes time)
+
+Attribution, from targeted probes (`create+feed+finish` at several
+sizes):
+
+- **ASCII-only input** never starts a prober: one word-wise scan of
+  the buffer, ~0.7 µs for 8 KiB.
+- **UTF-8 input** spends its time in the 39 language detectors of the
+  UTF-8 path (~0.5–5 ns per detector × code point). Once a candidate
+  passes the certainty threshold the detector stops: large UTF-8
+  inputs cost a roughly fixed ~100–200 µs regardless of size after
+  the first kilobyte.
+- **Single-byte legacy input** runs 122 sequence-model probers per
+  filtered byte — cache misses on 122 precedence matrices dominate.
+  This is inherent to the algorithm; throughput is ~1–5 MB/s and
+  matches the reference implementation (see below).
+- **Detector setup** (lazy group init, 122 probers) is ~1.2 µs, once,
+  on the first high byte.
+
+This explains the corpus-versus-large-buffer gap: the corpus files
+average ~460 bytes, so per-detection fixed costs dominate (1.0–1.3
+MB/s wall clock), while large buffers amortize setup and hit the
+early-exit shortcuts (multi-GB/s effective on UTF-8).
+
+## Rust API throughput (1 MiB whole-buffer, MB/s)
+
+| Workload | before optimization | after | change |
+| --- | --- | --- | --- |
+| ascii-prose | 848 | 13,594 | 16× |
+| utf8-russian | 915 | 8,038 | 8.8× |
+| utf8-cjk | 798 | 4,573 | 5.7× |
+| euc-jp | 638 | 2,595 | 4.1× |
+| iso-2022-jp | 1,132 | 27,126 | 24× |
+| invalid-utf8 | 4.0 | 4.1 | — |
+| koi8-r | 3.5 | 3.5 | — |
+| windows-1252 | 1.0 | 1.2 | — |
+| big5 / gb18030 / shift-jis / euc-kr | 2.6–3.5 | 2.9–3.4 | — |
+| random-bytes / adversarial | 1.3 / 5.1 | 1.3 / 5.1 | — |
+
+"before" is commit `57a78fe` (the same engine before the 2026-12
+optimization pass); "after" is the current engine. The large gains
+come from three changes, each verified bit-exact against the
+reference oracle by the full differential suite:
+
+1. Input classification skips dead work: once the input is in
+   high-byte mode the per-byte classification loop is a no-op and is
+   skipped entirely; in ASCII modes, runs of inert bytes are scanned
+   eight bytes at a time (64-bit words). This is what lifts UTF-8,
+   ASCII and ISO-2022 workloads (the escape encodings are 7-bit, so
+   their whole buffer used to be walked byte-by-byte for nothing).
+2. The language detectors skip the code-point binary search when the
+   code point is outside the model's range (two comparisons instead
+   of a ~8-step search; through any given language's detector, almost
+   every code point of foreign-script text is out of range).
+3. The single-byte group reuses its filter scratch buffer instead of
+   allocating per fed chunk.
+
+The unchanged rows are the single-byte- and multi-byte-dominated
+workloads: their cost is the 122-prober scan and the state machines
+themselves, which are already at parity with the reference
+implementation (below) and are inherent to the algorithm.
+
+### Large buffers
+
+| Workload | Size | Throughput |
+| --- | --- | --- |
+| utf8-russian | 2 MiB | ~16 GB/s effective (early exit after ~1 KiB) |
+| utf8-cjk | 8 MiB | ~11 MB/s |
+
+The 8 MiB CJK number is the preserved reference quirk in the UTF-8
+sub-segment feeding (the first 1024 bytes of each high-byte segment
+are re-processed `ceil(len/1024)` times, and the language detectors
+see every flushed code-point batch). Bit-exact compatibility pins
+this behaviour; it is documented in
+[`docs/compatibility.md`](compatibility.md) and is the same in the
+reference implementation.
+
+## Incremental feeding (1 MiB, MB/s)
+
+| Mode | utf8-russian before | after | ascii before | after |
+| --- | --- | --- | --- | --- |
+| 64 KiB chunks | 3,709 | 7,483 | 849 | 13,432 |
+| 4 KiB chunks | 5,133 | 7,785 | 833 | 12,916 |
+| 64-byte chunks | 2,444 | 2,749 | 726 | 6,601 |
+| 1-byte chunks | 330 | 329 | 335 | 245–262 |
+
+One-byte-at-a-time feeding is the pathological pattern: per-call
+overhead (a few ns of call, null and state handling) bounds it, and
+its measurement is noisy on shared machines — a focused A/B probe on
+the same machine measured the new engine at 262 MB/s versus 227 MB/s
+for the previous one, while the harness medians vary by ±30% between
+runs. Treat 1-byte-chunk numbers as "hundreds of MB/s", not as a
+precise value.
+
+## Allocations and memory
+
+From the counting allocator (`examples/alloc-bench`):
+
+| Stage | Allocations |
+| --- | --- |
+| `Detector::new()` | 0 |
+| feed, steady state (any size) | 0 |
+| feed 1 MiB UTF-8, first call (lazy prober init) | 9 |
+| `finish()` | 6 (candidate vectors) |
+| `candidates()` / `n_candidates()` / `reset()` | 0 |
+| one-shot `detect()` over 1 MiB UTF-8, total | 15 (12.5 KB) |
+| 1 MiB fed byte-at-a-time, total | 11 (previously 575) |
+| 1 MiB fed in 64-byte chunks, total | 18 |
+
+`size_of::<Detector>()` is 1,080 bytes; detector state is bounded and
+input-independent. The 2026-12 optimization pass removed the filter's
+per-chunk allocation, which is what makes incremental feeding
+allocation-free after the first chunk.
+
+## C ABI versus the reference implementation
+
+Same driver, same inputs, same machine (corpus = 158 files,
+~460 bytes average, so fixed costs dominate):
+
+| Benchmark | upstream uchardet | TextDetect |
+| --- | --- | --- |
+| Corpus one-shot | 1.0 MB/s | 1.3 MB/s |
+| Corpus byte-by-byte | 0.9 MB/s | 1.3 MB/s |
+| Candidate enumeration | 18.8 ns/call | 14.9 ns/call |
+| Create/feed/destroy cycle | 64 ns | 237 ns |
+
+Interpretation: TextDetect is faster on corpus throughput and getter
+calls, slower on detector creation (Rust object graph, 122-prober
+group init). Both are sub-microsecond per cycle — negligible next to
+any real detection. Whole-buffer large-input throughput comparison is
+moot: the reference walks every byte (≈870 MB/s on 2 MB UTF-8) while
+TextDetect's classification shortcut and early exits make the same
+detection cost a fixed ~120 µs (see above).
+
+## Reading the numbers honestly
+
+- Throughput figures for encodings that stop early (UTF-8, ISO-2022,
+  EUC-JP) reflect the early exit: the detector is *done* and the rest
+  of the buffer is skipped, by design (the reference does the same;
+  TextDetect just skips sooner because its classification phase is
+  cheaper).
+- The single-byte corpus throughput (1–5 MB/s) is bounded by the
+  122-model scan. Beating it meaningfully requires algorithmic
+  changes (e.g. pre-filtering charsets by byte-set legality), which
+  would change candidate confidences and are therefore out of scope
+  while bit-exact compatibility is pinned. See the roadmap.
+- All optimization changes were verified bit-exact against the
+  pinned reference by the full differential suite (383,182 output
+  lines, zero differences) before being recorded here.
