@@ -169,7 +169,8 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Preferences applied at startup
 - [x] Preferences dialog (editor presentation, session behaviour, snapshots, and the new-document line ending; OK validates, applies to every open tab, and persists)
 - [ ] Full Preferences dialog parity (backup options, multi-instance, cloud, search options)
-- [ ] Shortcut Mapper (fully customizable keyboard shortcuts)
+- [x] Shortcut Mapper, read-only (Settings → Shortcut Mapper…: every shell binding with its key, from the very table startup registers — so the list cannot drift from what the keys do — narrowed by a filter over commands and keys; the reference's fully customizable editing waits on a dynamic keybinding table)
+- [ ] Shortcut Mapper editing (per-command reassignment; the table is static per build)
 - [ ] Style Configurator (per-language colors and fonts)
 - [x] Dark Mode / light theme switching (View → Dark Mode; System/Light/Dark preference applied at startup and persisted)
 - [ ] Localization (~90 interface languages)

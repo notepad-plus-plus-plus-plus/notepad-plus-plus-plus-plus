@@ -10,7 +10,6 @@ mod workspace;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::component::input::{Replace, Search};
 use gpui_kit::component::theme::{Theme as UiTheme, ThemeMode};
 use gpui_kit::{assets::Assets, component::TitleBar, *};
 
@@ -20,14 +19,8 @@ use npp_settings::{
 };
 
 use shell::{
-    APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, FindInFiles, FindNext, FindPrevious,
-    GoToLine, GoToMatchingBrace, JoinLines, LaunchCursor, Lowercase, MenuBarState, MoveLinesDown,
-    MoveLinesUp, NewFile, NextBookmark, NextTab, OpenDocumentSwitcher, OpenFile, OpenRunDialog,
-    OpenedDocument, PlaybackRecordedMacro, PreviousBookmark, PreviousTab, ReloadFile,
-    ReplaceInFiles, RestoreClosedFile, Save, SaveAs, SelectMatchingBraces, SentenceCase,
-    SentenceCaseBlend, SplitLines, Startup, StartupDocument, StreamComment, TitleCase,
-    TitleCaseBlend, ToggleBookmark, ToggleFullScreen, ToggleLineComment, ToggleMacroRecording,
-    TogglePostIt, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus, restored_window_bounds,
+    APP_NAME, AppShell, LaunchCursor, MenuBarState, OpenedDocument, Startup, StartupDocument,
+    install_menus, restored_window_bounds,
 };
 
 /// Decodes `path` strictly. A file that cannot be read or decoded yields
@@ -294,77 +287,6 @@ fn initial_title(startup: &StartupDocument) -> SharedString {
 /// Global keybindings for the shell actions. The editor keeps its own
 /// bindings in the `Input` context; these are context-free so they work
 /// while the editor has focus.
-fn register_keybindings(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("ctrl-n", NewFile, None),
-        KeyBinding::new("ctrl-o", OpenFile, None),
-        KeyBinding::new("ctrl-s", Save, None),
-        KeyBinding::new("ctrl-shift-s", SaveAs, None),
-        KeyBinding::new("ctrl-=", ZoomIn, None),
-        KeyBinding::new("ctrl--", ZoomOut, None),
-        KeyBinding::new("ctrl-0", ZoomReset, None),
-        KeyBinding::new("ctrl-g", GoToLine, None),
-        KeyBinding::new("ctrl-f", Search, None),
-        KeyBinding::new("ctrl-h", Replace, None),
-        // Find Next / Find Previous repeat the last search, the reference's
-        // F3 and Shift+F3.
-        KeyBinding::new("f3", FindNext, None),
-        KeyBinding::new("shift-f3", FindPrevious, None),
-        // Find in Files and Replace in Files, the reference's defaults.
-        KeyBinding::new("ctrl-shift-f", FindInFiles, None),
-        KeyBinding::new("ctrl-shift-h", ReplaceInFiles, None),
-        KeyBinding::new("ctrl-r", ReloadFile, None),
-        // Toggle Full Screen, the reference's F11.
-        KeyBinding::new("f11", ToggleFullScreen, None),
-        // The reference's post-it surface, IDM_VIEW_POSTIT.
-        KeyBinding::new("f12", TogglePostIt, None),
-        // Search commands with reference defaults: Ctrl+B goes to the
-        // matching brace, Ctrl+Alt+B selects both braces.
-        KeyBinding::new("ctrl-b", GoToMatchingBrace, None),
-        // Toggle Line Comment, the reference's Ctrl+Q default.
-        KeyBinding::new("ctrl-q", ToggleLineComment, None),
-        // The reference's IDM_EDIT_STREAM_COMMENT binding; its counterpart
-        // carries no default shortcut.
-        KeyBinding::new("ctrl-shift-q", StreamComment, None),
-        KeyBinding::new("ctrl-alt-b", SelectMatchingBraces, None),
-        // Tab-cycling defaults; the editor keeps its own Ctrl+Tab uses, so
-        // these sit on the bare ctrl pair the reference leaves free.
-        KeyBinding::new("ctrl-tab", NextTab, None),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
-        // Restore Recent Closed File, the reference's Ctrl+Shift+T.
-        KeyBinding::new("ctrl-shift-t", RestoreClosedFile, None),
-        // The Windows dialog, the reference's Alt+W.
-        KeyBinding::new("alt-w", OpenDocumentSwitcher, None),
-        // Bookmark defaults from the reference's shortcut table.
-        KeyBinding::new("ctrl-f2", ToggleBookmark, None),
-        KeyBinding::new("f2", NextBookmark, None),
-        KeyBinding::new("shift-f2", PreviousBookmark, None),
-        // Case conversion defaults, matching the reference's shortcut table.
-        KeyBinding::new("ctrl-shift-u", Uppercase, None),
-        KeyBinding::new("ctrl-u", Lowercase, None),
-        KeyBinding::new("alt-u", TitleCase, None),
-        KeyBinding::new("alt-shift-u", TitleCaseBlend, None),
-        KeyBinding::new("ctrl-alt-u", SentenceCase, None),
-        KeyBinding::new("ctrl-alt-shift-u", SentenceCaseBlend, None),
-        // Line operation defaults from the reference's shortcut table:
-        // Ctrl+D duplicate, Ctrl+J join, Ctrl+I split, Ctrl+Shift+Up/Down
-        // move, Ctrl+Shift+L delete the current line.
-        KeyBinding::new("ctrl-d", DuplicateLine, None),
-        KeyBinding::new("ctrl-j", JoinLines, None),
-        KeyBinding::new("ctrl-i", SplitLines, None),
-        KeyBinding::new("ctrl-shift-up", MoveLinesUp, None),
-        KeyBinding::new("ctrl-shift-down", MoveLinesDown, None),
-        KeyBinding::new("ctrl-shift-l", DeleteCurrentLine, None),
-        // Macro recording and playback defaults from the reference's
-        // shortcut table: Ctrl+Shift+R toggles recording, Ctrl+Shift+P
-        // plays the recorded macro back.
-        KeyBinding::new("ctrl-shift-r", ToggleMacroRecording, None),
-        KeyBinding::new("ctrl-shift-p", PlaybackRecordedMacro, None),
-        // The Run prompt, the reference's F5.
-        KeyBinding::new("f5", OpenRunDialog, None),
-    ]);
-}
-
 fn main() {
     // Every path after the program name opens in its own tab; `-nosession`
     // skips the last-session restore, `-openSession <file>` loads a named
@@ -424,7 +346,7 @@ fn main() {
             Theme::System => UiTheme::sync_system_appearance(None, cx),
         }
         cx.activate(true);
-        register_keybindings(cx);
+        shell::register_keybindings(cx);
         install_menus(
             MenuBarState {
                 recent_files: session.recent_files.clone(),
