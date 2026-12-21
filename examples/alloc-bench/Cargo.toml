@@ -1,0 +1,15 @@
+[package]
+name = "alloc-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Standalone helper project (excluded from the workspace, like
+# examples/rust): the counting global allocator needs `unsafe`, while
+# the textdetect package forbids it everywhere.
+
+[dependencies]
+textdetect = { path = "../../crates/textdetect" }
+
+[profile.release]
+lto = "thin"

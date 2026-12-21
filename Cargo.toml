@@ -16,7 +16,7 @@ default-members = [
 # The Rust example consumer is a standalone project (it must show how an
 # external crate depends on textdetect), so it is excluded from the
 # workspace.
-exclude = ["examples/rust"]
+exclude = ["examples/rust", "examples/alloc-bench"]
 
 [workspace.package]
 version = "0.1.0"
