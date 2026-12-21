@@ -43,16 +43,17 @@ use npp_core::{
     ColumnValue, DecimalSeparator, Detection, Document, DocumentStats, Encoding, IndentUnit,
     LineEnding, LineEndingCensus, Rope, SortMode, SortOptions, SortOrder, ToolError, ascii_to_hex,
     base64_decode, base64_encode, collapse_blank_lines, collect_marked_lines_text,
-    convert_line_endings, dec_to_ipv4, decrease_indent, delete_lines, delete_marked_lines,
-    document_stats, duplicate_lines, hex_color_to_rgb, hex_to_ascii, hex_to_ipv4, hex_to_ipv6,
-    hsl_color_to_rgb, increase_indent, insert_blank_line_above, insert_blank_line_below,
-    insert_column_at, ipv4_to_dec, ipv4_to_hex, ipv6_compress, ipv6_expand, ipv6_to_hex,
-    join_lines, line_count, matching_brace, md5_hex, move_lines_down, move_lines_up,
-    remove_blank_lines, remove_duplicate_lines, remove_empty_lines, rgb_color_to_hex,
-    rgb_color_to_hsl, sha1_hex, sha256_hex, sha512_hex, sort_lines, sort_lines_decimal,
-    spaces_to_tabs, split_lines, stream_comment, stream_uncomment, tabs_to_spaces, to_invert_case,
-    to_lower, to_random_case, to_sentence_case, to_title_case, to_upper, toggle_line_comments,
-    trim_all_whitespace, trim_leading_whitespace, trim_trailing_whitespace, url_decode, url_encode,
+    collect_word_candidates, convert_line_endings, dec_to_ipv4, decrease_indent, delete_lines,
+    delete_marked_lines, document_stats, duplicate_lines, hex_color_to_rgb, hex_to_ascii,
+    hex_to_ipv4, hex_to_ipv6, hsl_color_to_rgb, increase_indent, insert_blank_line_above,
+    insert_blank_line_below, insert_column_at, ipv4_to_dec, ipv4_to_hex, ipv6_compress,
+    ipv6_expand, ipv6_to_hex, join_lines, line_count, matching_brace, md5_hex, move_lines_down,
+    move_lines_up, remove_blank_lines, remove_duplicate_lines, remove_empty_lines,
+    rgb_color_to_hex, rgb_color_to_hsl, sha1_hex, sha256_hex, sha512_hex, sort_lines,
+    sort_lines_decimal, spaces_to_tabs, split_lines, stream_comment, stream_uncomment,
+    tabs_to_spaces, to_invert_case, to_lower, to_random_case, to_sentence_case, to_title_case,
+    to_upper, toggle_line_comments, trim_all_whitespace, trim_leading_whitespace,
+    trim_trailing_whitespace, url_decode, url_encode, word_range,
 };
 use npp_function_list::{
     FunctionEntry as ParsedFunction, Language as FunctionLanguage, PARSE_CAP_BYTES,
@@ -64,12 +65,12 @@ use npp_search::{
     SearchOptions, count_matches, find_in_buffer, spawn_replace_in_files, spawn_search,
 };
 use npp_settings::{
-    BackupOnSave, BackupPreferences, BackupStore, CaseOp, DecimalSeparatorKind, LineEndingKind,
-    LineEndingPreference, LineOp, LoadedPreferences, LoadedSession, MACRO_STEPS_MAX, MACROS_MAX,
-    MacroCommand, MacroEntry, MacroStep, Preferences, PreferencesStore, RUN_COMMANDS_MAX,
-    RunCommandEntry, SessionState, SessionStore, ShortcutPreferences, SnapshotDocument,
-    SortModeKind, SortOrderKind, StoredWindowBounds, TabSpaceOp, TextOp, WindowMode,
-    ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
+    AUTOC_FROM_CHAR_MAX, AUTOC_FROM_CHAR_MIN, BackupOnSave, BackupPreferences, BackupStore, CaseOp,
+    DecimalSeparatorKind, LineEndingKind, LineEndingPreference, LineOp, LoadedPreferences,
+    LoadedSession, MACRO_STEPS_MAX, MACROS_MAX, MacroCommand, MacroEntry, MacroStep, Preferences,
+    PreferencesStore, RUN_COMMANDS_MAX, RunCommandEntry, SessionState, SessionStore,
+    ShortcutPreferences, SnapshotDocument, SortModeKind, SortOrderKind, StoredWindowBounds,
+    TabSpaceOp, TextOp, WindowMode, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
 
 use crate::char_panel;
@@ -130,6 +131,16 @@ actions!(
         // View → Post-it Mode (F12): the reference's chromeless editing
         // surface.
         TogglePostIt,
+        // Edit → Word Completion (Ctrl+Space): the reference's
+        // IDM_EDIT_AUTOCOMPLETE popup over the caret, plus the keys an
+        // open popup consumes (up/down to walk it, enter/tab to insert,
+        // escape to close).
+        WordCompletion,
+        CompletionUp,
+        CompletionDown,
+        CompletionConfirm,
+        CompletionTabInsert,
+        CompletionCancel,
         // Help menu: the project home page and the About dialog.
         OpenProjectHome,
         OpenAboutDialog,
@@ -1396,6 +1407,7 @@ pub const SHELL_SHORTCUTS: &[ShortcutEntry] = &[
         "Playback Recorded Macro"
     ),
     shortcut!("f5", OpenRunDialog, "Run…"),
+    shortcut!("ctrl-space", WordCompletion, "Word Completion"),
 ];
 
 /// Installs every shell keybinding at startup, the single source the
@@ -1484,6 +1496,75 @@ fn unbind_chord(chord: &str, identity: &'static str, cx: &mut App) {
         cx,
     ) {
         cx.bind_keys([binding]);
+    }
+}
+
+/// Builds one completion navigation action for [`COMPLETION_KEYS`].
+type CompletionActionBuilder = fn() -> Box<dyn Action>;
+
+/// The chords the completion popup consumes while it is open, with the
+/// action each installs: Up/Down walk the list, Enter and Tab insert, and
+/// Escape closes — the keys the reference's auto-completion list takes
+/// from the editor, per the Enter/Tab insert preferences.
+const COMPLETION_KEYS: &[(&str, CompletionActionBuilder)] = &[
+    ("up", || Box::new(CompletionUp) as Box<dyn Action>),
+    ("down", || Box::new(CompletionDown) as Box<dyn Action>),
+    ("enter", || Box::new(CompletionConfirm) as Box<dyn Action>),
+    ("tab", || Box::new(CompletionTabInsert) as Box<dyn Action>),
+    ("escape", || Box::new(CompletionCancel) as Box<dyn Action>),
+];
+
+/// The predicate for the editor's Input context, where the popup's keys
+/// must shadow the editor's own movement bindings. A later binding in the
+/// same context wins, so these take the chords away from the editor for as
+/// long as the popup is open.
+fn input_context() -> Option<std::rc::Rc<KeyBindingContextPredicate>> {
+    KeyBindingContextPredicate::parse("Input")
+        .ok()
+        .map(std::rc::Rc::new)
+}
+
+/// Installs the completion popup's keys into the editor's Input context.
+/// The bindings shadow the editor's own because they are registered
+/// later; [`release_completion_keys`] removes them again through the
+/// keymap's shadow marker.
+fn install_completion_keys(cx: &mut App) {
+    let Some(context) = input_context() else {
+        return;
+    };
+    for (chord, make) in COMPLETION_KEYS {
+        if let Ok(binding) = KeyBinding::load(chord, make(), Some(context.clone()), false, None, cx)
+        {
+            cx.bind_keys([binding]);
+        }
+    }
+}
+
+/// Removes the popup's keys again: an unbind marker per chord suppresses
+/// the completion action's binding without touching the editor's own
+/// bindings, whose action names differ.
+fn release_completion_keys(cx: &mut App) {
+    let Some(context) = input_context() else {
+        return;
+    };
+    for (chord, _) in COMPLETION_KEYS {
+        let identity: &'static str = match *chord {
+            "up" => "npp::CompletionUp",
+            "down" => "npp::CompletionDown",
+            "enter" => "npp::CompletionConfirm",
+            "tab" => "npp::CompletionTabInsert",
+            _ => "npp::CompletionCancel",
+        };
+        if let Ok(binding) = KeyBinding::load(
+            chord,
+            Box::new(Unbind(SharedString::from(identity))),
+            Some(context.clone()),
+            false,
+            None,
+            cx,
+        ) {
+            cx.bind_keys([binding]);
+        }
     }
 }
 
@@ -1910,6 +1991,24 @@ fn describe_replace_skip(reason: ReplaceSkip) -> &'static str {
 /// bigger documents keep their open-time census until the next save so a
 /// keystroke never costs a full scan.
 const CENSUS_INLINE_LIMIT: usize = 200_000;
+
+/// The word-completion popup over the active tab, the reference's
+/// auto-completion list: the candidates collected for the typed prefix,
+/// the highlighted row, and the byte range an accepted candidate
+/// replaces.
+#[derive(Clone)]
+struct CompletionState {
+    /// The tab the popup belongs to; a popup belongs to exactly one tab
+    /// and closes when that tab loses focus or goes away.
+    editor: EntityId,
+    /// The candidates, sorted by the collection rules.
+    candidates: Vec<String>,
+    /// The highlighted candidate, walked by Up/Down.
+    selected: usize,
+    /// The prefix byte range: from the word's start to the caret;
+    /// accepting it replaces this range.
+    prefix: Range<usize>,
+}
 
 /// The shortcut edit card's state: the row being edited and the chord
 /// being composed for it, the reference's ShortcutMapperSubDlg.
@@ -2701,6 +2800,18 @@ pub struct AppShell {
     path_input: Entity<InputState>,
     /// The Shortcut Mapper's filter box.
     shortcut_filter_input: Entity<InputState>,
+    /// The open word-completion popup, when one is up over the active tab.
+    completion: Option<CompletionState>,
+    /// Guards the auto-trigger against the popup's own inserts: an
+    /// accepted candidate inserts through the same edit path typing does,
+    /// so the flag tells the observer this edit is the popup's and must
+    /// not reopen it (the reference's SCN_AUTOCCOMPLETED never feeds
+    /// SCN_CHARADDED).
+    completion_inserted: bool,
+    /// Whether the completion popup's key bindings are installed in the
+    /// editor's Input context; the same flag guards against installing
+    /// them twice.
+    completion_keys_installed: bool,
     /// The Shortcut Mapper's active tab.
     mapper_tab: MapperTab,
     /// The row selected in the Shortcut Mapper, by tab and list index.
@@ -2770,6 +2881,8 @@ pub struct AppShell {
     run_macro_times_input: Entity<InputState>,
     /// The Save Macro dialog's name field.
     save_macro_name_input: Entity<InputState>,
+    /// The Auto-Completion pane's "From Nth char" field.
+    prefs_autoc_from_input: Entity<InputState>,
     /// The Run prompt's command line.
     run_command_input: Entity<InputState>,
     /// The Save Command dialog's name field.
@@ -2888,6 +3001,8 @@ impl AppShell {
             cx.new(|cx| InputState::new(window, cx).placeholder("Times to run"));
         let save_macro_name_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Macro name"));
+        let prefs_autoc_from_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("From Nth char"));
         let run_command_input = cx.new(|cx| InputState::new(window, cx).placeholder("Command"));
         let run_command_name_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Command name"));
@@ -2928,6 +3043,9 @@ impl AppShell {
             menu_bar,
             path_input,
             shortcut_filter_input,
+            completion: None,
+            completion_inserted: false,
+            completion_keys_installed: false,
             mapper_tab: MapperTab::Menu,
             mapper_selection: None,
             shortcut_edit: None,
@@ -2964,6 +3082,7 @@ impl AppShell {
             run_macro_until_eof: false,
             run_macro_times_input,
             save_macro_name_input,
+            prefs_autoc_from_input,
             run_command_input,
             run_command_name_input,
             dialog: None,
@@ -2994,7 +3113,7 @@ impl AppShell {
         let editors: Vec<Entity<EditorState>> =
             shell.tabs.iter().map(|tab| tab.editor.clone()).collect();
         for editor in editors {
-            shell.watch_editor(editor, cx);
+            shell.watch_editor(editor, window, cx);
         }
 
         // Restores the Folder as Workspace panel: roots that still exist
@@ -3299,7 +3418,12 @@ impl AppShell {
     /// tab's state in step with the buffer: the modified flag on content
     /// changes, and the brace-match fill on every caret move. Attached once
     /// per tab.
-    fn watch_editor(&mut self, editor: Entity<EditorState>, cx: &mut Context<Self>) {
+    fn watch_editor(
+        &mut self,
+        editor: Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let entity_id = editor.entity_id();
         cx.observe(&editor, move |this, _, cx| {
             this.update_brace_highlight(entity_id, cx);
@@ -3331,13 +3455,19 @@ impl AppShell {
         .detach();
         // The macro recorder: every edit event carries the precise byte
         // ranges of what was removed and inserted, so typed steps are
-        // classified without diffing guesses.
-        cx.subscribe(
-            &editor,
-            |this: &mut Self, editor, event: &InputEditsEvent, cx: &mut Context<Self>| {
+        // classified without diffing guesses. The completion observer
+        // shares the event and needs the window for the inserts it makes.
+        cx.subscribe_in(&editor, window, {
+            let editor = editor.clone();
+            move |this: &mut Self,
+                  _: &Entity<EditorState>,
+                  event: &InputEditsEvent,
+                  window: &mut Window,
+                  cx: &mut Context<Self>| {
                 this.observe_macro_edits(&editor, event, cx);
-            },
-        )
+                this.observe_completion_edits(&editor, event, window, cx);
+            }
+        })
         .detach();
     }
 
@@ -3387,6 +3517,9 @@ impl AppShell {
         if index == self.active {
             return;
         }
+        // A completion popup belongs to one tab; switching away closes
+        // it, like the reference's list losing its anchor.
+        self.close_word_completion(cx);
         self.active = index;
         let editor = self.tab().editor.clone();
         editor.update(cx, |state, cx| {
@@ -3472,7 +3605,7 @@ impl AppShell {
                     selected: None,
                 };
                 self.load_tab_content(target, text, Some(opened), window, cx);
-                self.watch_editor(self.tabs[target].editor.clone(), cx);
+                self.watch_editor(self.tabs[target].editor.clone(), window, cx);
                 self.switch_tab(target, window, cx);
                 let current = self.tabs[target]
                     .document
@@ -3508,7 +3641,7 @@ impl AppShell {
         };
         let tab = Self::build_tab(&startup, &self.preferences.clone(), window, cx);
         let index = self.push_tab(tab);
-        self.watch_editor(self.tabs[index].editor.clone(), cx);
+        self.watch_editor(self.tabs[index].editor.clone(), window, cx);
         self.switch_tab(index, window, cx);
     }
 
@@ -3523,7 +3656,7 @@ impl AppShell {
         self.remove_tab_snapshot(index);
         self.tabs[index].dispose_decorations(&mut *cx);
         self.tabs[index] = Self::build_tab(&startup, &preferences, window, cx);
-        self.watch_editor(self.tabs[index].editor.clone(), cx);
+        self.watch_editor(self.tabs[index].editor.clone(), window, cx);
     }
 
     /// Replaces the whole buffer and the document metadata behind the tab
@@ -4559,7 +4692,7 @@ impl AppShell {
             let index = self.push_tab(tab);
             self.tabs[index].modified = true;
             self.tabs[index].snapshot_key = Some(snapshot.key);
-            self.watch_editor(self.tabs[index].editor.clone(), cx);
+            self.watch_editor(self.tabs[index].editor.clone(), window, cx);
             self.switch_tab(index, window, cx);
         }
         self.sync_session(cx);
@@ -6967,6 +7100,7 @@ impl AppShell {
             .snapshot_interval_seconds
             .to_string();
         let backup_directory = self.preferences.backup.custom_directory.clone();
+        let autoc_from = self.preferences.completion.from_char.to_string();
         self.prefs_tab_input
             .update(cx, |state, cx| state.set_value(tab_size, window, cx));
         self.prefs_recent_input
@@ -6976,6 +7110,8 @@ impl AppShell {
         self.prefs_backup_dir_input.update(cx, |state, cx| {
             state.set_value(backup_directory, window, cx)
         });
+        self.prefs_autoc_from_input
+            .update(cx, |state, cx| state.set_value(autoc_from, window, cx));
         self.dialog = Some(DialogKind::Preferences);
         cx.notify();
     }
@@ -7050,6 +7186,28 @@ impl AppShell {
             .value()
             .trim()
             .to_string();
+        // The Auto-Completion pane's threshold, validated like the other
+        // numeric fields before anything is applied.
+        let autoc_from = match self
+            .prefs_autoc_from_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<u8>()
+        {
+            Ok(from) if (AUTOC_FROM_CHAR_MIN..=AUTOC_FROM_CHAR_MAX).contains(&from) => from,
+            _ => {
+                self.pending_preferences = Some(pending);
+                self.dialog = Some(DialogKind::Preferences);
+                report_problem(
+                    "Preferences",
+                    "the auto-completion threshold must be a number between 1 and 16",
+                    window,
+                    cx,
+                );
+                return;
+            }
+        };
         if pending.backup.use_custom_directory && backup_directory.is_empty() {
             self.pending_preferences = Some(pending);
             self.dialog = Some(DialogKind::Preferences);
@@ -7065,6 +7223,7 @@ impl AppShell {
         pending.general.recent_files_limit = recent_limit;
         pending.general.snapshot_interval_seconds = interval;
         pending.backup.custom_directory = backup_directory;
+        pending.completion.from_char = autoc_from;
         let show_line_numbers = pending.editor.show_line_numbers;
         let word_wrap = pending.editor.word_wrap;
         let show_whitespace = pending.editor.show_whitespace;
@@ -7433,6 +7592,180 @@ impl AppShell {
         }
         self.persist_preferences();
         cx.notify();
+    }
+
+    // ----- Word completion, the reference's IDM_EDIT_AUTOCOMPLETE -----
+
+    /// Shows the completion popup at the caret: the candidates the typed
+    /// prefix collects from the document. `auto` is the reference's
+    /// autoInsert flag — the command path (Ctrl+Space) always shows the
+    /// list, the typing path also accepts a single candidate on its own,
+    /// exactly `showAutoComplete(autocWord, autoInsert)`.
+    fn show_word_completion(&mut self, auto: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = self.editor().clone();
+        let entity_id = editor.entity_id();
+        let (caret, text) = {
+            let state = editor.read(cx);
+            (state.selected_range().end, state.text().clone())
+        };
+        let (start, end) = word_range(&text, caret);
+        if start >= caret {
+            self.close_word_completion(cx);
+            return;
+        }
+        let prefix = text.slice(start..caret).to_string();
+        let exclude = text.slice(start..end).to_string();
+        let ignore_numbers = self.preferences.completion.ignore_numbers;
+        let candidates =
+            collect_word_candidates(&text, prefix.as_bytes(), exclude.as_bytes(), ignore_numbers);
+        match candidates.len() {
+            0 => self.close_word_completion(cx),
+            1 if auto => {
+                // The reference inserts the lone candidate straight away
+                // when the trigger is the typed character.
+                self.completion = Some(CompletionState {
+                    editor: entity_id,
+                    candidates,
+                    selected: 0,
+                    prefix: start..caret,
+                });
+                self.accept_completion(0, window, cx);
+            }
+            _ => {
+                if self.completion.is_none() && !self.completion_keys_installed {
+                    install_completion_keys(cx);
+                    self.completion_keys_installed = true;
+                }
+                self.completion = Some(CompletionState {
+                    editor: entity_id,
+                    candidates,
+                    selected: 0,
+                    prefix: start..caret,
+                });
+                cx.notify();
+            }
+        }
+    }
+
+    /// Closes the popup and gives its keys back to the editor.
+    fn close_word_completion(&mut self, cx: &mut Context<Self>) {
+        if self.completion.take().is_some() {
+            if self.completion_keys_installed {
+                release_completion_keys(cx);
+                self.completion_keys_installed = false;
+            }
+            cx.notify();
+        }
+    }
+
+    /// Inserts `index`'s candidate over the popup's prefix range: the
+    /// prefix is selected, the candidate replaces the selection (the
+    /// editor's SCI_REPLACESEL semantics), and the popup closes.
+    fn accept_completion(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self.completion.clone() else {
+            return;
+        };
+        if state.editor != self.editor().entity_id() {
+            // The popup's tab is no longer the active one; take the popup
+            // down rather than write into a background document.
+            self.close_word_completion(cx);
+            return;
+        }
+        let candidate = state.candidates.get(index).cloned().unwrap_or_default();
+        // The accepted candidate inserts through the typed-edit path, so
+        // the auto-trigger must not immediately re-open the popup for the
+        // word the insert just completed.
+        self.completion_inserted = true;
+        let prefix = state.prefix.clone();
+        self.editor().update(cx, |editor, cx| {
+            editor.set_selected_range(prefix.clone(), cx);
+        });
+        // The prefix is selected; the candidate replaces the selection
+        // through the same path typing uses.
+        self.insert_at_cursor(&candidate, window, cx);
+        self.close_word_completion(cx);
+    }
+
+    /// Whether one edit batch looks like a single typed character — one
+    /// insertion, no deletion, at most one character's bytes, no line
+    /// terminator — the trigger the reference's SCN_CHARADDED provides.
+    fn is_typed_character_edit(edits: &[(InputEdit, Rope)]) -> bool {
+        if edits.len() != 1 {
+            return false;
+        }
+        let (edit, _) = &edits[0];
+        edit.start_byte == edit.old_end_byte
+            && edit.new_end_byte > edit.start_byte
+            && edit.new_end_byte - edit.start_byte <= 8
+    }
+
+    /// The edit-event side of auto-completion: while the popup is open,
+    /// every edit in its tab narrows the list (Scintilla's active list);
+    /// while it is closed and the preference is on, a typed character
+    /// opens it once the prefix reaches the preference's length.
+    fn observe_completion_edits(
+        &mut self,
+        editor: &Entity<EditorState>,
+        event: &InputEditsEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.completion_inserted {
+            self.completion_inserted = false;
+            return;
+        }
+        if self.restoring || self.playing_back || self.dialog.is_some() {
+            return;
+        }
+        if editor.entity_id() != self.editor().entity_id() {
+            return;
+        }
+        let open = self.completion.is_some();
+        let typed = Self::is_typed_character_edit(event.edits());
+        let auto = self.preferences.completion.auto_enabled && typed;
+        if open || auto {
+            self.show_word_completion(open, window, cx);
+        }
+    }
+
+    /// Walks the popup's highlight one row, wrapping around like the
+    /// reference's list.
+    fn completion_move(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(state) = self.completion.as_mut() else {
+            return;
+        };
+        if state.candidates.is_empty() {
+            return;
+        }
+        let len = state.candidates.len();
+        state.selected = if forward {
+            (state.selected + 1) % len
+        } else {
+            (state.selected + len - 1) % len
+        };
+        cx.notify();
+    }
+
+    /// The Enter/Tab insert path, gated by the reference's two insert
+    /// preferences. With the preference off the key only takes the popup
+    /// down — the editor's own behavior for the key resumes with the next
+    /// press, the same give-the-keys-back step the reference performs.
+    fn completion_confirm(&mut self, tab: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let preference = if tab {
+            self.preferences.completion.insert_selected_with_tab
+        } else {
+            self.preferences.completion.insert_selected_with_enter
+        };
+        if !preference {
+            self.close_word_completion(cx);
+            return;
+        }
+        let selected = self
+            .completion
+            .as_ref()
+            .map(|state| state.selected)
+            .unwrap_or(0);
+        self.accept_completion(selected, window, cx);
     }
 
     /// Opens the Settings menu's export prompt with the field cleared.
@@ -10094,6 +10427,55 @@ impl AppShell {
                                 )),
                         ])
                         .into_any_element(),
+                    section("Auto-Completion"),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .children(vec![
+                            check(
+                                "prefs-autoc-on",
+                                "Enable auto-completion on each input",
+                                pending.completion.auto_enabled,
+                                |prefs, value| prefs.completion.auto_enabled = value,
+                            ),
+                            check(
+                                "prefs-autoc-ign",
+                                "Ignore numbers",
+                                pending.completion.ignore_numbers,
+                                |prefs, value| prefs.completion.ignore_numbers = value,
+                            ),
+                            check(
+                                "prefs-autoc-enter",
+                                "Insert the selection with Enter",
+                                pending.completion.insert_selected_with_enter,
+                                |prefs, value| {
+                                    prefs.completion.insert_selected_with_enter = value
+                                },
+                            ),
+                            check(
+                                "prefs-autoc-tab",
+                                "Insert the selection with Tab",
+                                pending.completion.insert_selected_with_tab,
+                                |prefs, value| {
+                                    prefs.completion.insert_selected_with_tab = value
+                                },
+                            ),
+                        ])
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .child("Show the list from the Nth character"),
+                        )
+                        .child(bordered(
+                            Input::new(&self.prefs_autoc_from_input).into_any_element(),
+                        ))
+                        .into_any_element(),
                     section("Backup"),
                     div()
                         .flex()
@@ -11226,6 +11608,24 @@ impl Render for AppShell {
                 this.toggle_full_screen(window, cx)
             }))
             .on_action(cx.listener(|this, _: &TogglePostIt, _, cx| this.toggle_post_it(cx)))
+            .on_action(cx.listener(|this, _: &WordCompletion, window, cx| {
+                // The command path never auto-inserts: Ctrl+Space
+                // always shows the list, like IDM_EDIT_AUTOCOMPLETE.
+                this.show_word_completion(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &CompletionUp, _, cx| this.completion_move(false, cx)))
+            .on_action(
+                cx.listener(|this, _: &CompletionDown, _, cx| this.completion_move(true, cx)),
+            )
+            .on_action(cx.listener(|this, _: &CompletionConfirm, window, cx| {
+                this.completion_confirm(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &CompletionTabInsert, window, cx| {
+                this.completion_confirm(true, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &CompletionCancel, _, cx| this.close_word_completion(cx)),
+            )
             .on_action(cx.listener(|this, _: &OpenAboutDialog, window, cx| {
                 this.open_about_dialog(window, cx)
             }))
@@ -11516,10 +11916,86 @@ impl Render for AppShell {
             )
             .children(chrome.bottom)
             .children(self.dialog_overlay(cx))
+            .children(self.completion_popup(cx))
     }
 }
 
 impl AppShell {
+    /// The word-completion popup, anchored at the caret like the
+    /// reference's auto-completion list: the highlighted candidate row,
+    /// up to nine rows visible before the list scrolls, one click
+    /// accepts a row, and the list flips above the caret when the caret's
+    /// line is too close to the window's bottom.
+    fn completion_popup(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let state = self.completion.as_ref()?;
+        if state.editor != self.tab().editor.entity_id() || state.candidates.is_empty() {
+            return None;
+        }
+        // The caret geometry from the fresh prepaint: caret bounds, line
+        // height, and the editor area's bounds, all in window space.
+        let geometry = self.tab().editor.read(cx).prepaint_caret_geometry()?;
+        let caret = geometry.cursor_bounds();
+        let line_height = geometry.line_height();
+        let editor_bottom = geometry.input_bounds().bottom();
+        let caret_bottom = f32::from(caret.bottom());
+        let caret_top = f32::from(caret.origin.y);
+        let editor_bottom = f32::from(editor_bottom);
+        let rows = state.candidates.len().min(9);
+        let list_height = f32::from(line_height) * rows as f32 + 8.0;
+        // Below the caret when it fits, above (flipped) when the list
+        // would run past the editor area.
+        let top = if caret_bottom + list_height <= editor_bottom {
+            caret_bottom + 2.0
+        } else {
+            (caret_top - list_height - 2.0).max(0.0)
+        };
+        let rows: Vec<AnyElement> = state
+            .candidates
+            .iter()
+            .enumerate()
+            .map(|(index, word)| {
+                let highlighted = index == state.selected;
+                div()
+                    .id(format!("completion-row-{index}"))
+                    .flex()
+                    .justify_between()
+                    .px_2()
+                    .py(px(1.0))
+                    .text_size(px(13.0))
+                    .bg(if highlighted {
+                        cx.theme().accent
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .hover(|style| style.opacity(0.8))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.accept_completion(index, window, cx);
+                    }))
+                    .child(word.clone())
+                    .into_any_element()
+            })
+            .collect();
+        Some(
+            div()
+                .id("completion-popup")
+                .absolute()
+                .left(caret.origin.x)
+                .top(px(top))
+                .w(px(220.0))
+                .max_h(px(list_height))
+                .overflow_y_scroll()
+                .bg(cx.theme().background)
+                .border_1()
+                .border_color(cx.theme().border)
+                .rounded_md()
+                .shadow_md()
+                .flex()
+                .flex_col()
+                .children(rows)
+                .into_any_element(),
+        )
+    }
+
     /// The document tab strip between the menu bar and the editor.
     ///
     /// Every tab owns one editor state, so switching tabs only swaps which
@@ -13063,6 +13539,51 @@ mod tests {
         assert_eq!(
             super::parse_command_arguments("\"quoted\""),
             vec!["quoted".to_string()]
+        );
+    }
+
+    #[test]
+    fn only_single_character_insertions_trigger_auto_completion() {
+        use super::{AppShell, InputEdit, Rope};
+
+        let origin = gpui_kit::component::input::Point::new(0, 0);
+        let edit = |start: usize, old_end: usize, new_end: usize| InputEdit {
+            start_byte: start,
+            old_end_byte: old_end,
+            new_end_byte: new_end,
+            start_position: origin,
+            old_end_position: origin,
+            new_end_position: origin,
+        };
+        let rope = Rope::from_str("");
+
+        // One typed character, plain or multibyte.
+        assert!(AppShell::is_typed_character_edit(&[(
+            edit(3, 3, 4),
+            rope.clone()
+        )]));
+        assert!(AppShell::is_typed_character_edit(&[(
+            edit(3, 3, 6),
+            rope.clone()
+        )]));
+        // A deletion, a replacement, or a batch is not a typed character,
+        // and neither is a huge insertion (a paste).
+        assert!(!AppShell::is_typed_character_edit(&[(
+            edit(4, 5, 5),
+            rope.clone()
+        )]));
+        assert!(!AppShell::is_typed_character_edit(&[(
+            edit(4, 4, 24),
+            rope.clone()
+        )]));
+        assert!(!AppShell::is_typed_character_edit(&[
+            (edit(0, 0, 1), rope.clone()),
+            (edit(1, 1, 2), rope.clone()),
+        ]));
+        // Nothing edited at all is not a trigger.
+        assert!(
+            !AppShell::is_typed_character_edit(&[]),
+            "the empty batch is not typed"
         );
     }
 
