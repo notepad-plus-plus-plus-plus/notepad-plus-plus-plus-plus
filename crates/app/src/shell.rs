@@ -42,17 +42,17 @@ use sum_tree::Bias;
 use npp_core::{
     ColumnValue, DecimalSeparator, Detection, Document, DocumentStats, Encoding, IndentUnit,
     LineEnding, LineEndingCensus, Rope, SortMode, SortOptions, SortOrder, ToolError, ascii_to_hex,
-    base64_decode, base64_encode, collapse_blank_lines, convert_line_endings, dec_to_ipv4,
-    decrease_indent, delete_lines, document_stats, duplicate_lines, hex_color_to_rgb, hex_to_ascii,
-    hex_to_ipv4, hex_to_ipv6, hsl_color_to_rgb, increase_indent, insert_blank_line_above,
-    insert_blank_line_below, insert_column_at, ipv4_to_dec, ipv4_to_hex, ipv6_compress,
-    ipv6_expand, ipv6_to_hex, join_lines, line_count, matching_brace, md5_hex, move_lines_down,
-    move_lines_up, remove_blank_lines, remove_duplicate_lines, remove_empty_lines,
-    rgb_color_to_hex, rgb_color_to_hsl, sha1_hex, sha256_hex, sha512_hex, sort_lines,
-    sort_lines_decimal, spaces_to_tabs, split_lines, stream_comment, stream_uncomment,
-    tabs_to_spaces, to_invert_case, to_lower, to_random_case, to_sentence_case, to_title_case,
-    to_upper, toggle_line_comments, trim_all_whitespace, trim_leading_whitespace,
-    trim_trailing_whitespace, url_decode, url_encode,
+    base64_decode, base64_encode, collapse_blank_lines, collect_marked_lines_text,
+    convert_line_endings, dec_to_ipv4, decrease_indent, delete_lines, delete_marked_lines,
+    document_stats, duplicate_lines, hex_color_to_rgb, hex_to_ascii, hex_to_ipv4, hex_to_ipv6,
+    hsl_color_to_rgb, increase_indent, insert_blank_line_above, insert_blank_line_below,
+    insert_column_at, ipv4_to_dec, ipv4_to_hex, ipv6_compress, ipv6_expand, ipv6_to_hex,
+    join_lines, line_count, matching_brace, md5_hex, move_lines_down, move_lines_up,
+    remove_blank_lines, remove_duplicate_lines, remove_empty_lines, rgb_color_to_hex,
+    rgb_color_to_hsl, sha1_hex, sha256_hex, sha512_hex, sort_lines, sort_lines_decimal,
+    spaces_to_tabs, split_lines, stream_comment, stream_uncomment, tabs_to_spaces, to_invert_case,
+    to_lower, to_random_case, to_sentence_case, to_title_case, to_upper, toggle_line_comments,
+    trim_all_whitespace, trim_leading_whitespace, trim_trailing_whitespace, url_decode, url_encode,
 };
 use npp_function_list::{
     FunctionEntry as ParsedFunction, Language as FunctionLanguage, PARSE_CAP_BYTES,
@@ -259,6 +259,16 @@ actions!(
         // Search → Mark All / Clear All Marks.
         MarkAll,
         ClearAllMarks,
+        // Search → Find All in Current Document: every match into the
+        // results panel.
+        FindAllCurrentDocument,
+        // Search → Bookmark's marked-line commands: cut, copy, remove, and
+        // invert on the bookmarked lines.
+        CutMarkedLines,
+        CopyMarkedLines,
+        RemoveMarkedLines,
+        RemoveUnmarkedLines,
+        InverseBookmark,
         // Search → Highlight Occurrences (the smart-highlighting toggle).
         HighlightOccurrences,
         // Edit → Column Editor (insert text or numbers down a column).
@@ -975,6 +985,7 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Find…", Search),
                 MenuItem::action("Find Next", FindNext),
                 MenuItem::action("Find Previous", FindPrevious),
+                MenuItem::action("Find All in Current Document", FindAllCurrentDocument),
                 MenuItem::action("Replace…", Replace),
                 MenuItem::separator(),
                 MenuItem::action("Find in Files…", FindInFiles),
@@ -998,6 +1009,12 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                         MenuItem::action("Next Bookmark", NextBookmark),
                         MenuItem::action("Previous Bookmark", PreviousBookmark),
                         MenuItem::action("Clear All Bookmarks", ClearBookmarks),
+                        MenuItem::separator(),
+                        MenuItem::action("Cut Marked Lines", CutMarkedLines),
+                        MenuItem::action("Copy Marked Lines", CopyMarkedLines),
+                        MenuItem::action("Remove Marked Lines", RemoveMarkedLines),
+                        MenuItem::action("Remove Unmarked Lines", RemoveUnmarkedLines),
+                        MenuItem::action("Inverse Bookmark", InverseBookmark),
                     ],
                 }),
                 MenuItem::separator(),
@@ -1682,6 +1699,36 @@ fn multi_select_next_range(
     }
 }
 
+/// The bookmarked rows of `rope`, ascending: a bookmark keeps its line's
+/// start offset, so the row is where that offset falls.
+fn bookmark_rows(rope: &Rope, bookmarks: &[Range<usize>]) -> Vec<usize> {
+    let mut rows: Vec<usize> = bookmarks
+        .iter()
+        .map(|range| rope.offset_to_point(range.start).row)
+        .collect();
+    rows.sort_unstable();
+    rows.dedup();
+    rows
+}
+
+/// The rows that survive deleting `removed`: each kept row shifts up by
+/// the rows that went away before it, like the bookmarked lines after the
+/// reference's Remove Marked / Unmarked Lines.
+fn surviving_rows(kept: &[usize], removed: &[usize]) -> Vec<usize> {
+    kept.iter()
+        .map(|row| row - removed.iter().filter(|gone| *gone < row).count())
+        .collect()
+}
+
+/// The complement of the marked rows over `line_count`: every unmarked
+/// row, ascending — Remove Unmarked Lines deletes these.
+fn unmarked_rows(marked: &[usize], line_count: usize) -> Vec<usize> {
+    let marked: std::collections::BTreeSet<usize> = marked.iter().copied().collect();
+    (0..line_count)
+        .filter(|row| !marked.contains(row))
+        .collect()
+}
+
 /// Sorts the selection set into document order for the "latest added
 /// selection" bookkeeping: Scintilla's DROPSELECTIONN addresses the last
 /// one in document order, not the last one added.
@@ -2163,6 +2210,29 @@ struct FindInFilesRun {
     handle: Option<SearchHandle>,
 }
 
+/// One match of a Find All in Current Document run: where it sits and the
+/// line text the results panel shows.
+struct DocumentFindMatch {
+    /// The match's byte range; a click selects it.
+    byte_range: Range<usize>,
+    /// The match's 1-based line, for the row label.
+    line: u64,
+    /// The line's text, trimmed for the row label.
+    text: String,
+}
+
+/// The in-flight or finished state of one Find All in Current Document
+/// run: the term, the retained matches, and how many more were dropped by
+/// the panel's cap.
+struct DocumentFindResults {
+    /// The term the run searched for.
+    term: String,
+    /// The matches the panel lists, in document order.
+    matches: Vec<DocumentFindMatch>,
+    /// Matches beyond the cap, counted instead of stored.
+    dropped: usize,
+}
+
 /// The in-flight or finished state of one Replace in Files run.
 struct ReplaceInFilesRun {
     /// Per-file results (rewritten and failed files), retained up to
@@ -2217,6 +2287,9 @@ pub struct AppShell {
     prefs_backup_dir_input: Entity<InputState>,
     /// The active or last Find in Files run, shown in the results panel.
     fif_find_results: Option<FindInFilesRun>,
+    /// The Find All in Current Document results, while the panel shows
+    /// them.
+    document_find_results: Option<DocumentFindResults>,
     /// The active or last Replace in Files run, shown in its results panel.
     fif_replace_results: Option<ReplaceInFilesRun>,
     /// The row highlighted in the document switcher dialog.
@@ -2422,6 +2495,7 @@ impl AppShell {
             prefs_interval_input,
             prefs_backup_dir_input,
             fif_find_results: None,
+            document_find_results: None,
             fif_replace_results: None,
             switcher_selection: 0,
             recording: None,
@@ -4793,6 +4867,198 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Deletes the bookmarked lines from the document after they were
+    /// collected, like the reference's Cut / Remove Marked Lines: the
+    /// surviving bookmarked lines keep their marks, shifted up by the rows
+    /// that went away before them, and everything repaints from the new
+    /// offsets.
+    fn delete_marked_bookmark_lines(
+        &mut self,
+        removed_rows: Vec<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rope = self.editor().read(cx).text().clone();
+        let marked = bookmark_rows(&rope, &self.tab().bookmarks);
+        // The lines this delete keeps marked: only those that survive.
+        let kept: Vec<usize> = marked
+            .iter()
+            .copied()
+            .filter(|row| !removed_rows.contains(row))
+            .collect();
+        let next = delete_marked_lines(&rope, &removed_rows);
+        let editor = self.editor().clone();
+        editor.update(cx, |state, cx| {
+            state.replace_all(next.to_string(), window, cx);
+        });
+        let shifted = surviving_rows(&kept, &removed_rows);
+        let rope = self.editor().read(cx).text().clone();
+        let bookmarks: Vec<Range<usize>> = shifted
+            .iter()
+            .copied()
+            .filter(|row| *row < rope.lines_len())
+            .map(|row| rope.line_start_offset(row)..rope.line_end_offset(row))
+            .collect();
+        let tab = self.tab_mut();
+        tab.bookmarks = bookmarks;
+        self.repaint_bookmarks(cx);
+        self.persist_bookmarks(cx);
+        cx.notify();
+    }
+
+    /// The marked lines as text, in document order, for the clipboard: the
+    /// reference's Copy Marked Lines leaves the document alone.
+    fn copy_marked_lines(&mut self, cx: &mut Context<Self>) {
+        let rope = self.editor().read(cx).text().clone();
+        let rows = bookmark_rows(&rope, &self.tab().bookmarks);
+        if rows.is_empty() {
+            return;
+        }
+        let text = collect_marked_lines_text(&rope, &rows);
+        if text.is_empty() {
+            return;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        cx.notify();
+    }
+
+    /// Cut Marked Lines: the marked lines go to the clipboard and out of
+    /// the document, the reference's IDM_SEARCH_CUTMARKEDLINES.
+    fn cut_marked_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rope = self.editor().read(cx).text().clone();
+        let rows = bookmark_rows(&rope, &self.tab().bookmarks);
+        if rows.is_empty() {
+            return;
+        }
+        let text = collect_marked_lines_text(&rope, &rows);
+        if text.is_empty() {
+            return;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.delete_marked_bookmark_lines(rows, window, cx);
+    }
+
+    /// Remove Marked Lines: the marked lines go, without touching the
+    /// clipboard, the reference's IDM_SEARCH_DELETEMARKEDLINES.
+    fn remove_marked_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rope = self.editor().read(cx).text().clone();
+        let rows = bookmark_rows(&rope, &self.tab().bookmarks);
+        if rows.is_empty() {
+            return;
+        }
+        self.delete_marked_bookmark_lines(rows, window, cx);
+    }
+
+    /// Remove Unmarked Lines: only the bookmarked lines stay, the
+    /// reference's IDM_SEARCH_DELETEUNMARKEDLINES.
+    fn remove_unmarked_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rope = self.editor().read(cx).text().clone();
+        let rows = bookmark_rows(&rope, &self.tab().bookmarks);
+        if rows.is_empty() {
+            return;
+        }
+        let unmarked = unmarked_rows(&rows, rope.lines_len());
+        if unmarked.is_empty() {
+            return;
+        }
+        self.delete_marked_bookmark_lines(unmarked, window, cx);
+    }
+
+    /// Inverse Bookmark: every unmarked line gains a mark and every marked
+    /// line loses it, the reference's IDM_SEARCH_INVERSEMARKS.
+    fn inverse_bookmarks(&mut self, cx: &mut Context<Self>) {
+        let rope = self.editor().read(cx).text().clone();
+        let marked = bookmark_rows(&rope, &self.tab().bookmarks);
+        let inverted = unmarked_rows(&marked, rope.lines_len());
+        let bookmarks: Vec<Range<usize>> = inverted
+            .iter()
+            .map(|row| rope.line_start_offset(*row)..rope.line_end_offset(*row))
+            .collect();
+        let tab = self.tab_mut();
+        tab.bookmarks = bookmarks;
+        self.repaint_bookmarks(cx);
+        self.persist_bookmarks(cx);
+        cx.notify();
+    }
+
+    /// Find All in Current Document: every match of the search term — the
+    /// active search session's query, seeded from the selection or the
+    /// word at the caret like Find Next — lands in the results panel with
+    /// its line; a click selects the match.
+    fn find_all_current_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = self.editor().clone();
+        let (term, case_insensitive) = {
+            let state = editor.read(cx);
+            let session = state.search_session();
+            let mut term = session.query.clone();
+            let case_insensitive = session.case_insensitive;
+            if term.is_empty() {
+                term = state.selected_text().to_string();
+                if term.is_empty() {
+                    term = state.text().word_at(state.cursor());
+                }
+            }
+            (term, case_insensitive)
+        };
+        if term.is_empty() {
+            report_info(
+                "Find All in Current Document",
+                "nothing to search for: type a search first, select text, or rest the caret on a word",
+                window,
+                cx,
+            );
+            return;
+        }
+        let rope = self.editor().read(cx).text().clone();
+        // The editor's search panel carries the case flag, like Find Next;
+        // whole-word stays a Count All style refinement and off here.
+        let query = BufferQuery {
+            pattern: term.clone(),
+            mode: SearchMode::Literal,
+            case_sensitive: !case_insensitive,
+            whole_word: false,
+        };
+        let Ok(found) = find_in_buffer(&rope, &query, Some(MAX_STYLED_OCCURRENCES)) else {
+            return;
+        };
+        let mut matches = Vec::new();
+        let mut dropped = 0usize;
+        for found in found {
+            if matches.len() >= FIND_RESULT_MATCH_CAP as usize {
+                dropped += 1;
+                continue;
+            }
+            let row = rope.offset_to_point(found.byte_range.start).row;
+            let text = rope.slice_line(row).to_string();
+            let text = text.trim_end_matches(['\n', '\r']).trim().to_string();
+            matches.push(DocumentFindMatch {
+                byte_range: found.byte_range,
+                line: row as u64 + 1,
+                text,
+            });
+        }
+        self.document_find_results = Some(DocumentFindResults {
+            term,
+            matches,
+            dropped,
+        });
+        cx.notify();
+    }
+
+    /// Closes the Find All in Current Document panel.
+    fn close_document_find_results(&mut self, cx: &mut Context<Self>) {
+        self.document_find_results = None;
+        cx.notify();
+    }
+
+    /// Selects the clicked Find All match in the current document.
+    fn select_document_find_match(&mut self, byte_range: Range<usize>, cx: &mut Context<Self>) {
+        self.editor().update(cx, |state, cx| {
+            state.set_selected_range(byte_range, cx);
+        });
+        cx.notify();
+    }
+
     /// Remembers the active tab's bookmarked lines in the session state and
     /// saves the session file.
     ///
@@ -5622,6 +5888,87 @@ impl AppShell {
                 .child(
                     div()
                         .id("fif-results-body")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .px_3()
+                        .py_1()
+                        .children(rows),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The bottom-docked Find All in Current Document panel: one row per
+    /// match with its line, plus the run's summary. Clicking a match
+    /// selects it in the document.
+    fn document_find_results_panel(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let results = self.document_find_results.as_ref()?;
+        let theme = cx.theme();
+        let mut status = format!("{} matches for \"{}\"", results.matches.len(), results.term);
+        if results.dropped > 0 {
+            status.push_str(&format!(" ({} more matches not shown)", results.dropped));
+        }
+
+        let rows: Vec<AnyElement> = results
+            .matches
+            .iter()
+            .enumerate()
+            .map(|(index, found)| {
+                let byte_range = found.byte_range.clone();
+                div()
+                    .id(SharedString::from(format!("doc-find-{index}")))
+                    .pl_6()
+                    .text_size(px(12.))
+                    .text_color(theme.foreground)
+                    .cursor_pointer()
+                    .child(format!("  {}: {}", found.line, found.text))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_document_find_match(byte_range.clone(), cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+
+        Some(
+            div()
+                .border_t_1()
+                .border_color(theme.border)
+                .flex()
+                .flex_col()
+                .h(px(RESULTS_PANEL_HEIGHT))
+                .bg(theme.background)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_3()
+                        .py_1()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child("Find Result"),
+                                )
+                                .child(div().text_size(px(12.)).child(status)),
+                        )
+                        .child(
+                            Button::new("doc-find-close")
+                                .label("Close")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.close_document_find_results(cx)
+                                }))
+                                .into_any_element(),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("doc-find-results-body")
                         .flex_1()
                         .overflow_y_scroll()
                         .px_3()
@@ -9520,6 +9867,7 @@ impl Render for AppShell {
             side_panels.extend(self.function_list_panel(cx));
             let mut bottom = vec![self.status_bar(cx).into_any_element()];
             bottom.extend(self.find_results_panel(cx));
+            bottom.extend(self.document_find_results_panel(cx));
             bottom.extend(self.replace_results_panel(cx));
             Chrome {
                 top: vec![
@@ -9712,6 +10060,22 @@ impl Render for AppShell {
                 cx.listener(|this, _: &MarkAll, window, cx| this.open_mark_dialog(window, cx)),
             )
             .on_action(cx.listener(|this, _: &FindNext, window, cx| this.find_next(window, cx)))
+            .on_action(cx.listener(|this, _: &FindAllCurrentDocument, window, cx| {
+                this.find_all_current_document(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &CutMarkedLines, window, cx| {
+                    this.cut_marked_lines(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &CopyMarkedLines, _, cx| this.copy_marked_lines(cx)))
+            .on_action(cx.listener(|this, _: &RemoveMarkedLines, window, cx| {
+                this.remove_marked_lines(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &RemoveUnmarkedLines, window, cx| {
+                this.remove_unmarked_lines(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &InverseBookmark, _, cx| this.inverse_bookmarks(cx)))
             .on_action(
                 cx.listener(|this, _: &FindPrevious, window, cx| this.find_previous(window, cx)),
             )
@@ -11201,6 +11565,26 @@ mod tests {
 
         let shifted = filtered_shortcuts("shift-f");
         assert!(shifted.iter().any(|entry| entry.binding == "ctrl-shift-f"));
+    }
+
+    #[test]
+    fn marked_rows_survive_line_deletions_by_shifting_up() {
+        use super::surviving_rows;
+
+        // Deleting rows 0 and 2 removes two lines before row 3 and before
+        // row 5: both shift up by the deletions in front of them.
+        assert_eq!(surviving_rows(&[3, 5], &[0, 2]), vec![1, 3]);
+        // Deleting rows AFTER a kept one leaves it alone.
+        assert_eq!(surviving_rows(&[1], &[4, 6]), vec![1]);
+    }
+
+    #[test]
+    fn unmarked_rows_complement_the_marked_ones() {
+        use super::unmarked_rows;
+
+        assert_eq!(unmarked_rows(&[1, 3], 4), vec![0, 2]);
+        assert_eq!(unmarked_rows(&[], 4), vec![0, 1, 2, 3]);
+        assert!(unmarked_rows(&[0, 1, 2, 3], 4).is_empty());
     }
 
     #[test]
