@@ -96,20 +96,20 @@ jobs:
         run: cargo test --workspace --all-targets
 
       - name: Build release binary
-        run: cargo build --release -p notepad-plus-plus-plus-plus
+        run: cargo build --release -p notepad
 
       - name: Package release binary
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist | Out-Null
-          Copy-Item target/release/notepad-plus-plus-plus-plus.exe dist/
-          Compress-Archive -Path dist/notepad-plus-plus-plus-plus.exe -DestinationPath notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc.zip
+          Copy-Item target/release/notepad.exe dist/
+          Compress-Archive -Path dist/notepad.exe -DestinationPath notepad-x86_64-pc-windows-msvc.zip
 
       - name: Upload build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc
-          path: notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc.zip
+          name: notepad-x86_64-pc-windows-msvc
+          path: notepad-x86_64-pc-windows-msvc.zip
           if-no-files-found: error
 
   windows-10-client:
@@ -147,7 +147,7 @@ jobs:
         run: cargo test --workspace --all-targets
 
       - name: Build release binary
-        run: cargo build --release -p notepad-plus-plus-plus-plus
+        run: cargo build --release -p notepad
 
   windows-11-client:
     name: Windows 11 x64 client verification
@@ -184,7 +184,7 @@ jobs:
         run: cargo test --workspace --all-targets
 
       - name: Build release binary
-        run: cargo build --release -p notepad-plus-plus-plus-plus
+        run: cargo build --release -p notepad
 
   release-dev:
     name: Publish development prerelease
@@ -240,7 +240,7 @@ jobs:
       - name: Download the build artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc
+          name: notepad-x86_64-pc-windows-msvc
 
       - name: Create the development prerelease
         env:
@@ -249,9 +249,9 @@ jobs:
           gh release create "${{ steps.tag.outputs.tag }}" \
             --target "$GITHUB_SHA" \
             --prerelease \
-            --title "Notepad++++ ${{ steps.tag.outputs.tag }}" \
+            --title "Notepad ${{ steps.tag.outputs.tag }}" \
             --generate-notes \
-            notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc.zip
+            notepad-x86_64-pc-windows-msvc.zip
 
   release-stable:
     name: Publish stable release
@@ -299,7 +299,7 @@ jobs:
       - name: Download the build artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc
+          name: notepad-x86_64-pc-windows-msvc
 
       - name: Create the stable release
         env:
@@ -308,9 +308,9 @@ jobs:
           gh release create "${{ steps.tag.outputs.tag }}" \
             --target "$GITHUB_SHA" \
             --latest \
-            --title "Notepad++++ ${{ steps.tag.outputs.tag }}" \
+            --title "Notepad ${{ steps.tag.outputs.tag }}" \
             --generate-notes \
-            notepad-plus-plus-plus-plus-x86_64-pc-windows-msvc.zip
+            notepad-x86_64-pc-windows-msvc.zip
 
   workflow-validation:
     name: Validate workflow files

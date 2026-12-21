@@ -1,5 +1,5 @@
 [package]
-name = "notepad-plus-plus-plus-plus"
+name = "notepad"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

@@ -149,6 +149,29 @@ impl Encoding {
         }
     }
 
+    /// Maps a candidate name reported by the EncodeDetect engine
+    /// (`encode_detect::Candidate::encoding`) to this crate's supported
+    /// encodings. Names outside the supported set yield `None` and the
+    /// caller keeps its own fallback.
+    pub fn from_detector_name(name: &str) -> Option<Self> {
+        // Names match the EncodeDetect engine's charset labels.
+        match name {
+            "UTF-8" => Some(Encoding::Utf8),
+            "UTF-16LE" => Some(Encoding::Utf16Le),
+            "UTF-16BE" => Some(Encoding::Utf16Be),
+            "ISO-8859-1" | "ISO-8859-2" => Some(Encoding::Latin1),
+            "WINDOWS-1252" => Some(Encoding::Windows1252),
+            "WINDOWS-1250" => Some(Encoding::Windows1250),
+            "WINDOWS-1251" => Some(Encoding::Windows1251),
+            "KOI8-R" => Some(Encoding::Koi8R),
+            "SHIFT_JIS" => Some(Encoding::ShiftJis),
+            "EUC-KR" => Some(Encoding::EucKr),
+            "GBK" | "GB18030" => Some(Encoding::Gbk),
+            "BIG5" => Some(Encoding::Big5),
+            _ => None,
+        }
+    }
+
     /// The byte-order mark this encoding uses, if any.
     pub fn bom(self) -> Option<&'static [u8]> {
         match self {
@@ -263,6 +286,25 @@ pub fn detect_encoding(bytes: &[u8]) -> Detection {
             had_bom: false,
             confident: false,
         };
+    }
+
+    // BOM-less legacy bytes: ask the first-party EncodeDetect engine for a
+    // ranked list instead of guessing Latin-1. The result stays
+    // unconfirmed (only a BOM or strict UTF-8 earn confidence), but the
+    // suggested legacy encoding now reflects the detected language family.
+    for candidate in encode_detect::detect(bytes) {
+        // Strict UTF-8 was already rejected above, so a UTF-8 candidate
+        // here is not actionable; try the next ranked legacy candidate.
+        if candidate.encoding == "UTF-8" {
+            continue;
+        }
+        if let Some(encoding) = Encoding::from_detector_name(candidate.encoding) {
+            return Detection {
+                encoding,
+                had_bom: false,
+                confident: false,
+            };
+        }
     }
 
     Detection {
@@ -531,9 +573,12 @@ mod tests {
     #[test]
     fn latin1_like_bytes_are_ambiguous() {
         let detection = detect_encoding(b"caf\xe9 na\xefve");
-        assert_eq!(detection.encoding, Encoding::Latin1);
+        // Ambiguous legacy bytes: never confident, never UTF-8 (strict
+        // UTF-8 validation failed); the exact family may be any legacy
+        // charset suggested by EncodeDetect's ranked candidates.
         assert!(!detection.confident);
         assert!(!detection.had_bom);
+        assert_ne!(detection.encoding, Encoding::Utf8);
     }
 
     #[test]
@@ -552,8 +597,9 @@ mod tests {
     #[test]
     fn sparse_nuls_do_not_trigger_the_utf16_guess() {
         let detection = detect_encoding(b"ab\x00cd\xe9\xff");
-        assert_eq!(detection.encoding, Encoding::Latin1);
         assert!(!detection.confident);
+        assert_ne!(detection.encoding, Encoding::Utf16Le);
+        assert_ne!(detection.encoding, Encoding::Utf16Be);
     }
 
     #[test]
@@ -687,8 +733,8 @@ mod tests {
     fn detection_contract_is_unchanged_for_legacy_bytes() {
         // Legacy code pages are selectable, never confidently detected.
         let detection = detect_encoding(b"caf\xe9 na\xefve");
-        assert_eq!(detection.encoding, Encoding::Latin1);
         assert!(!detection.confident);
+        assert_ne!(detection.encoding, Encoding::Utf8);
     }
 
     #[test]

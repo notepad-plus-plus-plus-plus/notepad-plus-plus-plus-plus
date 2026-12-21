@@ -115,7 +115,7 @@ fn render(document: &SnapshotDocument) -> Result<String, SettingsError> {
         )
     })?;
     Ok(format!(
-        "# Notepad++++ crash-recovery snapshot. The application rewrites\n\
+        "# Notepad crash-recovery snapshot. The application rewrites\n\
          # and removes this file; hand edits are lost.\n\n{body}"
     ))
 }

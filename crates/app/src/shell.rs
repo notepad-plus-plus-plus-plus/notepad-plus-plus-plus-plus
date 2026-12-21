@@ -1264,7 +1264,7 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
             disabled: false,
             items: vec![
                 MenuItem::action("Project Home Page", OpenProjectHome),
-                MenuItem::action("About Notepad++++", OpenAboutDialog),
+                MenuItem::action("About Notepad", OpenAboutDialog),
             ],
         },
     ]
@@ -1920,7 +1920,7 @@ fn pretty_binding(binding: &str) -> String {
         .join("+")
 }
 
-pub const APP_NAME: &str = "Notepad++++";
+pub const APP_NAME: &str = "Notepad";
 
 /// Files grouped in the Find in Files results panel before the rest is
 /// counted instead of stored.
@@ -2625,7 +2625,7 @@ impl DialogKind {
             DialogKind::LoadSession => "Load Session",
             DialogKind::ExportSettings => "Export Settings",
             DialogKind::ImportSettings => "Import Settings",
-            DialogKind::About => "About Notepad++++",
+            DialogKind::About => "About Notepad",
             DialogKind::ShortcutMapper => "Shortcut Mapper",
             DialogKind::OpenWorkspaceRoot => "Open Folder as Workspace",
             DialogKind::CharacterPanel => "Character Panel",
@@ -10924,13 +10924,13 @@ impl AppShell {
                     "{APP_NAME} {}",
                     env!("CARGO_PKG_VERSION")
                 )))
-                .child(div().child("A Notepad++-style editor in Rust, built on GPUI."))
+                .child(div().child("An independent, native Rust text editor."))
                 .child(div().child(format!(
                     "Project home: {}",
                     env!("CARGO_PKG_REPOSITORY")
                 )))
                 .child(div().text_color(cx.theme().muted).child(
-                    "Ported feature by feature against the Notepad++ reference sources; see the repository's README for the parity checklist.",
+                    "A Rust-native text editor from the notepadrust project; see the repository's README for the feature checklist.",
                 ))
                 .into_any_element()],
             Some(DialogKind::ShortcutMapper) => {

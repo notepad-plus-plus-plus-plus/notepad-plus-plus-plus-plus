@@ -1422,6 +1422,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "encode-detect"
+version = "0.1.0"
+source = "git+https://github.com/notepadrust/EncodeDetect?rev=0c64b17fbe796609e7cf3f755c01c5e34c9a48c7#0c64b17fbe796609e7cf3f755c01c5e34c9a48c7"
+
+[[package]]
 name = "encoding_rs"
 version = "0.8.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4364,7 +4369,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "notepad-plus-plus-plus-plus"
+name = "notepad"
 version = "0.1.0"
 dependencies = [
  "chrono",
@@ -4375,6 +4380,15 @@ dependencies = [
  "npp-search",
  "npp-settings",
  "tempfile",
+]
+
+[[package]]
+name = "notepadrust-edit"
+version = "0.1.0"
+source = "git+https://github.com/notepadrust/Edit?rev=c67c1e8ebe0813ba52115baa165d55abd2ebcc3e#c67c1e8ebe0813ba52115baa165d55abd2ebcc3e"
+dependencies = [
+ "regex",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4425,8 +4439,10 @@ name = "npp-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "encode-detect",
  "encoding_rs",
  "md-5 0.10.6",
+ "notepadrust-edit",
  "percent-encoding",
  "ropey",
  "sha1",
