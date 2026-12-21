@@ -65,6 +65,7 @@ pub use blank_ops::{
 pub use braces::matching_brace;
 pub use column::{ColumnValue, insert_column_at};
 pub use comments::{StreamCommentEdit, stream_comment, stream_uncomment, toggle_line_comments};
+pub use completion::{CANDIDATES_MAX, WORD_MAX_BYTES, collect_word_candidates, word_range};
 pub use encoding::{Detection, Encoding, detect_encoding};
 pub use error::DocumentError;
 pub use indent::{IndentUnit, decrease_indent, increase_indent, spaces_to_tabs, tabs_to_spaces};
@@ -93,6 +94,7 @@ mod blank_ops;
 mod braces;
 mod column;
 mod comments;
+mod completion;
 mod document;
 mod encoding;
 mod error;
