@@ -17,15 +17,16 @@ fn detect_file(path: &str) -> Vec<(String, Option<String>, f32)> {
     let data = std::fs::read(path).unwrap();
     let mut d = Detector::new();
     for chunk in data.chunks(BUFFER_SIZE) {
-        d.handle_data(chunk);
+        d.feed(chunk);
     }
-    d.data_end();
-    (0..d.n_candidates())
-        .map(|i| {
+    d.finish();
+    d.candidates()
+        .iter()
+        .map(|c| {
             (
-                d.encoding(i).to_string(),
-                d.language(i).map(|l| l.to_string()),
-                d.confidence(i),
+                c.encoding.to_string(),
+                c.language.map(|l| l.to_string()),
+                c.confidence,
             )
         })
         .collect()

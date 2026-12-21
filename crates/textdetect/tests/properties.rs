@@ -67,17 +67,18 @@ fn run_scheduled(data: &[u8], schedule: &[usize]) -> Vec<(String, Option<String>
     let mut k = 0usize;
     while i < data.len() {
         let n = schedule[k % schedule.len()].max(1);
-        d.handle_data(&data[i..(i + n).min(data.len())]);
+        d.feed(&data[i..(i + n).min(data.len())]);
         i += n;
         k += 1;
     }
-    d.data_end();
-    (0..d.n_candidates())
-        .map(|j| {
+    d.finish();
+    d.candidates()
+        .iter()
+        .map(|c| {
             (
-                d.encoding(j).to_string(),
-                d.language(j).map(|l| l.to_string()),
-                d.confidence(j),
+                c.encoding.to_string(),
+                c.language.map(|l| l.to_string()),
+                c.confidence,
             )
         })
         .collect()
@@ -98,12 +99,12 @@ fn no_panic_on_arbitrary_input_and_schedules() {
         // Interleaved empty feeds and repeated end.
         let mut d = Detector::new();
         for chunk in data.chunks(97) {
-            d.handle_data(b"");
-            d.handle_data(chunk);
+            d.feed(b"");
+            d.feed(chunk);
         }
-        d.data_end();
-        d.data_end();
-        let _ = d.charset();
+        d.finish();
+        d.finish();
+        let _ = d.best();
     }
 }
 
@@ -126,33 +127,35 @@ fn reset_restores_fresh_state() {
         let first = gen_input(&mut rng);
         let second = gen_input(&mut rng);
         let mut d = Detector::new();
-        d.handle_data(&first);
-        d.data_end();
+        d.feed(&first);
+        d.finish();
         d.reset();
         // After reset the detector must behave exactly like a new one.
         let after_reset = {
-            d.handle_data(&second);
-            d.data_end();
-            (0..d.n_candidates())
-                .map(|j| {
+            d.feed(&second);
+            d.finish();
+            d.candidates()
+                .iter()
+                .map(|c| {
                     (
-                        d.encoding(j).to_string(),
-                        d.language(j).map(|l| l.to_string()),
-                        d.confidence(j),
+                        c.encoding.to_string(),
+                        c.language.map(|l| l.to_string()),
+                        c.confidence,
                     )
                 })
                 .collect::<Vec<_>>()
         };
         let fresh = {
             let mut d2 = Detector::new();
-            d2.handle_data(&second);
-            d2.data_end();
-            (0..d2.n_candidates())
-                .map(|j| {
+            d2.feed(&second);
+            d2.finish();
+            d2.candidates()
+                .iter()
+                .map(|c| {
                     (
-                        d2.encoding(j).to_string(),
-                        d2.language(j).map(|l| l.to_string()),
-                        d2.confidence(j),
+                        c.encoding.to_string(),
+                        c.language.map(|l| l.to_string()),
+                        c.confidence,
                     )
                 })
                 .collect::<Vec<_>>()
@@ -172,12 +175,12 @@ fn independent_instances_do_not_interfere() {
     for i in 0..max_len {
         for (d, data) in detectors.iter_mut().zip(inputs.iter()) {
             if i < data.len() {
-                d.handle_data(&data[i..i + 1]);
+                d.feed(&data[i..i + 1]);
             }
         }
     }
     for d in detectors.iter_mut() {
-        d.data_end();
+        d.finish();
     }
     // Each must equal the isolated run with the *same* byte-at-a-time
     // schedule (chunking legitimately changes confidences, so the
@@ -186,9 +189,10 @@ fn independent_instances_do_not_interfere() {
         let isolated = run_scheduled(data, &[1]);
         assert_eq!(d.n_candidates(), isolated.len());
         for (j, item) in isolated.iter().enumerate() {
-            assert_eq!(d.encoding(j), item.0);
-            assert_eq!(d.language(j), item.1.as_deref());
-            assert_eq!(d.confidence(j).to_bits(), item.2.to_bits());
+            let c = &d.candidates()[j];
+            assert_eq!(c.encoding, item.0);
+            assert_eq!(c.language, item.1.as_deref());
+            assert_eq!(c.confidence.to_bits(), item.2.to_bits());
         }
     }
 }
@@ -210,15 +214,17 @@ fn concurrent_detectors_on_threads() {
             std::thread::spawn(move || {
                 let mut d = Detector::new();
                 for chunk in data.chunks(37) {
-                    d.handle_data(chunk);
+                    d.feed(chunk);
                 }
-                d.data_end();
-                let got: Vec<(String, Option<String>, u32)> = (0..d.n_candidates())
-                    .map(|j| {
+                d.finish();
+                let got: Vec<(String, Option<String>, u32)> = d
+                    .candidates()
+                    .iter()
+                    .map(|c| {
                         (
-                            d.encoding(j).to_string(),
-                            d.language(j).map(|l| l.to_string()),
-                            d.confidence(j).to_bits(),
+                            c.encoding.to_string(),
+                            c.language.map(|l| l.to_string()),
+                            c.confidence.to_bits(),
                         )
                     })
                     .collect();
@@ -261,11 +267,11 @@ fn no_unbounded_growth_from_empty_and_tiny_feeds() {
     // must terminate and produce a result (no infinite loops).
     let mut d = Detector::new();
     for _ in 0..50_000 {
-        d.handle_data(b"");
+        d.feed(b"");
     }
     for _ in 0..20_000 {
-        d.handle_data(&[0xC3]);
+        d.feed(&[0xC3]);
     }
-    d.data_end();
-    let _ = d.charset();
+    d.finish();
+    let _ = d.best();
 }

@@ -12,6 +12,10 @@ categories = ["text-processing", "external-ffi-bindings"]
 # `textdetect-ffi` (and ultimately in the safe `textdetect` engine).
 
 [lib]
+# Not part of `cargo doc`: the lib name collides with the engine
+# crate's documentation output, and the C surface is documented in the
+# public headers and in the `textdetect-ffi` crate.
+doc = false
 # The library is named `uchardet` so that the produced cdylib/staticlib
 # are drop-in replacements for upstream libuchardet (link with
 # `-luchardet`, `uchardet.dll`, `libuchardet.so.0`, ...).

@@ -12,13 +12,16 @@ fn main() {
     // Streaming detection with an explicit end of input.
     let mut d = Detector::new();
     for chunk in ["Утро ", "в маленьком ", "портовом городе"] {
-        d.handle_data(chunk.as_bytes());
+        d.feed(chunk.as_bytes());
     }
-    d.data_end();
+    d.finish();
     println!("streaming: {} lang={:?} confidence={:.3}",
-             d.encoding(0), d.language(0), d.confidence(0));
+             d.best().unwrap().encoding,
+             d.best().unwrap().language,
+             d.best().unwrap().confidence);
 
     // Candidate ranking with language weighting.
     d.weigh_language("ru", 0.1);
-    println!("down-weighting ru → top: {} lang={:?}", d.encoding(0), d.language(0));
+    println!("down-weighting ru → top: {} lang={:?}",
+             d.best().unwrap().encoding, d.best().unwrap().language);
 }

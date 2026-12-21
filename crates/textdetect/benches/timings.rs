@@ -46,17 +46,17 @@ fn main() {
     // Detector reuse: reset + refeed without reallocating probers.
     bench("reused detector, utf8 / 8.6KB", 200, || {
         let mut d = Detector::new();
-        d.handle_data(utf8.as_bytes());
-        d.data_end();
-        let _ = d.charset();
+        d.feed(utf8.as_bytes());
+        d.finish();
+        let _ = d.best();
     });
     // Incremental one-byte feeding exercises the chunking paths.
     bench("byte-at-a-time utf8 / 8.6KB", 20, || {
         let mut d = Detector::new();
         for b in utf8.as_bytes() {
-            d.handle_data(std::slice::from_ref(b));
+            d.feed(std::slice::from_ref(b));
         }
-        d.data_end();
-        let _ = d.charset();
+        d.finish();
+        let _ = d.best();
     });
 }

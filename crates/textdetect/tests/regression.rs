@@ -12,8 +12,8 @@ use textdetect::{Detector, detect};
 #[test]
 fn no_detection_returns_empty_charset() {
     let mut d = Detector::new();
-    d.data_end(); // no data at all
-    assert_eq!(d.charset(), "");
+    d.finish(); // no data at all
+    assert_eq!(d.best().map(|c| c.encoding), None);
     assert_eq!(d.n_candidates(), 0);
 
     // Data that produces no candidate above the reporting threshold.
@@ -26,9 +26,9 @@ fn no_detection_returns_empty_charset() {
         assert_eq!(
             {
                 let mut d = Detector::new();
-                d.handle_data(&garbage);
-                d.data_end();
-                d.charset()
+                d.feed(&garbage);
+                d.finish();
+                d.best().map(|c| c.encoding).unwrap_or("")
             },
             ""
         );
@@ -101,10 +101,10 @@ fn ascii_decision_is_chunk_independent() {
         let oneshot = detect(data);
         let mut d = Detector::new();
         for chunk in data.chunks(1) {
-            d.handle_data(chunk);
+            d.feed(chunk);
         }
-        d.data_end();
-        assert_eq!(oneshot[0].encoding, d.encoding(0));
+        d.finish();
+        assert_eq!(oneshot[0].encoding, d.best().unwrap().encoding);
     }
 }
 
@@ -114,14 +114,14 @@ fn ascii_decision_is_chunk_independent() {
 #[test]
 fn zero_length_calls_are_noops() {
     let mut d = Detector::new();
-    d.handle_data(b"");
-    d.handle_data(b"");
-    d.handle_data(&[0xEF, 0xBB, 0xBF]);
-    d.handle_data(b"text");
-    d.handle_data(b"");
-    d.data_end();
-    assert_eq!(d.charset(), "UTF-8");
-    assert!((d.confidence(0) - 0.99).abs() < 1e-6);
+    d.feed(b"");
+    d.feed(b"");
+    d.feed(&[0xEF, 0xBB, 0xBF]);
+    d.feed(b"text");
+    d.feed(b"");
+    d.finish();
+    assert_eq!(d.best().unwrap().encoding, "UTF-8");
+    assert!((d.best().unwrap().confidence - 0.99).abs() < 1e-6);
 }
 
 // BOM length requirement: the first non-empty chunk must be at least 3
@@ -131,23 +131,23 @@ fn zero_length_calls_are_noops() {
 #[test]
 fn bom_requires_three_byte_first_chunk() {
     let mut d = Detector::new();
-    d.handle_data(&[0xEF]);
-    d.handle_data(&[0xBB, 0xBF, b'h']);
-    d.handle_data(b"ello");
-    d.data_end();
-    assert_eq!(d.charset(), "UTF-8");
+    d.feed(&[0xEF]);
+    d.feed(&[0xBB, 0xBF, b'h']);
+    d.feed(b"ello");
+    d.finish();
+    assert_eq!(d.best().unwrap().encoding, "UTF-8");
     assert!(
-        (d.confidence(0) - 0.413274).abs() < 1e-5,
+        (d.best().unwrap().confidence - 0.413274).abs() < 1e-5,
         "not the BOM shortcut"
     );
 
     // UTF-32 LE BOM split so the first chunk has only 3 bytes: upstream
     // sees FF FE 00 and reports UTF-16.
     let mut d = Detector::new();
-    d.handle_data(&[0xFF, 0xFE, 0x00]);
-    d.handle_data(&[0x00, b'h', 0x00, 0x00, 0x00]);
-    d.data_end();
-    assert_eq!(d.charset(), "UTF-16");
+    d.feed(&[0xFF, 0xFE, 0x00]);
+    d.feed(&[0x00, b'h', 0x00, 0x00, 0x00]);
+    d.finish();
+    assert_eq!(d.best().unwrap().encoding, "UTF-16");
 }
 
 // 5ef6016 (2015): control characters stop single-byte detection early
@@ -222,11 +222,11 @@ fn long_final_high_byte_run_does_not_corrupt_state() {
     let oneshot = detect(data);
     let mut d = textdetect::Detector::new();
     for chunk in data.chunks(700) {
-        d.handle_data(chunk);
+        d.feed(chunk);
     }
-    d.data_end();
-    assert_eq!(oneshot[0].encoding, d.encoding(0));
-    assert!((oneshot[0].confidence - d.confidence(0)).abs() < 1e-6);
+    d.finish();
+    assert_eq!(oneshot[0].encoding, d.best().unwrap().encoding);
+    assert!((oneshot[0].confidence - d.best().unwrap().confidence).abs() < 1e-6);
     assert_eq!(oneshot[0].encoding, "UTF-8");
     assert_eq!(oneshot[0].language, Some("ru"));
     assert!((oneshot[0].confidence - 0.972013).abs() < 1e-5);
@@ -248,11 +248,11 @@ fn upstream_overflow_input_is_handled_safely() {
     let oneshot = detect(&data);
     let mut d = textdetect::Detector::new();
     for chunk in data.chunks(700) {
-        d.handle_data(chunk);
+        d.feed(chunk);
     }
-    d.data_end();
-    assert_eq!(oneshot[0].encoding, d.encoding(0));
-    assert!((oneshot[0].confidence - d.confidence(0)).abs() < 1e-6);
+    d.finish();
+    assert_eq!(oneshot[0].encoding, d.best().unwrap().encoding);
+    assert!((oneshot[0].confidence - d.best().unwrap().confidence).abs() < 1e-6);
 }
 
 // Escape charsets: ESC or "~{" switches to escape probing; ISO-2022
@@ -293,11 +293,11 @@ fn big5_rejects_invalid_bytes() {
 #[test]
 fn esc_prober_reports_language() {
     let mut d = Detector::new();
-    d.handle_data(b"\x1b$B");
-    d.handle_data("$BK\\$J8l(B".as_bytes());
-    d.data_end();
-    assert_eq!(d.encoding(0), "ISO-2022-JP");
-    assert_eq!(d.language(0), Some("ja"));
+    d.feed(b"\x1b$B");
+    d.feed("$BK\\$J8l(B".as_bytes());
+    d.finish();
+    assert_eq!(d.best().unwrap().encoding, "ISO-2022-JP");
+    assert_eq!(d.best().unwrap().language, Some("ja"));
 }
 
 // 5cf3c64 (2021): resetting clears the shortcut charset (a stale
@@ -305,11 +305,11 @@ fn esc_prober_reports_language() {
 #[test]
 fn reset_clears_shortcut() {
     let mut d = Detector::new();
-    d.handle_data(b"\xEF\xBB\xBFutf8 bom text");
-    d.data_end();
-    assert_eq!(d.charset(), "UTF-8");
+    d.feed(b"\xEF\xBB\xBFutf8 bom text");
+    d.finish();
+    assert_eq!(d.best().unwrap().encoding, "UTF-8");
     d.reset();
-    d.handle_data(b"plain ascii after reset");
-    d.data_end();
-    assert_eq!(d.charset(), "ASCII");
+    d.feed(b"plain ascii after reset");
+    d.finish();
+    assert_eq!(d.best().unwrap().encoding, "ASCII");
 }

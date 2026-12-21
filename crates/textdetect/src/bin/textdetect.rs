@@ -51,7 +51,9 @@ fn detect_file(
         loop {
             match reader.read(&mut buffer) {
                 Ok(0) => break,
-                Ok(n) => detector.handle_data(&buffer[..n]),
+                Ok(n) => {
+                    detector.feed(&buffer[..n]);
+                }
                 Err(e) => {
                     if let Some(p) = path {
                         eprintln!("textdetect: {p}: {e}");
@@ -79,25 +81,25 @@ fn detect_file(
         return 1;
     }
 
-    detector.data_end();
+    detector.finish();
 
     if verbose {
         println!();
-        for i in 0..detector.n_candidates() {
-            let enc = detector.encoding(i);
-            let conf = detector.confidence(i);
-            match detector.language(i) {
+        for cand in detector.candidates() {
+            let enc = cand.encoding;
+            let conf = cand.confidence;
+            match cand.language {
                 Some(lang) => println!("\t{enc} / {lang} ({conf:.6})"),
                 None => println!("\t{enc} ({conf:.6})"),
             }
         }
     } else if show_lang {
-        match detector.language(0) {
+        match detector.best().and_then(|c| c.language) {
             Some(lang) if !lang.is_empty() => println!("{lang}"),
             _ => println!("unknown"),
         }
     } else {
-        let cs = detector.charset();
+        let cs = detector.best().map(|c| c.encoding).unwrap_or("");
         if cs.is_empty() {
             println!("unknown");
         } else {

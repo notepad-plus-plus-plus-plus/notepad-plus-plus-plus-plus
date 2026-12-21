@@ -13,6 +13,10 @@ categories = ["text-processing", "external-ffi-bindings"]
 # FFI layer are the only places in the workspace with `unsafe` code.
 
 [lib]
+# Not part of `cargo doc`: the lib name collides with the engine
+# crate's documentation output, and the C surface is documented in the
+# public headers and in the `textdetect-ffi` crate.
+doc = false
 # The primary native library: consumers link with `-ltextdetect`
 # (libtextdetect.so.0 / textdetect.dll + textdetect.lib).
 name = "textdetect"

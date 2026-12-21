@@ -144,16 +144,23 @@ impl Handle {
     /// returns the same logical values without undefined behaviour).
     fn refresh(&mut self) {
         self.snapshot.clear();
-        for i in 0..MAX_SNAPSHOT {
-            let encoding = self.det.encoding(i);
-            if encoding.is_empty() {
-                break;
-            }
-            let language = self.det.language(i);
+        // `Candidate` is `Copy`; copy the effective list out first so
+        // interning can mutate the handle while iterating.
+        let cands: Vec<textdetect::Candidate> = self
+            .det
+            .candidates()
+            .iter()
+            .copied()
+            .take(MAX_SNAPSHOT)
+            .collect();
+        for cand in cands {
             let entry = SnapshotEntry {
-                encoding: self.intern(encoding),
-                language: language.map(|l| self.intern(l)).unwrap_or(std::ptr::null()),
-                confidence: self.det.confidence(i),
+                encoding: self.intern(cand.encoding),
+                language: cand
+                    .language
+                    .map(|l| self.intern(l))
+                    .unwrap_or(std::ptr::null()),
+                confidence: cand.confidence,
             };
             self.snapshot.push(entry);
         }
@@ -259,7 +266,7 @@ pub unsafe fn feed(h: *mut Handle, data: *const u8, len: usize) -> c_int {
             // bytes per the C contract; the slice is not retained
             // after the call.
             let bytes = std::slice::from_raw_parts(data, len);
-            handle.det.handle_data(bytes);
+            handle.det.feed(bytes);
             // No snapshot refresh: candidates only change when the
             // input is finished, on reset, and in the weighing calls.
             0
@@ -276,7 +283,7 @@ pub unsafe fn feed(h: *mut Handle, data: *const u8, len: usize) -> c_int {
 pub unsafe fn finish(h: *mut Handle) {
     unsafe {
         with_handle(h, (), |handle| {
-            handle.det.data_end();
+            handle.det.finish();
             handle.refresh();
         });
     }

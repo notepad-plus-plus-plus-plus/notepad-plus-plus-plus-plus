@@ -14,15 +14,16 @@ use textdetect::{Detector, detect};
 fn detect_scheduled(data: &[u8], chunk: usize) -> Vec<(String, Option<String>, u32)> {
     let mut d = Detector::new();
     for c in data.chunks(chunk.max(1)) {
-        d.handle_data(c);
+        d.feed(c);
     }
-    d.data_end();
-    (0..d.n_candidates())
-        .map(|i| {
+    d.finish();
+    d.candidates()
+        .iter()
+        .map(|c| {
             (
-                d.encoding(i).to_string(),
-                d.language(i).map(|l| l.to_string()),
-                d.confidence(i).to_bits(),
+                c.encoding.to_string(),
+                c.language.map(|l| l.to_string()),
+                c.confidence.to_bits(),
             )
         })
         .collect()
