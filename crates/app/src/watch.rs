@@ -187,8 +187,11 @@ impl DirWatchEvent {
 const DIR_SIGNATURE_ENTRY_CAP: usize = 50_000;
 
 /// A content signature of a directory tree: a stable hash over every entry
-/// name, kind, and modification time, so any structural or content change
-/// inside the tree changes the signature.
+/// name and kind plus each file's modification time, so any structural or
+/// content change inside the tree changes the signature. Folder timestamps
+/// stay out of the hash — children already encode structural changes, and
+/// NTFS updates a folder's timestamp lazily, after the creating handle
+/// closes, which would make two reads of an untouched tree disagree.
 ///
 /// `None` means the path does not exist (or cannot be listed).
 fn directory_signature(root: &Path) -> Option<u64> {
@@ -234,7 +237,13 @@ fn directory_signature(root: &Path) -> Option<u64> {
             *budget -= 1;
             mix(state, name.as_bytes());
             mix(state, if is_dir { b"d" } else { b"f" });
-            if let Some(modified) = modified
+            // Only a file's modification time enters the signature. A
+            // folder's own timestamp is redundant — its children's names
+            // and kinds already encode every structural change — and on
+            // NTFS it is updated lazily, after the creating handle closes,
+            // which made two reads of an untouched tree disagree.
+            if !is_dir
+                && let Some(modified) = modified
                 && let Ok(stamp) = modified.duration_since(SystemTime::UNIX_EPOCH)
             {
                 // Nanosecond precision: writes inside the same second are
