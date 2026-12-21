@@ -49,6 +49,10 @@ use npp_core::{
     to_random_case, to_sentence_case, to_title_case, to_upper, toggle_line_comments,
     trim_all_whitespace, trim_leading_whitespace, trim_trailing_whitespace, url_decode, url_encode,
 };
+use npp_function_list::{
+    FunctionEntry as ParsedFunction, Language as FunctionLanguage, PARSE_CAP_BYTES,
+    parse as parse_functions,
+};
 use npp_search::{
     BufferQuery, ReplaceEvent, ReplaceFileResult, ReplaceInFilesOptions, ReplaceOutcome,
     ReplaceSkip, ReplaceSummary, ResultsCollector, SearchEvent, SearchHandle, SearchMode,
@@ -255,6 +259,9 @@ actions!(
         OpenWorkspaceFolder,
         CloseWorkspace,
         ToggleWorkspacePanel,
+        // View → Function List: the symbol panel of the reference's
+        // IDM_VIEW_FUNC_LIST.
+        ToggleFunctionList,
         // Edit → Character Panel: the 256-byte insertion grid.
         OpenCharacterPanel,
         // Edit → Clipboard History: the multi-entry paste ring.
@@ -891,6 +898,7 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Summary…", ShowSummary),
                 MenuItem::separator(),
                 MenuItem::action("Folder as Workspace", ToggleWorkspacePanel),
+                MenuItem::action("Function List", ToggleFunctionList),
             ],
         },
         Menu {
@@ -1189,6 +1197,22 @@ impl OpenedDocument {
 pub struct StartupDocument {
     pub text: String,
     pub opened: Option<OpenedDocument>,
+}
+
+/// The parsed state of the Function List panel for the tab it was
+/// parsed from (`function_list_tab`). The reference re-parses on buffer
+/// activation, language change, and its Reload button — not on every
+/// keystroke — and this panel keeps the same model: the staleness
+/// check in `render` re-parses when the active tab moves, and edits
+/// wait for the panel's Refresh button.
+enum FunctionListStatus {
+    /// The symbols, in document order.
+    Fresh(Vec<ParsedFunction>),
+    /// The active tab's language has no rule set (the reference's
+    /// absent-association case).
+    NoParser,
+    /// The document is beyond the parse cap.
+    TooLarge,
 }
 
 /// One open document tab: its own editor state (the authoritative editable
@@ -1731,6 +1755,18 @@ pub struct AppShell {
     /// Folder as Workspace panel: the scanned roots. Empty when no
     /// workspace is open.
     workspace_roots: Vec<WorkspaceRoot>,
+    /// Function List panel: whether it is docked on the right.
+    function_list_visible: bool,
+    /// Function List panel: whether symbols sort A to Z within their
+    /// groups, the reference's "Sort functions (A to Z) by default".
+    function_list_sort: bool,
+    /// Function List panel: the filter text.
+    function_list_filter: Entity<InputState>,
+    /// The tab the Function List panel's symbols were parsed from;
+    /// a mismatch with `active` triggers the re-parse on render.
+    function_list_tab: usize,
+    /// Function List panel: the parsed symbols of `function_list_tab`.
+    function_list: FunctionListStatus,
     /// The component tree state rendering the workspace panel's rows.
     workspace_tree: Entity<TreeState>,
     /// The workspace folders the user left expanded, remembered in the
@@ -1793,6 +1829,12 @@ impl AppShell {
             cx.new(|cx| InputState::new(window, cx).placeholder("Snapshot interval (seconds)"));
         let prefs_backup_dir_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Backup directory"));
+        let function_list_filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Filter symbols"));
+        // Filter keystrokes re-render the panel's rows; the input owns
+        // its own caret and selection rendering.
+        cx.observe(&function_list_filter, |_: &mut Self, _, cx| cx.notify())
+            .detach();
         let run_macro_times_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Times to run"));
         let save_macro_name_input =
@@ -1881,6 +1923,11 @@ impl AppShell {
             workspace_tree: workspace_tree.clone(),
             workspace_expanded: BTreeSet::new(),
             workspace_visible: false,
+            function_list_visible: false,
+            function_list_sort: false,
+            function_list_filter,
+            function_list_tab: 0,
+            function_list: FunctionListStatus::NoParser,
             dir_watch_registry,
             clipboard_history: ClipboardHistory::new(),
             last_clipboard_text: None,
@@ -1920,6 +1967,11 @@ impl AppShell {
             shell.workspace_visible = !shell.workspace_roots.is_empty();
             shell.rebuild_workspace_tree(cx);
             shell.sync_dir_watch_roots();
+            // Restores the Function List panel's remembered state: the
+            // panel reopens with the session, and the A-Z sorting comes
+            // back with it, like the reference's panel persistence.
+            shell.function_list_visible = shell.session.function_list_visible;
+            shell.function_list_sort = shell.session.function_list_sort;
             if let Some(selected) = shell.session.workspace_selected.clone()
                 && selected.is_file()
             {
@@ -2615,6 +2667,8 @@ impl AppShell {
             .selected_entry()
             .map(|entry| PathBuf::from(entry.item().id.as_ref()));
         self.session.set_workspace_selected(selected.as_deref());
+        self.session.function_list_visible = self.function_list_visible;
+        self.session.function_list_sort = self.function_list_sort;
         if let Some(store) = &self.session_store
             && let Err(error) =
                 store.save(&self.session, self.preferences.general.recent_files_limit)
@@ -2741,6 +2795,62 @@ impl AppShell {
             return;
         }
         self.workspace_visible = !self.workspace_visible;
+        cx.notify();
+    }
+
+    /// Toggles the Function List panel: opening it parses the active
+    /// tab; closing keeps the rows for a quick reopen.
+    fn toggle_function_list(&mut self, cx: &mut Context<Self>) {
+        self.function_list_visible = !self.function_list_visible;
+        if self.function_list_visible {
+            self.refresh_function_list(cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    /// Reparses the active tab's symbols for the Function List panel,
+    /// the reference's reload: the tab index is stamped so the render
+    /// staleness check can skip no-op refreshes.
+    fn refresh_function_list(&mut self, cx: &mut Context<Self>) {
+        self.function_list_tab = self.active;
+        self.function_list = match self.tab().language().and_then(function_list_language) {
+            None => FunctionListStatus::NoParser,
+            Some(language) => {
+                let rope = self.editor().read(cx).text();
+                if rope.len() > PARSE_CAP_BYTES {
+                    FunctionListStatus::TooLarge
+                } else {
+                    match parse_functions(language, &rope.to_string()) {
+                        npp_function_list::FunctionListResult::Entries(entries) => {
+                            FunctionListStatus::Fresh(entries)
+                        }
+                        npp_function_list::FunctionListResult::NoParser => {
+                            FunctionListStatus::NoParser
+                        }
+                        npp_function_list::FunctionListResult::TooLarge => {
+                            FunctionListStatus::TooLarge
+                        }
+                    }
+                }
+            }
+        };
+        cx.notify();
+    }
+
+    /// Jumps the editor to the Function List row's symbol: the caret
+    /// lands on the identifier and takes focus, like the reference
+    /// panel's click-through navigation.
+    fn goto_function_list_position(
+        &mut self,
+        position: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor().update(cx, |state, cx| {
+            state.set_selected_range(position..position, cx);
+            state.focus(window, cx);
+        });
         cx.notify();
     }
 
@@ -2999,6 +3109,161 @@ impl AppShell {
                         ),
                 )
                 .child(div().flex_1().min_h_0().child(rows));
+        Some(panel.into_any_element())
+    }
+
+    /// The Function List panel, docked to the right of the editor,
+    /// the reference's IDM_VIEW_FUNC_LIST docking panel: a filter box,
+    /// a Refresh button (the reference's reload toolbar button), the
+    /// A-Z sort toggle (its "Sort functions (A to Z) by default"
+    /// preference), and the symbol rows grouped by class. A symbol row
+    /// click jumps the editor to the symbol's identifier.
+    fn function_list_panel(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if !self.function_list_visible {
+            return None;
+        }
+        let theme = cx.theme();
+        let entries = match &self.function_list {
+            FunctionListStatus::Fresh(entries) => Some(entries),
+            FunctionListStatus::NoParser | FunctionListStatus::TooLarge => None,
+        };
+
+        // Row clicks act through a downgraded shell handle, like the
+        // workspace tree's rows; each row binds its own jump position.
+        let weak_shell = cx.entity().downgrade();
+        let mut rows = Vec::new();
+        match entries {
+            Some(entries) => {
+                let filter = self.function_list_filter.read(cx).value().to_string();
+                for row in function_list_rows(entries, self.function_list_sort, &filter) {
+                    rows.push(match row {
+                        FunctionListRow::Group(name) => div()
+                            .id(SharedString::from(format!("fl-group-{name}")))
+                            .pl_2()
+                            .py_1()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.foreground)
+                            .child(name)
+                            .into_any_element(),
+                        FunctionListRow::Symbol { name, position } => {
+                            let weak = weak_shell.clone();
+                            ListItem::new(SharedString::from(format!("fl-sym-{position}")))
+                                .h(px(22.))
+                                .pl_6()
+                                .on_click(
+                                    move |_: &ClickEvent, window: &mut Window, app: &mut App| {
+                                        weak.update(app, |shell, cx| {
+                                            shell.goto_function_list_position(position, window, cx);
+                                        })
+                                        .ok();
+                                    },
+                                )
+                                .child(name)
+                                .into_any_element()
+                        }
+                    });
+                }
+                if rows.is_empty() {
+                    let note = if filter.trim().is_empty() {
+                        "No symbols found"
+                    } else {
+                        "No symbols match the filter"
+                    };
+                    rows.push(
+                        div()
+                            .id("fl-empty")
+                            .pl_2()
+                            .py_1()
+                            .text_size(px(12.))
+                            .text_color(theme.muted)
+                            .child(note)
+                            .into_any_element(),
+                    );
+                }
+            }
+            None => {
+                let note = match &self.function_list {
+                    FunctionListStatus::TooLarge => {
+                        "Document too large to parse — press Refresh after splitting"
+                    }
+                    _ => "No parser for this document's language",
+                };
+                rows.push(
+                    div()
+                        .id("fl-status")
+                        .pl_2()
+                        .py_1()
+                        .text_size(px(12.))
+                        .text_color(theme.muted)
+                        .child(note)
+                        .into_any_element(),
+                );
+            }
+        }
+
+        let panel = div()
+            .id("function-list-panel")
+            .w(px(260.))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .border_l_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_2()
+                    .py_1()
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Function List"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .child(
+                                Button::new("function-list-refresh")
+                                    .label("Refresh")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.refresh_function_list(cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("function-list-sort")
+                                    .label(if self.function_list_sort {
+                                        "Sort A-Z"
+                                    } else {
+                                        "Sort"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.function_list_sort = !this.function_list_sort;
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .px_2()
+                    .pb_1()
+                    .child(Input::new(&self.function_list_filter)),
+            )
+            .child(
+                div()
+                    .id("function-list-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(div().flex().flex_col().children(rows)),
+            );
         Some(panel.into_any_element())
     }
 
@@ -6032,6 +6297,11 @@ impl AppShell {
         self.editor().update(cx, |state, cx| {
             state.set_highlighter(highlighter, cx);
         });
+        // The reference reloads the Function List panel when the
+        // buffer's language changes; the panel's rows follow the pick.
+        if self.function_list_visible {
+            self.refresh_function_list(cx);
+        }
         cx.notify();
     }
 
@@ -7104,6 +7374,8 @@ impl AppShell {
             workspace_roots: self.session.workspace_roots.clone(),
             workspace_expanded: self.session.workspace_expanded.clone(),
             workspace_selected: self.session.workspace_selected.clone(),
+            function_list_visible: self.function_list_visible,
+            function_list_sort: self.function_list_sort,
         };
         let limit = self.preferences.general.recent_files_limit;
         match SessionStore::at(&path).save(&session, limit) {
@@ -8236,6 +8508,13 @@ impl AppShell {
 
 impl Render for AppShell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The Function List panel re-parses when the active tab moves
+        // (switch, cycle, close — every path that changes `active` lands
+        // here once); content edits wait for the panel's Refresh button,
+        // the reference's reload model.
+        if self.function_list_visible && self.function_list_tab != self.active {
+            self.refresh_function_list(cx);
+        }
         let title = self.title();
 
         div()
@@ -8475,6 +8754,9 @@ impl Render for AppShell {
             )
             .on_action(cx.listener(|this, _: &ToggleWorkspacePanel, _window, cx| {
                 this.toggle_workspace_panel(cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFunctionList, _window, cx| {
+                this.toggle_function_list(cx)
             }))
             .on_action(cx.listener(|this, _: &OpenCharacterPanel, _window, cx| {
                 this.dialog = Some(DialogKind::CharacterPanel);
@@ -8793,7 +9075,8 @@ impl Render for AppShell {
                             .flex_1()
                             .overflow_hidden()
                             .child(Editor::new(self.editor())),
-                    ),
+                    )
+                    .children(self.function_list_panel(cx)),
             )
             .child(self.status_bar(cx))
             .children(self.find_results_panel(cx))
@@ -9171,6 +9454,83 @@ fn language_for_path(path: &Path) -> Option<LanguageChoice> {
     })
 }
 
+/// The function-list rule set for a language choice: YAML has no parser
+/// (the reference ships no YAML rule set either).
+fn function_list_language(choice: LanguageChoice) -> Option<FunctionLanguage> {
+    Some(match choice {
+        LanguageChoice::Rust => FunctionLanguage::Rust,
+        LanguageChoice::Python => FunctionLanguage::Python,
+        LanguageChoice::JavaScript => FunctionLanguage::JavaScript,
+        LanguageChoice::TypeScript => FunctionLanguage::TypeScript,
+        LanguageChoice::Cpp => FunctionLanguage::Cpp,
+        LanguageChoice::Toml => FunctionLanguage::Toml,
+        LanguageChoice::Yaml => return None,
+    })
+}
+
+/// One rendered row of the Function List panel.
+enum FunctionListRow {
+    /// A class group header.
+    Group(String),
+    /// A symbol row with its jump position.
+    Symbol { name: String, position: usize },
+}
+
+/// Arranges the parsed symbols into panel rows. Unfiltered, entries
+/// arrive in document order and consecutive same-class entries form a
+/// group: a group header row followed by its symbols, with top-level
+/// symbols as bare rows where they appear. Filtered, matching symbols
+/// (a case-insensitive substring over the row name) list flat, the
+/// reference's search-result tree. Sorting reorders the symbols within
+/// each group — the reference sorts leaves within their node — and the
+/// filtered flat list; group order itself follows first appearance.
+fn function_list_rows(
+    entries: &[ParsedFunction],
+    sort: bool,
+    filter: &str,
+) -> Vec<FunctionListRow> {
+    let filter = filter.trim();
+    if !filter.is_empty() {
+        let needle = filter.to_lowercase();
+        let mut matches: Vec<&ParsedFunction> = entries
+            .iter()
+            .filter(|entry| entry.name.to_lowercase().contains(&needle))
+            .collect();
+        if sort {
+            matches.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        return matches
+            .into_iter()
+            .map(|entry| FunctionListRow::Symbol {
+                name: entry.name.clone(),
+                position: entry.position,
+            })
+            .collect();
+    }
+
+    let mut runs: Vec<(Option<String>, Vec<&ParsedFunction>)> = Vec::new();
+    for entry in entries {
+        match runs.last_mut() {
+            Some((class, run)) if class.as_deref() == entry.class.as_deref() => run.push(entry),
+            _ => runs.push((entry.class.clone(), vec![entry])),
+        }
+    }
+    let mut rows = Vec::new();
+    for (class, mut run) in runs {
+        if sort {
+            run.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        if let Some(class) = class {
+            rows.push(FunctionListRow::Group(class));
+        }
+        rows.extend(run.into_iter().map(|entry| FunctionListRow::Symbol {
+            name: entry.name.clone(),
+            position: entry.position,
+        }));
+    }
+    rows
+}
+
 // ---- Macro model conversions ------------------------------------------
 
 /// The document-core sort settings a recorded Sort step expands to.
@@ -9508,8 +9868,9 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        BackupOnSave, BackupPreferences, CaseKind, LineEnding, Rope, TextOperation,
-        backup_file_path, file_is_read_only, parse_filter_globs,
+        BackupOnSave, BackupPreferences, CaseKind, FunctionListRow, LanguageChoice, LineEnding,
+        ParsedFunction, Rope, TextOperation, backup_file_path, file_is_read_only,
+        function_list_language, function_list_rows, parse_filter_globs,
     };
 
     #[test]
@@ -9878,5 +10239,137 @@ mod tests {
         // A bare relative file name has no directory to place the backup
         // beside; the save proceeds without one.
         assert_eq!(backup_file_path(&backup, Path::new("notes.txt"), "s"), None);
+    }
+
+    /// A test symbol: a name, an optional class, and its position.
+    fn symbol(name: &str, class: Option<&str>, position: usize) -> ParsedFunction {
+        ParsedFunction {
+            name: name.to_owned(),
+            class: class.map(str::to_owned),
+            position,
+        }
+    }
+
+    #[test]
+    fn function_list_rows_group_consecutive_class_runs() {
+        let entries = [
+            symbol("main", None, 0),
+            symbol("init", Some("Widget"), 10),
+            symbol("refresh", Some("Widget"), 20),
+            symbol("after", None, 30),
+            symbol("value", Some("Gadget"), 40),
+        ];
+        let rows = function_list_rows(&entries, false, "");
+        let plain = rows
+            .iter()
+            .map(|row| match row {
+                FunctionListRow::Group(name) => format!("[{name}]"),
+                FunctionListRow::Symbol { name, .. } => name.clone(),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            plain,
+            vec![
+                "main".to_owned(),
+                "[Widget]".to_owned(),
+                "init".to_owned(),
+                "refresh".to_owned(),
+                "after".to_owned(),
+                "[Gadget]".to_owned(),
+                "value".to_owned(),
+            ],
+            "runs of one class become a header plus its symbols, top-level rows stay bare where they appear"
+        );
+    }
+
+    #[test]
+    fn function_list_sort_reorders_within_groups_only() {
+        let entries = [
+            symbol("zulu", Some("A"), 0),
+            symbol("alpha", Some("A"), 10),
+            symbol("mike", None, 20),
+            symbol("bravo", Some("B"), 30),
+            symbol("delta", Some("B"), 40),
+        ];
+        let rows = function_list_rows(&entries, true, "");
+        let plain = rows
+            .iter()
+            .map(|row| match row {
+                FunctionListRow::Group(name) => format!("[{name}]"),
+                FunctionListRow::Symbol { name, .. } => name.clone(),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            plain,
+            vec![
+                "[A]".to_owned(),
+                "alpha".to_owned(),
+                "zulu".to_owned(),
+                "mike".to_owned(),
+                "[B]".to_owned(),
+                "bravo".to_owned(),
+                "delta".to_owned(),
+            ],
+            "sorting reorders symbols within their group, keeping each group's first-appearance place"
+        );
+    }
+
+    #[test]
+    fn function_list_filter_lists_matches_flat_and_case_insensitively() {
+        let entries = [
+            symbol("refresh", Some("Widget"), 20),
+            symbol("main", None, 0),
+            symbol("draw_frame", Some("Widget"), 40),
+        ];
+        let rows = function_list_rows(&entries, false, "  REFRESH ");
+        let positions = rows
+            .iter()
+            .map(|row| match row {
+                FunctionListRow::Symbol { position, .. } => *position,
+                FunctionListRow::Group(_) => panic!("filtered rows are flat"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            positions,
+            vec![20],
+            "the trimmed, case-insensitive filter matches"
+        );
+
+        let rows = function_list_rows(&entries, true, "f");
+        let names = rows
+            .iter()
+            .map(|row| match row {
+                FunctionListRow::Symbol { name, .. } => name.clone(),
+                FunctionListRow::Group(_) => panic!("filtered rows are flat"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            vec!["draw_frame".to_owned(), "refresh".to_owned()],
+            "a sorted filtered list orders the matches A to Z"
+        );
+    }
+
+    #[test]
+    fn yaml_has_no_function_list_parser_like_the_reference() {
+        assert_eq!(
+            function_list_language(LanguageChoice::Yaml),
+            None,
+            "the reference ships no YAML rule set"
+        );
+        for (choice, label) in [
+            (LanguageChoice::Rust, "Rust"),
+            (LanguageChoice::Python, "Python"),
+            (LanguageChoice::JavaScript, "JavaScript"),
+            (LanguageChoice::TypeScript, "TypeScript"),
+            (LanguageChoice::Cpp, "C++"),
+            (LanguageChoice::Toml, "TOML"),
+        ] {
+            assert_eq!(
+                function_list_language(choice).map(|language| language.label()),
+                Some(label),
+                "every shipped language with highlighting maps to a rule set"
+            );
+        }
     }
 }

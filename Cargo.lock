@@ -4370,6 +4370,7 @@ dependencies = [
  "chrono",
  "gpui-kit",
  "npp-core",
+ "npp-function-list",
  "npp-search",
  "npp-settings",
  "tempfile",

@@ -80,6 +80,13 @@ pub struct SessionState {
     /// The panel item selected when the application last exited, like the
     /// reference's `latestSelectedItem` attribute.
     pub workspace_selected: Option<PathBuf>,
+    /// Whether the Function List panel was open when the application last
+    /// exited, so it comes back with the next session like the reference's
+    /// panel-visibility persistence.
+    pub function_list_visible: bool,
+    /// Whether the Function List panel sorted its rows A to Z, the
+    /// reference's "Sort functions (A to Z) by default" preference.
+    pub function_list_sort: bool,
 }
 
 impl SessionState {
@@ -346,6 +353,10 @@ struct SessionDocument {
     workspace_expanded: Vec<String>,
     /// The panel item selected when the application last exited.
     workspace_selected: Option<String>,
+    /// Whether the Function List panel was open when the run exited.
+    function_list_visible: bool,
+    /// Whether the Function List panel sorted its rows A to Z.
+    function_list_sort: bool,
 }
 
 impl SessionDocument {
@@ -405,6 +416,8 @@ impl SessionDocument {
             workspace_roots,
             workspace_expanded,
             workspace_selected,
+            function_list_visible: self.function_list_visible,
+            function_list_sort: self.function_list_sort,
         }
     }
 
@@ -452,6 +465,8 @@ impl SessionDocument {
                 .workspace_selected
                 .as_ref()
                 .map(|path| path.to_string_lossy().into_owned()),
+            function_list_visible: session.function_list_visible,
+            function_list_sort: session.function_list_sort,
         }
     }
 }
@@ -499,6 +514,8 @@ mod tests {
             workspace_roots: Vec::new(),
             workspace_expanded: Vec::new(),
             workspace_selected: None,
+            function_list_visible: false,
+            function_list_sort: false,
         }
     }
 
