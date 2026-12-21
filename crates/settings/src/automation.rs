@@ -264,6 +264,10 @@ pub enum MacroCommand {
     },
     /// Toggle Line Comment.
     ToggleLineComment,
+    /// Stream Comment: wrap the selection in the language's stream tokens.
+    StreamComment,
+    /// Stream Uncomment: remove the surrounding stream-comment tokens.
+    StreamUncomment,
     /// Blank Operations tab/space conversions.
     TabSpace {
         /// Which conversion.

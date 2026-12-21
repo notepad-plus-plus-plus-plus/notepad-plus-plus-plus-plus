@@ -154,6 +154,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] User Defined Languages (UDL): custom syntax definitions
 - [ ] Auto-completion: word completion, function hints, API files
 - [x] Comment/uncomment toggling per language (Ctrl+Q, mixed selection like the reference)
+- [x] Stream comments (Ctrl+Shift+Q wraps the selection — or the caret's line — in the language's `/* … */` tokens with a space each side; Stream Uncomment removes the surrounding pair or the pairs the selection contains, with the reference's deletion order: the end token alone, the start token with one following space, and the selection keeping its content; languages without stream tokens fall back to the line comment like the reference's BlockToStreamComment path)
 - [x] Brace matching and highlighting (both brackets of the pair at the caret fill while the caret is adjacent; Go to Matching Brace jumps or selects the pair)
 - [ ] Function call tips
 - [ ] Export source as RTF/HTML

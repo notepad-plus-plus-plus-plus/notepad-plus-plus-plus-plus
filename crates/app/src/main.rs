@@ -25,9 +25,9 @@ use shell::{
     MoveLinesUp, NewFile, NextBookmark, NextTab, OpenDocumentSwitcher, OpenFile, OpenRunDialog,
     OpenedDocument, PlaybackRecordedMacro, PreviousBookmark, PreviousTab, ReloadFile,
     ReplaceInFiles, RestoreClosedFile, Save, SaveAs, SelectMatchingBraces, SentenceCase,
-    SentenceCaseBlend, SplitLines, Startup, StartupDocument, TitleCase, TitleCaseBlend,
-    ToggleBookmark, ToggleFullScreen, ToggleLineComment, ToggleMacroRecording, Uppercase, ZoomIn,
-    ZoomOut, ZoomReset, install_menus, restored_window_bounds,
+    SentenceCaseBlend, SplitLines, Startup, StartupDocument, StreamComment, TitleCase,
+    TitleCaseBlend, ToggleBookmark, ToggleFullScreen, ToggleLineComment, ToggleMacroRecording,
+    Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus, restored_window_bounds,
 };
 
 /// Decodes `path` strictly. A file that cannot be read or decoded yields
@@ -321,6 +321,9 @@ fn register_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-b", GoToMatchingBrace, None),
         // Toggle Line Comment, the reference's Ctrl+Q default.
         KeyBinding::new("ctrl-q", ToggleLineComment, None),
+        // The reference's IDM_EDIT_STREAM_COMMENT binding; its counterpart
+        // carries no default shortcut.
+        KeyBinding::new("ctrl-shift-q", StreamComment, None),
         KeyBinding::new("ctrl-alt-b", SelectMatchingBraces, None),
         // Tab-cycling defaults; the editor keeps its own Ctrl+Tab uses, so
         // these sit on the bare ctrl pair the reference leaves free.

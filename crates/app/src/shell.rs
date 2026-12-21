@@ -49,9 +49,10 @@ use npp_core::{
     ipv6_expand, ipv6_to_hex, join_lines, line_count, matching_brace, md5_hex, move_lines_down,
     move_lines_up, remove_blank_lines, remove_duplicate_lines, remove_empty_lines,
     rgb_color_to_hex, rgb_color_to_hsl, sha1_hex, sha256_hex, sha512_hex, sort_lines,
-    sort_lines_decimal, spaces_to_tabs, split_lines, tabs_to_spaces, to_invert_case, to_lower,
-    to_random_case, to_sentence_case, to_title_case, to_upper, toggle_line_comments,
-    trim_all_whitespace, trim_leading_whitespace, trim_trailing_whitespace, url_decode, url_encode,
+    sort_lines_decimal, spaces_to_tabs, split_lines, stream_comment, stream_uncomment,
+    tabs_to_spaces, to_invert_case, to_lower, to_random_case, to_sentence_case, to_title_case,
+    to_upper, toggle_line_comments, trim_all_whitespace, trim_leading_whitespace,
+    trim_trailing_whitespace, url_decode, url_encode,
 };
 use npp_function_list::{
     FunctionEntry as ParsedFunction, Language as FunctionLanguage, PARSE_CAP_BYTES,
@@ -204,6 +205,10 @@ actions!(
         SpaceToTabLeading,
         // Language support: comment toggle and explicit language selection.
         ToggleLineComment,
+        // Stream comments: wrap the selection in the language's stream
+        // tokens and remove them again, the reference's Ctrl+Shift+Q pair.
+        StreamComment,
+        StreamUncomment,
         // Insert submenu: date, time, and file identity.
         InsertDateTimeShort,
         InsertDateTimeLong,
@@ -522,6 +527,20 @@ impl LanguageChoice {
             LanguageChoice::Python | LanguageChoice::Toml | LanguageChoice::Yaml => "#",
         }
     }
+
+    /// The stream-comment token pair the Stream Comment command wraps
+    /// with, the reference's getCommentStart / getCommentEnd. Languages
+    /// without stream comments answer `None`, and the command falls back
+    /// to the line comment like the reference's BlockToStreamComment path.
+    fn stream_comment_tokens(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            LanguageChoice::Rust
+            | LanguageChoice::JavaScript
+            | LanguageChoice::TypeScript
+            | LanguageChoice::Cpp => Some(("/*", "*/")),
+            LanguageChoice::Python | LanguageChoice::Toml | LanguageChoice::Yaml => None,
+        }
+    }
 }
 
 /// How many recent files the File menu lists.
@@ -788,6 +807,8 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Undo the Latest Added Multi-Select", MultiSelectUndo),
                 MenuItem::action("Skip Current & Go to Next Multi-select", MultiSelectSkip),
                 MenuItem::action("Toggle Line Comment", ToggleLineComment),
+                MenuItem::action("Stream Comment", StreamComment),
+                MenuItem::action("Stream Uncomment", StreamUncomment),
                 MenuItem::action("Read-Only", ToggleReadOnly),
                 MenuItem::action("Column Editor…", OpenColumnEditor),
                 MenuItem::action("Character Panel", OpenCharacterPanel),
@@ -6790,6 +6811,98 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Stream-comments the selection — or the line's content without one —
+    /// wrapping it in the language's stream tokens with a space on each
+    /// side, the reference's doStreamComment (Ctrl+Shift+Q). A language
+    /// without stream tokens falls back to the line-comment toggle, like
+    /// the reference's BlockToStreamComment path.
+    fn run_stream_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(language) = self.tab().language() else {
+            report_info(
+                "Stream Comment",
+                "Set a language first (Language menu); the comment tokens depend on it.",
+                window,
+                cx,
+            );
+            return;
+        };
+        let Some((start_token, end_token)) = language.stream_comment_tokens() else {
+            // The BlockToStreamComment fallback: the command still comments
+            // the region, per line.
+            self.run_comment_toggle(window, cx);
+            return;
+        };
+        self.record_command_step(MacroCommand::StreamComment, window, cx);
+        let rope = self.editor().read(cx).text().clone();
+        let (selection_start, selection_end) = {
+            let range = self.editor().read(cx).selected_range();
+            (range.start, range.end)
+        };
+        let Some(edit) = stream_comment(
+            &rope,
+            start_token,
+            end_token,
+            selection_start,
+            selection_end,
+        ) else {
+            return;
+        };
+        let editor = self.editor().clone();
+        editor.update(cx, |state, cx| {
+            state.replace_all(edit.text.clone(), window, cx);
+            state.set_selected_range(edit.selection.0..edit.selection.1, cx);
+        });
+        cx.notify();
+    }
+
+    /// Stream-uncomments around the selection, the reference's
+    /// undoStreamComment: the surrounding token pair goes — the end token
+    /// alone, the start token with one following space — and the selection
+    /// keeps covering the same content. Pairs contained in the selection
+    /// unwrap too; nothing happens when no pair surrounds or lies within
+    /// it.
+    fn run_stream_uncomment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(language) = self.tab().language() else {
+            report_info(
+                "Stream Uncomment",
+                "Set a language first (Language menu); the comment tokens depend on it.",
+                window,
+                cx,
+            );
+            return;
+        };
+        let Some((start_token, end_token)) = language.stream_comment_tokens() else {
+            report_info(
+                "Stream Uncomment",
+                "The document's language has no stream comment to remove.",
+                window,
+                cx,
+            );
+            return;
+        };
+        self.record_command_step(MacroCommand::StreamUncomment, window, cx);
+        let rope = self.editor().read(cx).text().clone();
+        let (selection_start, selection_end) = {
+            let range = self.editor().read(cx).selected_range();
+            (range.start, range.end)
+        };
+        let Some(edit) = stream_uncomment(
+            &rope,
+            start_token,
+            end_token,
+            selection_start,
+            selection_end,
+        ) else {
+            return;
+        };
+        let editor = self.editor().clone();
+        editor.update(cx, |state, cx| {
+            state.replace_all(edit.text.clone(), window, cx);
+            state.set_selected_range(edit.selection.0..edit.selection.1, cx);
+        });
+        cx.notify();
+    }
+
     /// Runs a tab/space conversion over the whole buffer through the
     /// undoable replacement path, using the saved tab width.
     fn run_tab_conversion(
@@ -7611,6 +7724,8 @@ impl AppShell {
             }
             MacroCommand::Indent { increase } => self.run_indent(increase, window, cx),
             MacroCommand::ToggleLineComment => self.run_comment_toggle(window, cx),
+            MacroCommand::StreamComment => self.run_stream_comment(window, cx),
+            MacroCommand::StreamUncomment => self.run_stream_uncomment(window, cx),
             MacroCommand::TabSpace { conversion } => {
                 let (leading_only, to_spaces) = match conversion {
                     TabSpaceOp::TabToSpace => (false, true),
@@ -9048,6 +9163,12 @@ impl Render for AppShell {
             }))
             .on_action(cx.listener(|this, _: &ToggleLineComment, window, cx| {
                 this.run_comment_toggle(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &StreamComment, window, cx| {
+                this.run_stream_comment(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &StreamUncomment, window, cx| {
+                this.run_stream_uncomment(window, cx)
             }))
             .on_action(cx.listener(|this, action: &SetLanguage, _, cx| {
                 this.set_language(action.language, cx)
