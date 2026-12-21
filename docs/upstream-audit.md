@@ -363,6 +363,8 @@ Upstream files carry the Mozilla tri-license (MPL 1.1 / GPL 2.0 /
 LGPL 2.1). The numeric model tables ported into TextDetect are data derived
 from those files; each generated Rust table file records its upstream
 origin and retains the required attribution notices (see
-`crates/textdetect/src/data/README.md` and `ATTRIBUTION` in the fixture
+`crates/textdetect/src/data/README.md`, the corpus notice
+`crates/textdetect/tests/CORPUS-PROVENANCE.md` and the file
+`THIRD-PARTY-NOTICES.md` in the fixture
 directories). The project-wide license decision for TextDetect itself
 remains with the operator and is intentionally not made here.

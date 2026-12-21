@@ -1,28 +1,37 @@
 # TextDetect C ABI — reference and verification
 
-TextDetect ships a **drop-in native replacement for upstream
-`libuchardet`**: a Rust-built shared/static library exporting exactly
-upstream uchardet's twelve public C symbols, with upstream-compatible
-behaviour verified differentially against the real upstream library.
+TextDetect ships **two native libraries from one engine**:
 
-* Public header: [`include/uchardet.h`](../include/uchardet.h) —
-  byte-identical to upstream `src/uchardet.h` at the pinned revision
-  (MPL 1.1 / GPL 2.0 / LGPL 2.1, license block preserved).
+* **`libtextdetect`** — the *primary* native library (SONAME
+  `libtextdetect.so.0`, `textdetect.dll` on Windows, link with
+  `-ltextdetect`). It exports the clean `textdetect_*` C API
+  ([`include/textdetect.h`](../include/textdetect.h)) *and* the
+  twelve `uchardet_*` compatibility symbols, so one shared object
+  serves new applications and source-level uchardet consumers alike.
+* **`libuchardet`** — the *drop-in replacement* for upstream
+  `libuchardet` (SONAME `libuchardet.so.0`, `uchardet.dll`, link with
+  `-luchardet`, header [`include/uchardet.h`](../include/uchardet.h) —
+  byte-identical to upstream `src/uchardet.h` at the pinned revision,
+  license block preserved). It exports **exactly** upstream's twelve
+  public symbols — nothing else.
+
+There are not two detectors: both libraries are thin wrappers over the
+same shared FFI implementation ([`crates/textdetect-ffi`](../crates/textdetect-ffi))
+and the same safe Rust engine ([`crates/textdetect`](../crates/textdetect)).
+
 * Reference upstream revision (oracle):
   `06029ec3340cdf6bf9a6a537dafb3f39eda0560e`.
-* Implementation: [`crates/ced-cabi`](../crates/ced-cabi) — the only
-  crate in the workspace containing `unsafe` code; the detection engine
-  (`textdetect`) remains `#![forbid(unsafe_code)]` and unmodified.
-* Artifacts: `libuchardet.so.0` (soname, like upstream SOVERSION 0) /
-  `uchardet.dll` / `libuchardet.dylib`, plus static libraries.
+* The three native crates are the only code in the workspace with
+  `unsafe`; the engine remains `#![forbid(unsafe_code)]`.
 
-## What "drop-in" means here
+## What "drop-in" means for `libuchardet`
 
 1. **Source compatible**: a C/C++ program that compiles against
    upstream `uchardet.h` compiles unchanged against this header
    (same names, signatures, `extern "C"`, deprecation attributes).
-2. **Link compatible**: link with `-luchardet` / `uchardet.lib`;
-   the soname `libuchardet.so.0` matches upstream's.
+2. **Link compatible**: link with `-luchardet` / `uchardet.lib`; the
+   soname `libuchardet.so.0` matches upstream's, so existing binaries
+   resolve to this library at runtime.
 3. **Behaviour compatible**: for every input where upstream behaviour
    is defined, both libraries produce identical results — verified
    byte-for-byte at the ABI level (see *Differential verification*).
@@ -31,47 +40,67 @@ behaviour verified differentially against the real upstream library.
 
 ## Public symbols
 
-Every public symbol of upstream uchardet's header is implemented; no
-others are exported (the shared library exports **exactly** these
-twelve — enforced by a linker version script mirroring upstream's
-`src/symbols.cmake`, and asserted in CI with `nm` / `dumpbin`).
+### Primary API (`libtextdetect`, `textdetect.h`)
 
-| Upstream symbol | TextDetect | Notes |
-| --- | --- | --- |
-| `uchardet_t uchardet_new(void)` | ✔ | allocates the detector; OOM aborts (upstream's `new` throws → terminates) |
-| `void uchardet_delete(uchardet_t)` | ✔ | `NULL` is a no-op, like upstream `delete nullptr` |
-| `int uchardet_handle_data(uchardet_t, const char *data, size_t len)` | ✔ | `len == 0` is a no-op returning 0 (upstream issue #10); returns 0 on success |
-| `void uchardet_data_end(uchardet_t)` | ✔ | finalizes results |
-| `void uchardet_reset(uchardet_t)` | ✔ | weights survive reset, like upstream |
-| `const char *uchardet_get_charset(uchardet_t)` | ✔ | deprecated in upstream; alias of `uchardet_get_encoding(ud, 0)`; `""` when nothing detected |
-| `size_t uchardet_get_n_candidates(uchardet_t)` | ✔ | unweighed list length (identical to weighed length while weights are active) |
-| `float uchardet_get_confidence(uchardet_t, size_t)` | ✔ | `0.0` out of range |
-| `const char *uchardet_get_encoding(uchardet_t, size_t)` | ✔ | `""` out of range |
-| `const char *uchardet_get_language(uchardet_t, size_t)` | ✔ | `NULL` when the candidate has no language (e.g. UTF-8) or out of range |
-| `void uchardet_weigh_language(uchardet_t, const char *language, float weight)` | ✔ | activates weighed mode even for unknown names, like upstream |
-| `void uchardet_set_default_weight(uchardet_t, float weight)` | ✔ | alone it never switches the getters to the weighed list — upstream quirk preserved |
+| Symbol | Semantics |
+| --- | --- |
+| `textdetect_t textdetect_new(void)` | allocates the detector; OOM terminates (like upstream's `new`) |
+| `void textdetect_free(textdetect_t)` | frees it; `NULL` is a no-op |
+| `int textdetect_feed(textdetect_t, const void *data, size_t len)` | feeds bytes; `len == 0` is a no-op returning 0; `NULL` handle or `NULL` data with `len > 0` returns 1 |
+| `void textdetect_finish(textdetect_t)` | finalizes results |
+| `void textdetect_reset(textdetect_t)` | reuse; weights survive, like upstream |
+| `size_t textdetect_num_candidates(const textdetect_t)` | current-detection count |
+| `const char *textdetect_encoding(const textdetect_t, size_t)` | `""` out of range |
+| `const char *textdetect_language(const textdetect_t, size_t)` | `NULL` when the candidate has no language or out of range |
+| `float textdetect_confidence(const textdetect_t, size_t)` | `0.0` out of range |
+| `void textdetect_weigh_language(textdetect_t, const char *, float)` | activates weighted ranking even for unknown names (upstream quirk preserved) |
+| `void textdetect_set_default_weight(textdetect_t, float)` | alone never switches the getters to the weighed list — upstream quirk preserved |
+| `const char *textdetect_version(void)` | static library version string (e.g. `"0.1.0"`) |
+
+### Compatibility symbols (`libuchardet`, and also `libtextdetect`)
+
+Every public symbol of upstream uchardet's header is implemented; the
+compat library exports **exactly** these twelve — enforced by linker
+version scripts mirroring upstream's `src/symbols.cmake`, and asserted
+in CI with `nm` / `dumpbin` (`libtextdetect`: 24 symbols =
+12 `textdetect_*` + 12 `uchardet_*`; `libuchardet`: 12).
+
+| Upstream symbol | Notes |
+| --- | --- |
+| `uchardet_t uchardet_new(void)` | allocates the detector; OOM aborts (upstream's `new` throws → terminates) |
+| `void uchardet_delete(uchardet_t)` | `NULL` is a no-op, like upstream `delete nullptr` |
+| `int uchardet_handle_data(uchardet_t, const char *data, size_t len)` | `len == 0` is a no-op returning 0 (upstream issue #10) |
+| `void uchardet_data_end(uchardet_t)` | finalizes results |
+| `void uchardet_reset(uchardet_t)` | weights survive reset, like upstream |
+| `const char *uchardet_get_charset(uchardet_t)` | deprecated in upstream; alias of `uchardet_get_encoding(ud, 0)`; `""` when nothing detected |
+| `size_t uchardet_get_n_candidates(uchardet_t)` | unweighed list length (identical to weighed length while weights are active) |
+| `float uchardet_get_confidence(uchardet_t, size_t)` | `0.0` out of range |
+| `const char *uchardet_get_encoding(uchardet_t, size_t)` | `""` out of range |
+| `const char *uchardet_get_language(uchardet_t, size_t)` | `NULL` when the candidate has no language (e.g. UTF-8) or out of range |
+| `void uchardet_weigh_language(uchardet_t, const char *, float)` | activates weighed mode even for unknown names, like upstream |
+| `void uchardet_set_default_weight(uchardet_t, float)` | alone it never switches the getters to the weighed list — upstream quirk preserved |
 
 Calling conventions are the platform defaults (`extern "C"`, cdecl on
 32-bit Windows, the x64 convention on x64); no Rust types, panics,
-references or layouts cross the boundary.
+references or layouts cross the boundary. Both APIs share identical
+semantics; `textdetect_*` additionally uses `const`-correct handles
+for the getters.
 
 ## Ownership, lifetime and errors
 
-* **Handle**: `uchardet_new` allocates; exactly one
-  `uchardet_delete` must eventually follow. Using a handle after
-  deletion, or deleting twice, is undefined behaviour — the same
-  contract as upstream.
+* **Handle**: `*_new` allocates; exactly one `*_free`/`*_delete` must
+  eventually follow. Using a handle after deletion, or deleting twice,
+  is undefined behaviour — the same contract as upstream.
 * **Returned strings** are owned by the detector and remain valid
-  **until the next mutating call** (`uchardet_handle_data` with
-  `len > 0`, `uchardet_data_end`, `uchardet_reset`,
-  `uchardet_weigh_language`, `uchardet_set_default_weight`) or
-  `uchardet_delete`. Copy them if you need them longer. This is at
-  least as strict as upstream, whose `strdup`ed buffers can also be
-  replaced when a higher-confidence re-report arrives.
-* **Errors**: `uchardet_handle_data` returns non-zero on failure.
-  The only upstream failure is out-of-memory (which aborts here);
-  TextDetect additionally returns `1` for the rejected null-argument
-  cases below. All other functions return values, not errors.
+  **until the next mutating call** (a feed with `len > 0`, `finish`,
+  `reset`, either weighting call) or destruction. Copy them if you
+  need them longer. This is at least as strict as upstream, whose
+  `strdup`ed buffers can also be replaced when a higher-confidence
+  re-report arrives.
+* **Errors**: the feed functions return non-zero on failure. The only
+  upstream failure is out-of-memory (which aborts here); TextDetect
+  additionally returns `1` for the rejected null-argument cases below.
+  All other functions return values, not errors.
 * **Memory**: no allocation happens per submitted byte; string
   results are interned per handle and rebuilt only when the candidate
   list changes. A 200,000-cycle create/use/destroy soak (including
@@ -87,27 +116,26 @@ without changing any well-formed program's behaviour:
 
 | Call | Upstream | TextDetect |
 | --- | --- | --- |
-| `uchardet_delete(NULL)` | no-op | no-op (identical) |
-| `uchardet_handle_data(ud, data, 0)` | returns 0, touches nothing | identical |
-| `uchardet_handle_data(NULL, data, len>0)` | crash (UB) | returns 1 |
-| `uchardet_handle_data(ud, NULL, len>0)` | reads NULL (UB) | returns 1 |
+| `*_delete(NULL)` / `*_free(NULL)` | no-op | no-op (identical) |
+| `*_handle_data(ud, data, 0)` / `*_feed(td, data, 0)` | returns 0, touches nothing | identical |
+| `*_handle_data(NULL, data, len>0)` / `*_feed(td, NULL, len>0)` | crash (UB) | returns 1 |
 | other functions with `NULL` handle | crash (UB) | no-op / empty result (`0`, `""`, `NULL`, `0.0`) |
-| `uchardet_weigh_language(ud, NULL, w)` | UB (`std::string` from NULL) | no-op |
+| `*_weigh_language(ud, NULL, w)` | UB (`std::string` from NULL) | no-op |
 
 Further intentional divergences (never observable for well-formed
 usage):
 
 * **Inputs longer than `u32::MAX` bytes** are processed in full;
   upstream truncates the length to 32 bits (`(PRUint32)len` cast).
-* **Non-UTF-8 language names** in `uchardet_weigh_language` are
-  interned as a placeholder that cannot match any detected language;
-  upstream stores the raw bytes (which equally never match). Both
-  activate weighed mode; observable behaviour is identical.
-* **Reading candidates after `uchardet_reset` with weights active**:
-  upstream returns pointers into freed memory (a genuine
-  use-after-free — see *Upstream defects handled safely*); TextDetect
-  safely returns the pre-reset weighed values. There is no defined
-  upstream behaviour to match here.
+* **Non-UTF-8 language names** in the weighing functions are interned
+  as a placeholder that cannot match any detected language; upstream
+  stores the raw bytes (which equally never match). Both activate
+  weighed mode; observable behaviour is identical.
+* **Reading candidates after a reset with weights active**: upstream
+  returns pointers into freed memory (a genuine use-after-free — see
+  *Upstream defects handled safely*); TextDetect safely returns the
+  pre-reset weighed values. There is no defined upstream behaviour to
+  match here.
 * **Panics never cross the ABI**: every entry point is wrapped in
   `catch_unwind`; a caught panic yields the function's failure value.
   The certified engine is panic-free by construction (fuzz-verified),
@@ -132,8 +160,8 @@ defects (full analysis in
 
 The same C driver, [`c-tests/differential_abi.c`](../c-tests/differential_abi.c),
 is compiled twice — once against the upstream oracle built at the
-pinned revision, once against TextDetect's shared library — and run
-with identical arguments. Outputs are compared byte-for-byte.
+pinned revision, once against TextDetect's compatibility library —
+and run with identical arguments. Outputs are compared byte-for-byte.
 
 Each input runs through a battery of **~120 scenarios**: whole input;
 fixed chunk sizes 1/2/3/7/13/64/1024; interleaved empty feeds; a
@@ -143,7 +171,7 @@ the first 64 bytes (plus middle); language weighting before feeding
 double `data_end`; feed-after-end; weighted reset.
 
 Latest verified run (Linux x86-64, upstream `06029ec`, local +
-`ci/abi-linux.sh`):
+`ci/abi-linux.sh`, re-verified after the TextDetect restructure):
 
 | Battery | Output lines | Result |
 | --- | --- | --- |
@@ -158,21 +186,26 @@ Confidences are printed with `%.9g` (exact float round-trip), so
 
 ## Consumer test suites
 
-* [`c-tests/test_abi.c`](../c-tests/test_abi.c) — 29,681 checks using
-  only the public header: lifecycle, null safety, every detection
-  family (oracle-derived expectations), candidate ordering, weighting,
-  reset, multi-handle independence, repeated create/destroy, 10 MB
-  input, 2,000-detection soak, and a 4-thread independent-handles test
-  (pthreads/`CreateThread`).
+* [`c-tests/test_td.c`](../c-tests/test_td.c) — 29,650 checks of the
+  primary `textdetect_*` API using only `textdetect.h`: lifecycle,
+  null safety, version, every detection family (oracle-derived
+  expectations), candidate ordering, weighting, reset, multi-handle
+  independence, repeated create/destroy, 10 MB input, 2,000-detection
+  soak, and a 4-thread independent-handles test.
+* [`c-tests/test_td.cpp`](../c-tests/test_td.cpp) — C++ compilation
+  of the primary header, RAII ownership, `std::string` interop,
+  exception coexistence.
+* [`c-tests/test_abi.c`](../c-tests/test_abi.c) — 29,681 checks of
+  the `uchardet_*` compatibility API using only `uchardet.h` (same
+  coverage shape).
 * [`c-tests/test_abi.cpp`](../c-tests/test_abi.cpp) — C++ compilation
-  of the same header (`extern "C"`, deprecation attributes), RAII
-  ownership patterns, `std::string` interop, exception coexistence.
+  of the compatibility header (`extern "C"`, deprecation attributes).
 
 ## Performance
 
 Identical inputs and schedules, same machine (2-core Linux CI runner
 class; see CI logs for the authoritative numbers). Representative
-local measurements:
+local measurements (compatibility ABI; the primary ABI adds no work):
 
 | Benchmark | Upstream | TextDetect C ABI |
 | --- | --- | --- |
@@ -192,23 +225,28 @@ absolute terms — negligible next to any real detection (hundreds of
 ## Threading
 
 Distinct handles are fully independent and may be used from different
-threads simultaneously (covered by the 4-thread consumer test). A
-single handle must not be used concurrently from multiple threads —
-the same implicit contract as upstream, which has no synchronization.
+threads simultaneously (covered by the 4-thread consumer tests of both
+APIs). A single handle must not be used concurrently from multiple
+threads — the same implicit contract as upstream, which has no
+synchronization.
 
 ## Symbol visibility and versioning
 
-* Linux: GNU ld version script (anonymous, identical form to
-  upstream's) restricting exports to the 12 symbols; soname
-  `libuchardet.so.0` (upstream's SOVERSION), real file
-  `libuchardet.so.0.0.1`, plus the usual `.so.0`/`.so` symlinks in the
-  install tree.
-* macOS: `-exported_symbols_list` (upstream's mechanism) and
-  `install_name libuchardet.0.dylib`.
-* Windows: the 12 `#[no_mangle] extern "C"` functions are exported
-  from `uchardet.dll`; the import library is installed as
-  `uchardet.lib` (upstream-compatible name), the static library as
+* Linux: GNU ld version scripts (anonymous, identical form to
+  upstream's). `libtextdetect`: 24 symbols, soname
+  `libtextdetect.so.0`, real file `libtextdetect.so.0.0.1` with
+  `.so.0`/`.so` symlinks in the install tree. `libuchardet`: exactly
+  the 12 upstream symbols, soname `libuchardet.so.0`, real file
+  `libuchardet.so.0.0.1`.
+* macOS: `-exported_symbols_list` (upstream's mechanism);
+  `install_name libtextdetect.0.dylib` / `libuchardet.0.dylib`.
+* Windows: both DLLs export their symbols directly;
+  import libraries install as `textdetect.lib` and `uchardet.lib`,
+  static libraries as `textdetect_static.lib` and
   `uchardet_static.lib`.
 
-Do not link upstream `libuchardet` and TextDetect's library into the
-same binary — the symbols would collide.
+Do not link upstream `libuchardet` and TextDetect's compatibility
+library into the same binary — the symbols would collide.
+`libtextdetect` and `libuchardet` from one TextDetect install may be
+linked into the same process, though one of the two suffices (they
+are the same engine).

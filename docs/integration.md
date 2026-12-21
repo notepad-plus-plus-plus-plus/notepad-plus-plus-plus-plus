@@ -1,71 +1,103 @@
 # Integrating TextDetect
 
-TextDetect can be consumed from **Rust** (safe `textdetect` crate), from
-**C**, and from **C++** (drop-in uchardet-compatible C ABI). This
-guide covers the native-library paths; for the ABI's precise semantics
-(ownership, string lifetimes, null handling) see
+TextDetect can be consumed from **Rust** (safe `textdetect` crate),
+from **C** and from **C++** through either native interface — the
+primary `textdetect_*` API or the uchardet-compatible one. This guide
+covers the native paths; for the precise ABI semantics (ownership,
+string lifetimes, null handling) see
 [`docs/c-abi.md`](c-abi.md).
+
+Both native libraries are built from one engine: `libtextdetect`
+(primary, exports `textdetect_*` + `uchardet_*`) and `libuchardet`
+(drop-in uchardet replacement, exports exactly upstream's twelve
+symbols). Use whichever matches your application; existing uchardet
+consumers need no changes at all.
 
 ## Quick start
 
 | Consumer | What you need | One-liner |
 | --- | --- | --- |
 | Rust | `textdetect` crate | `use textdetect::{detect, Detector};` |
-| C / C++ (CMake) | installed TextDetect package | `find_package(TextDetect REQUIRED)` + `TextDetect::TextDetect` |
-| C / C++ (pkg-config) | installed package | `$(pkg-config --cflags --libs uchardet)` |
-| C / C++ (manual) | header + library | `-I<prefix>/include -luchardet` |
+| C / C++ (CMake) | installed TextDetect package | `find_package(TextDetect REQUIRED)` + `TextDetect::TextDetect` or `TextDetect::uchardet` |
+| C / C++ (pkg-config) | installed package | `$(pkg-config --cflags --libs textdetect)` or `uchardet` |
+| C / C++ (manual) | header + library | `-I<prefix>/include -ltextdetect` |
 
-## From C
+## From C (primary API)
+
+```c
+#include <textdetect.h>
+
+textdetect_t td = textdetect_new();
+textdetect_feed(td, buf, len);       /* call per chunk; len 0 is a no-op */
+textdetect_feed(td, buf2, len2);
+textdetect_finish(td);               /* finalize */
+
+size_t n = textdetect_num_candidates(td);
+for (size_t i = 0; i < n; i++) {
+    const char *enc  = textdetect_encoding(td, i);   /* "" if none */
+    const char *lang = textdetect_language(td, i);   /* NULL if none */
+    float conf        = textdetect_confidence(td, i);
+    /* copy strings before the next mutating call / free */
+}
+
+textdetect_reset(td);    /* optional: reuse for another detection */
+textdetect_free(td);
+```
+
+Complete examples: [`examples/c/minimal.c`](../examples/c/minimal.c)
+(C), [`examples/cpp/minimal.cpp`](../examples/cpp/minimal.cpp) (C++,
+RAII), [`examples/c/uchardet_compat.c`](../examples/c/uchardet_compat.c)
+(compatibility API).
+
+## From C or C++ (uchardet compatibility API)
+
+Existing uchardet applications keep working unchanged:
 
 ```c
 #include <uchardet.h>          /* or <uchardet/uchardet.h> */
 
 uchardet_t ud = uchardet_new();
-uchardet_handle_data(ud, buf, len);   /* call per chunk; len 0 is a no-op */
-uchardet_handle_data(ud, buf2, len2);
-uchardet_data_end(ud);                /* finalize */
-
-size_t n = uchardet_get_n_candidates(ud);
-for (size_t i = 0; i < n; i++) {
-    const char *enc  = uchardet_get_encoding(ud, i);   /* "" if none */
-    const char *lang = uchardet_get_language(ud, i);   /* NULL if none */
-    float conf        = uchardet_get_confidence(ud, i);
-    /* copy strings before the next mutating call / delete */
-}
-
-uchardet_reset(ud);      /* optional: reuse for another detection */
+uchardet_handle_data(ud, buf, len);
+uchardet_data_end(ud);
+const char *cs = uchardet_get_encoding(ud, 0);
 uchardet_delete(ud);
 ```
 
-Complete examples: [`examples/c/minimal.c`](../examples/c/minimal.c),
-[`examples/cpp/minimal.cpp`](../examples/cpp/minimal.cpp).
+Link with `-luchardet` (`TextDetect::uchardet` in CMake, `uchardet`
+in pkg-config). The soname `libuchardet.so.0` matches upstream, so
+already-compiled binaries resolve to TextDetect at runtime.
 
 ## From C++
 
-The public header is C++-safe (`extern "C"` guards, deprecation
-attributes). Wrap the handle in RAII:
+The public headers are C++-safe (`extern "C"` guards, deprecation
+attributes on the compatibility header). Wrap the handle in RAII:
 
 ```cpp
-#include <uchardet.h>
+#include <textdetect.h>
 #include <memory>
 
-struct Del { void operator()(uchardet_t ud) const noexcept { uchardet_delete(ud); } };
-std::unique_ptr<uchardet, Del> ud(uchardet_new());
+struct Free { void operator()(textdetect_t td) const noexcept { textdetect_free(td); } };
+std::unique_ptr<textdetect, Free> td(textdetect_new());
 ```
 
 ## From Rust
 
 ```rust
-use textdetect::{detect, Detector};
+use textdetect::{detect, detect_encoding, Detector};
 
-let candidates = detect(bytes);            // one-shot
-let mut d = Detector::new();               // streaming
-d.handle_data(&chunk);
-d.data_end();
-let encoding = d.encoding(0);
+// One-shot:
+let candidates = detect(bytes);              // Vec<Candidate>, ranked
+let top = detect_encoding(bytes);            // Option<&'static str>
+
+// Incremental:
+let mut d = Detector::new();
+d.feed(&chunk);
+d.finish();
+let best = d.best();                         // Option<&Candidate>
 ```
 
-Standalone example project: [`examples/rust`](../examples/rust).
+Standalone example project: [`examples/rust`](../examples/rust) —
+shows how an external crate depends on `textdetect`.
 
 ## CMake integration
 
@@ -81,99 +113,68 @@ cmake --install build --prefix /your/prefix
 This installs:
 
 ```
-<prefix>/include/uchardet.h               #include <uchardet.h>
-<prefix>/include/uchardet/uchardet.h      #include <uchardet/uchardet.h> (upstream layout)
-<prefix>/lib/libuchardet.so.0.0.1 (+ .so.0, .so symlinks)      Linux
-<prefix>/bin/uchardet.dll + <prefix>/lib/uchardet.lib          Windows
-<prefix>/lib/libuchardet.a (Linux) / uchardet_static.lib (Windows)
+<prefix>/include/textdetect.h              #include <textdetect.h>
+<prefix>/include/uchardet.h                #include <uchardet.h>
+<prefix>/include/uchardet/uchardet.h       #include <uchardet/uchardet.h> (upstream layout)
+<prefix>/lib/libtextdetect.so.0.0.1 (+ .so.0, .so symlinks)   Linux
+<prefix>/lib/libuchardet.so.0.0.1  (+ .so.0, .so symlinks)    Linux
+<prefix>/bin/textdetect.dll + <prefix>/lib/textdetect.lib     Windows
+<prefix>/bin/uchardet.dll   + <prefix>/lib/uchardet.lib       Windows
+<prefix>/lib/libtextdetect.a / textdetect_static.lib          static
+<prefix>/lib/libuchardet.a   / uchardet_static.lib            static
 <prefix>/lib/cmake/TextDetect/TextDetectConfig.cmake
+<prefix>/lib/pkgconfig/textdetect.pc
 <prefix>/lib/pkgconfig/uchardet.pc
+<prefix>/share/licenses/textdetect/         license texts
 ```
 
-Consuming projects need **no Rust toolchain and no knowledge of the
-Rust workspace**:
+Consumers then use the package — no Rust toolchain, no knowledge of
+the workspace layout:
 
 ```cmake
-cmake_minimum_required(VERSION 3.16)
-project(app LANGUAGES C)
-
-find_package(TextDetect REQUIRED)          # point CMAKE_PREFIX_PATH at the prefix
+find_package(TextDetect REQUIRED)
 
 add_executable(app main.c)
-target_link_libraries(app PRIVATE TextDetect::TextDetect)     # shared library
-# or: target_link_libraries(app PRIVATE TextDetect::TextDetectStatic)
+target_link_libraries(app PRIVATE TextDetect::TextDetect)   # primary
+# or: TextDetect::uchardet          for the compatibility library
+# or: TextDetect::TextDetectStatic / TextDetect::uchardetStatic
 ```
 
-A complete, self-verifying consumer project lives at
-[`examples/cmake-consumer`](../examples/cmake-consumer) (it is the
-same project CI builds against a clean prefix on Linux and Windows):
+A complete external consumer project lives at
+[`examples/cmake-consumer`](../examples/cmake-consumer) (it exercises
+both APIs and is built by CI against a clean install).
+
+## pkg-config integration
 
 ```sh
-cmake -S examples/cmake-consumer -B build-consumer \
-    -DCMAKE_PREFIX_PATH=/your/prefix
-cmake --build build-consumer
-ctest --test-dir build-consumer
+cc $(pkg-config --cflags textdetect) app.c $(pkg-config --libs textdetect) -o app
+# or with the compatibility API:
+cc $(pkg-config --cflags uchardet) app.c $(pkg-config --libs uchardet) -o app
 ```
 
-## pkg-config
+## Static linking
+
+Use the static libraries (`libtextdetect.a` / `libuchardet.a` on
+ELF platforms, `textdetect_static.lib` / `uchardet_static.lib` on
+MSVC):
 
 ```sh
-cc $(pkg-config --cflags uchardet) app.c $(pkg-config --libs uchardet)
+cc -I<prefix>/include app.c <prefix>/lib/libtextdetect.a -lpthread -lm -o app
 ```
 
-The module name is `uchardet`, matching upstream.
+Both CI pipelines (Linux and Windows) compile and run static-linked
+consumers against a clean install.
 
-## Manual linking
+## Command-line tool
 
-Linux (the loader needs the soname, so keep the `.so.0` symlink next
-to `.so`):
+`cargo build --release` also builds the `textdetect` CLI, mirroring
+the upstream `uchardet` tool's interface (`--verbose`, `--language`,
+`--weight LANG:WEIGHT`, `--version`, multi-file `FILE: ` prefixes)
+plus a `--chunk-size` extension used for differential testing.
 
-```sh
-cc -I<prefix>/include app.c -L<prefix>/lib -luchardet \
-   -Wl,-rpath,<prefix>/lib
-```
+## Platform support
 
-Windows (MSVC): compile against `<prefix>/include/uchardet.h`, link
-`<prefix>/lib/uchardet.lib`, and place `uchardet.dll` next to your
-executable (or on `PATH`):
-
-```bat
-cl /I<prefix>\include app.c /link /LIBPATH:<prefix>\lib uchardet.lib
-```
-
-## Replacing upstream uchardet in an existing project
-
-1. Swap the dependency: link TextDetect's library where you linked
-   `-luchardet` / `uchardet.lib` (the soname, import-library name and
-   pkg-config module all match upstream).
-2. Keep your `#include <uchardet.h>` / `<uchardet/uchardet.h>` — both
-   layouts are installed and the header is upstream's own file.
-3. No source changes are required for well-formed consumers. If your
-   code passed `NULL` handles or a `NULL` language name to upstream,
-   it relied on undefined behaviour; TextDetect defines those cases
-   (no-ops / error returns) instead of crashing.
-4. Do not link upstream uchardet and TextDetect into the same binary
-   (identical symbol names).
-5. If you consumed `uchardet_get_charset` results after `uchardet_reset`
-   with language weights active, note that upstream returned freed
-   memory there; TextDetect safely returns the pre-reset values.
-
-## Building and testing the native library from source
-
-```sh
-# Rust side (engine + ABI crate tests: 17 ABI unit tests + engine suite)
-cargo test --workspace
-cargo build --release -p ced-cabi      # -> target/release/libuchardet.*
-
-# Full native pipeline: C/C++ consumers, upstream-oracle differential,
-# CMake install, external consumer, pkg-config, static link
-bash ci/abi-linux.sh                   # Linux (gcc/g++)
-pwsh ci/abi-windows.ps1                # Windows (MSVC)
-
-# Release package (tar.gz / zip with headers, libs, CMake, pkg-config)
-bash scripts/package-release.sh
-```
-
-`ci/abi-linux.sh` needs `git` (to clone upstream at the pinned
-revision for the differential) and `cmake`; `ci/abi-windows.ps1`
-additionally needs a Visual Studio with C++ tools.
+Windows x86_64 and Linux x86_64 are CI-verified (both native
+libraries, CMake, pkg-config, static linking, upstream differential).
+Other targets (Linux/Windows aarch64, macOS) build with the same
+standard toolchain but are not CI-verified.

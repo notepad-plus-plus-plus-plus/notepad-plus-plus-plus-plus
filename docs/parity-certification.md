@@ -417,3 +417,31 @@ That layer has its own, separate verification and documentation:
 - Details, methodology and reproduction commands:
   [`docs/c-abi.md`](c-abi.md) and `ci/abi-linux.sh` /
   `ci/abi-windows.ps1`.
+
+
+---
+
+## Addendum (2026-12): TextDetect restructure re-verification
+
+After the project was renamed to TextDetect and the native surface was
+restructured (engine crate `textdetect`; shared FFI layer
+`textdetect-ffi`; two native libraries `textdetect-capi`
+(=`libtextdetect`, primary + compatibility symbols) and
+`uchardet-compat` (=`libuchardet`, the 12 upstream symbols)), the full
+verification battery was re-run against the same pinned upstream
+revision:
+
+- Rust suite: 82 tests (engine, FFI, both native wrappers), fmt and
+  clippy clean; doc-tests for the redesigned public Rust API.
+- ABI-level differential: **383,182 output lines byte-identical**
+  (6,141 synthetic + 33,957 samples + 343,084 corpus) — the identical
+  total as the original certification, reproduced with the
+  restructured libraries.
+- Consumers: 29,650 checks through the primary `textdetect_*` API +
+  29,681 checks through the `uchardet_*` compatibility API + C++
+  consumers for both.
+- The engine's detection behaviour is unchanged by the restructure;
+  the differential re-run is the evidence, not an assumption.
+
+Reproduction: `bash ci/abi-linux.sh` (Linux) / `pwsh ci/abi-windows.ps1`
+(Windows); both run in CI on every push to `develop`/`main`.
