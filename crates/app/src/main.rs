@@ -12,7 +12,9 @@ use gpui_kit::component::theme::{Theme as UiTheme, ThemeMode};
 use gpui_kit::{assets::Assets, component::TitleBar, *};
 
 use npp_core::{Document, DocumentError};
-use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore, Theme};
+use npp_settings::{
+    LoadedSession, Preferences, PreferencesStore, SessionState, SessionStore, Theme,
+};
 
 use shell::{
     APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, FindInFiles, FindNext, FindPrevious,
@@ -104,18 +106,56 @@ fn load_session(preferences: &Preferences) -> (SessionState, Option<String>) {
     (session, problem)
 }
 
+/// The command line split into its parts: the file paths to open, whether
+/// `-nosession` asked to skip the last-session restore, and the session
+/// file `-openSession` points at.
+fn parse_launch_arguments(arguments: &[String]) -> (Vec<String>, bool, Option<String>) {
+    let mut files = Vec::new();
+    let mut nosession = false;
+    let mut open_session: Option<String> = None;
+    let mut flags = arguments.iter();
+    while let Some(argument) = flags.next() {
+        match argument.as_str() {
+            "-nosession" => nosession = true,
+            "-openSession" => open_session = flags.next().cloned(),
+            other => files.push(other.to_string()),
+        }
+    }
+    (files, nosession, open_session)
+}
+
+/// Loads the session file `-openSession` names, reporting problems to the
+/// terminal like the other startup diagnostics. A missing or broken file
+/// leaves the normal session in charge.
+fn load_session_override(path: &str) -> Option<SessionState> {
+    match SessionStore::at(path).load(u32::MAX) {
+        Ok(LoadedSession::Restored { session }) => Some(session),
+        Ok(LoadedSession::Defaults) => {
+            eprintln!("could not open session {path}: the file does not exist");
+            None
+        }
+        Err(error) => {
+            eprintln!("could not open session {path}: {error}");
+            None
+        }
+    }
+}
+
 /// What the window opens with.
 ///
 /// Every path named on the command line opens in its own tab, like the
 /// reference's command line; unreadable paths are reported and skipped, and
 /// only when every requested path fails does a fresh untitled buffer start.
-/// Without arguments and with session restore enabled, every file of the
-/// last session reopens in its own tab (unreadable files are skipped);
-/// otherwise a fresh untitled buffer starts.
+/// Without arguments, `-openSession` names a session file whose documents
+/// reopen; otherwise, with session restore enabled, every file of the last
+/// session reopens in its own tab (unreadable files are skipped);
+/// `-nosession` skips both and starts fresh. Without any of that, a fresh
+/// untitled buffer starts.
 fn resolve_startup_documents(
     arguments: &[String],
     preferences: &Preferences,
     session: &SessionState,
+    session_override: Option<&SessionState>,
 ) -> Vec<StartupDocument> {
     if !arguments.is_empty() {
         let opened: Vec<StartupDocument> = arguments
@@ -128,7 +168,22 @@ fn resolve_startup_documents(
             opened
         };
     }
-    if preferences.general.restore_last_session && !session.last_open_files.is_empty() {
+    if let Some(override_session) = session_override
+        && !override_session.last_open_files.is_empty()
+    {
+        let restored: Vec<StartupDocument> = override_session
+            .last_open_files
+            .iter()
+            .filter_map(|path| load_startup_document(&path.to_string_lossy()))
+            .collect();
+        if !restored.is_empty() {
+            return restored;
+        }
+    }
+    if !nosession_requested(session_override)
+        && preferences.general.restore_last_session
+        && !session.last_open_files.is_empty()
+    {
         let restored: Vec<StartupDocument> = session
             .last_open_files
             .iter()
@@ -139,6 +194,15 @@ fn resolve_startup_documents(
         }
     }
     vec![untitled_document()]
+}
+
+/// Whether the session restore must be skipped: an explicit `-nosession`
+/// arrives as an empty override session, `-openSession` replaces the last
+/// session rather than adding to it.
+fn nosession_requested(session_override: Option<&SessionState>) -> bool {
+    session_override
+        .map(|override_session| override_session.last_open_files.is_empty())
+        .unwrap_or(false)
 }
 
 /// The taskbar/window title before the shell renders.
@@ -225,8 +289,11 @@ fn register_keybindings(cx: &mut App) {
 }
 
 fn main() {
-    // Every path after the program name opens in its own tab.
-    let arguments: Vec<String> = env::args().skip(1).collect();
+    // Every path after the program name opens in its own tab; `-nosession`
+    // skips the last-session restore and `-openSession <file>` loads a
+    // named session instead, the reference's startup flags.
+    let raw_arguments: Vec<String> = env::args().skip(1).collect();
+    let (arguments, nosession, open_session) = parse_launch_arguments(&raw_arguments);
     let (preferences, problem) = load_preferences();
     if let Some(problem) = &problem {
         eprintln!("{problem}");
@@ -236,7 +303,15 @@ fn main() {
         eprintln!("{problem}");
     }
 
-    let startup = resolve_startup_documents(&arguments, &preferences, &session);
+    let session_override = open_session
+        .and_then(|path| load_session_override(&path))
+        .or_else(|| nosession.then(SessionState::new));
+    let startup = resolve_startup_documents(
+        &arguments,
+        &preferences,
+        &session,
+        session_override.as_ref(),
+    );
     let title = initial_title(&startup[0]);
 
     gpui_kit::application().with_assets(Assets).run(move |cx| {
@@ -288,4 +363,46 @@ fn main() {
         })
         .detach_and_log_err(cx);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_launch_arguments;
+
+    fn args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn plain_paths_open_as_documents() {
+        let (files, nosession, open_session) =
+            parse_launch_arguments(&args(&["a.txt", "/tmp/b.md"]));
+        assert_eq!(files, args(&["a.txt", "/tmp/b.md"]));
+        assert!(!nosession);
+        assert_eq!(open_session, None);
+    }
+
+    #[test]
+    fn nosession_flag_is_recognized_and_not_a_path() {
+        let (files, nosession, open_session) = parse_launch_arguments(&args(&["-nosession"]));
+        assert!(files.is_empty());
+        assert!(nosession);
+        assert_eq!(open_session, None);
+    }
+
+    #[test]
+    fn open_session_consumes_the_following_path() {
+        let (files, nosession, open_session) =
+            parse_launch_arguments(&args(&["-openSession", "work.session", "a.txt"]));
+        assert_eq!(files, args(&["a.txt"]));
+        assert!(!nosession);
+        assert_eq!(open_session.as_deref(), Some("work.session"));
+    }
+
+    #[test]
+    fn open_session_without_a_path_is_dropped() {
+        let (files, _, open_session) = parse_launch_arguments(&args(&["-openSession"]));
+        assert!(files.is_empty());
+        assert_eq!(open_session, None);
+    }
 }

@@ -53,7 +53,7 @@ use npp_search::{
 };
 use npp_settings::{
     BackupStore, CaseOp, DecimalSeparatorKind, LineEndingKind, LineEndingPreference, LineOp,
-    MACRO_STEPS_MAX, MACROS_MAX, MacroCommand, MacroEntry, MacroStep, Preferences,
+    LoadedSession, MACRO_STEPS_MAX, MACROS_MAX, MacroCommand, MacroEntry, MacroStep, Preferences,
     PreferencesStore, RUN_COMMANDS_MAX, RunCommandEntry, SessionState, SessionStore,
     SnapshotDocument, SortModeKind, SortOrderKind, TabSpaceOp, TextOp, ZOOM_LEVEL_MAX,
     ZOOM_LEVEL_MIN,
@@ -201,6 +201,10 @@ actions!(
         CloseFile,
         SaveCopyAs,
         RenameFile,
+        // File → Save Session / Load Session: the named session files of
+        // the reference's IDM_FILE_SAVESESSION / IDM_FILE_LOADSESSION.
+        SaveSession,
+        LoadSession,
         // Multi-tab document handling.
         SaveAll,
         CloseAll,
@@ -625,6 +629,9 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
         MenuItem::action("Rename…", RenameFile),
         MenuItem::separator(),
         MenuItem::action("Reload from Disk", ReloadFile),
+        MenuItem::separator(),
+        MenuItem::action("Save Session…", SaveSession),
+        MenuItem::action("Load Session…", LoadSession),
         MenuItem::separator(),
         MenuItem::action("Exit", Quit),
     ]);
@@ -1439,6 +1446,10 @@ enum DialogKind {
     Run,
     /// Name and save the command the Run prompt currently holds.
     SaveRunCommand,
+    /// Write the open files to a named session file.
+    SaveSession,
+    /// Open every file a named session file lists.
+    LoadSession,
 }
 
 impl DialogKind {
@@ -1462,6 +1473,8 @@ impl DialogKind {
             DialogKind::SaveMacroDialog => "Save Currently Recorded Macro",
             DialogKind::Run => "Run",
             DialogKind::SaveRunCommand => "Save Command",
+            DialogKind::SaveSession => "Save Session",
+            DialogKind::LoadSession => "Load Session",
         }
     }
 
@@ -1485,6 +1498,8 @@ impl DialogKind {
             DialogKind::SaveMacroDialog => "Save",
             DialogKind::Run => "Run",
             DialogKind::SaveRunCommand => "Save",
+            DialogKind::SaveSession => "Save",
+            DialogKind::LoadSession => "Load",
         }
     }
 }
@@ -6288,6 +6303,121 @@ impl AppShell {
         self.refresh_menus(cx);
     }
 
+    // ---- Sessions ------------------------------------------------------
+
+    /// Opens the Save Session prompt.
+    fn open_save_session_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_dialog(DialogKind::SaveSession, window, cx);
+    }
+
+    /// Writes the session to the prompt's path: every open file that still
+    /// exists on disk, the recent list, and the per-file bookmarks. Only
+    /// existing files enter the session, like the reference's
+    /// doesFileExist filter.
+    fn confirm_save_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.path_input.read(cx).value().trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        let path = PathBuf::from(raw);
+        let files: Vec<PathBuf> = self
+            .open_paths()
+            .into_iter()
+            .filter(|file| file.is_file())
+            .collect();
+        let session = SessionState {
+            recent_files: self.session.recent_files.clone(),
+            last_open_files: files.clone(),
+            bookmarks: self.session.bookmarks.clone(),
+        };
+        let limit = self.preferences.general.recent_files_limit;
+        match SessionStore::at(&path).save(&session, limit) {
+            Ok(()) => report_info(
+                "Save Session",
+                &format!("{} file(s) saved to {}.", files.len(), path.display()),
+                window,
+                cx,
+            ),
+            Err(error) => report_problem(
+                "Save Session",
+                &format!("could not write {}: {error}", path.display()),
+                window,
+                cx,
+            ),
+        }
+    }
+
+    /// Opens the Load Session prompt.
+    fn open_load_session_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_dialog(DialogKind::LoadSession, window, cx);
+    }
+
+    /// Opens every file the prompt's session file lists, replacing the
+    /// current tab set after a discard confirmation, the way the
+    /// reference's loadSession swaps the window's documents.
+    fn confirm_load_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.path_input.read(cx).value().trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        let path = PathBuf::from(raw);
+        let limit = self.preferences.general.recent_files_limit;
+        let loaded = SessionStore::at(&path).load(limit);
+        let files = match loaded {
+            Ok(LoadedSession::Restored { session }) => session
+                .last_open_files
+                .into_iter()
+                .filter(|file| file.is_file())
+                .collect::<Vec<PathBuf>>(),
+            Ok(LoadedSession::Defaults) => {
+                report_problem(
+                    "Load Session",
+                    &format!("{} does not exist.", path.display()),
+                    window,
+                    cx,
+                );
+                return;
+            }
+            Err(error) => {
+                report_problem(
+                    "Load Session",
+                    &format!("could not read {}: {error}", path.display()),
+                    window,
+                    cx,
+                );
+                return;
+            }
+        };
+        if files.is_empty() {
+            report_problem(
+                "Load Session",
+                &format!("{} lists no readable files.", path.display()),
+                window,
+                cx,
+            );
+            return;
+        }
+        self.confirm_discard_any(
+            move |shell, window, cx| {
+                let count = shell.tabs.len();
+                for index in (0..count).rev() {
+                    shell.tabs[index].dispose_decorations(&mut *cx);
+                    shell.remove_tab_snapshot(index);
+                }
+                shell.tabs.clear();
+                shell.reset_tab(0, window, cx);
+                shell.active = 0;
+                for file in &files {
+                    shell.open_path(file.clone(), window, cx);
+                }
+                shell.sync_session();
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+    }
+
     /// The document state the Run variables expand from, gathered once per
     /// execution.
     fn run_variable_context(&self, cx: &Context<Self>) -> RunVariableContext {
@@ -6380,6 +6510,8 @@ impl AppShell {
             DialogKind::SaveMacroDialog => self.confirm_save_macro_dialog(window, cx),
             DialogKind::Run => self.confirm_run_dialog(window, cx),
             DialogKind::SaveRunCommand => self.confirm_save_run_command(window, cx),
+            DialogKind::SaveSession => self.confirm_save_session(window, cx),
+            DialogKind::LoadSession => self.confirm_load_session(window, cx),
             DialogKind::DocumentSwitcher => {
                 let index = self
                     .switcher_selection
@@ -7204,6 +7336,12 @@ impl Render for AppShell {
                 this.execute_named_run_command(&action.name, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ClearRunCommands, _, cx| this.clear_run_commands(cx)))
+            .on_action(cx.listener(|this, _: &SaveSession, window, cx| {
+                this.open_save_session_dialog(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &LoadSession, window, cx| {
+                this.open_load_session_dialog(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &InsertDateTimeShort, window, cx| {
                 this.insert_date_time(false, window, cx)
             }))
