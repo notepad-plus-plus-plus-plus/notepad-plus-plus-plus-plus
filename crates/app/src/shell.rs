@@ -8234,7 +8234,9 @@ fn split_run_command(command_line: &str) -> (String, String) {
 
 /// Splits an arguments string into tokens with double-quote grouping, the
 /// rules command-line arguments need on platforms without a shell to parse
-/// for them. Backslashes stay literal; a quote toggles grouping.
+/// for them. Backslashes stay literal; a quote toggles grouping. Windows
+/// passes the raw string through instead, so this only compiles there.
+#[cfg(not(windows))]
 fn parse_command_arguments(arguments: &str) -> Vec<String> {
     let mut tokens: Vec<String> = Vec::new();
     let mut token = String::new();
@@ -8464,6 +8466,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn command_arguments_split_with_quote_grouping() {
         assert_eq!(
             super::parse_command_arguments("--dir \"my folder\" tail"),
