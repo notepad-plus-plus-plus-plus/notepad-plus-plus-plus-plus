@@ -62,6 +62,7 @@ use npp_settings::{
     ZOOM_LEVEL_MIN,
 };
 
+use crate::char_panel;
 use crate::watch::{
     DirWatchEvent, DirWatchRegistry, FileStamp, FileWatchEvent, SharedDirWatchRegistry,
     SharedWatchRegistry, WatchRegistry, run_dir_watcher, run_watcher,
@@ -252,7 +253,9 @@ actions!(
         // panel, or toggle its visibility while roots stay.
         OpenWorkspaceFolder,
         CloseWorkspace,
-        ToggleWorkspacePanel
+        ToggleWorkspacePanel,
+        // Edit → Character Panel: the 256-byte insertion grid.
+        OpenCharacterPanel
     ]
 );
 
@@ -672,6 +675,7 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Toggle Line Comment", ToggleLineComment),
                 MenuItem::action("Read-Only", ToggleReadOnly),
                 MenuItem::action("Column Editor…", OpenColumnEditor),
+                MenuItem::action("Character Panel", OpenCharacterPanel),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     name: "Insert".into(),
@@ -1469,6 +1473,8 @@ enum DialogKind {
     LoadSession,
     /// Add a folder as a workspace root in the Folder as Workspace panel.
     OpenWorkspaceRoot,
+    /// The Edit → Character Panel insertion grid.
+    CharacterPanel,
 }
 
 impl DialogKind {
@@ -1495,6 +1501,7 @@ impl DialogKind {
             DialogKind::SaveSession => "Save Session",
             DialogKind::LoadSession => "Load Session",
             DialogKind::OpenWorkspaceRoot => "Open Folder as Workspace",
+            DialogKind::CharacterPanel => "Character Panel",
         }
     }
 
@@ -1521,6 +1528,7 @@ impl DialogKind {
             DialogKind::SaveSession => "Save",
             DialogKind::LoadSession => "Load",
             DialogKind::OpenWorkspaceRoot => "Open",
+            DialogKind::CharacterPanel => "Close",
         }
     }
 }
@@ -2937,6 +2945,32 @@ impl AppShell {
         if path.is_file() {
             self.open_path(path.to_path_buf(), window, cx);
         }
+    }
+
+    /// The encoding the active document saves in; an untitled buffer is
+    /// UTF-8, the new-document default.
+    fn active_encoding(&self) -> Encoding {
+        self.opened()
+            .map(|document| document.encoding())
+            .unwrap_or(Encoding::Utf8)
+    }
+
+    /// Inserts the Character Panel's byte at the caret: the byte is
+    /// decoded through the active document's code page, a selection is
+    /// replaced, and the insertion lands on the undo stack like typed
+    /// text, the reference panel's `SCI_REPLACESEL` + `SCI_ADDTEXT`.
+    fn insert_character(&mut self, byte: u8, window: &mut Window, cx: &mut Context<Self>) {
+        let text = char_panel::byte_char(self.active_encoding(), byte);
+        if text.is_empty() {
+            // A byte that alone is not a character of its code page
+            // inserts nothing, exactly like the reference's failed
+            // conversion.
+            return;
+        }
+        self.editor().update(cx, |state, cx| {
+            state.insert(text, window, cx);
+        });
+        cx.notify();
     }
 
     /// Opens the Find in Files prompt seeded with the workspace folder the
@@ -7058,6 +7092,9 @@ impl AppShell {
                     self.add_workspace_root(PathBuf::from(raw), window, cx);
                 }
             }
+            // The Character Panel's confirm button just closes the grid;
+            // inserts happen on row clicks.
+            DialogKind::CharacterPanel => {}
             DialogKind::DocumentSwitcher => {
                 let index = self
                     .switcher_selection
@@ -7755,6 +7792,72 @@ impl AppShell {
                         .into_any_element(),
                 ]
             }
+            Some(DialogKind::CharacterPanel) => {
+                // The 256-row grid: each row inserts its byte on click,
+                // decoded through the active document's code page like the
+                // reference panel, and the rows re-render every frame so an
+                // encoding change while the dialog is open shows through.
+                let rows = uniform_list(
+                    "character-panel-rows",
+                    256,
+                    cx.processor(
+                        move |shell: &mut AppShell,
+                              range: Range<usize>,
+                              _window: &mut Window,
+                              cx: &mut Context<Self>| {
+                            let encoding = shell.active_encoding();
+                            range
+                                .map(|index| {
+                                    let byte = index as u8;
+                                    let name_or_char = char_panel::ascii_name(byte)
+                                        .map(str::to_owned)
+                                        .unwrap_or_else(|| char_panel::byte_char(encoding, byte));
+                                    let html_name = char_panel::html_name(byte);
+                                    let html_number = char_panel::html_number(byte);
+                                    let html_hex = char_panel::html_hex_number(byte);
+                                    let weak = cx.entity().downgrade();
+                                    let insert = move |_: &ClickEvent,
+                                                       window: &mut Window,
+                                                       app: &mut App| {
+                                        weak.update(app, |shell, cx| {
+                                            shell.insert_character(byte, window, cx);
+                                        })
+                                        .ok();
+                                    };
+                                    div()
+                                        .id(format!("character-row-{index}"))
+                                        .h(px(22.))
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .text_size(px(11.))
+                                        .pl_2()
+                                        .hover(|style| style.bg(cx.theme().accent))
+                                        .on_click(insert)
+                                        .child(div().w(px(30.)).child(index.to_string()))
+                                        .child(div().w(px(36.)).child(format!("{byte:02X}")))
+                                        .child(div().w(px(46.)).child(name_or_char))
+                                        .child(div().w(px(110.)).child(html_name.unwrap_or("")))
+                                        .child(
+                                            div().w(px(70.)).child(html_number.unwrap_or_default()),
+                                        )
+                                        .child(div().w(px(70.)).child(html_hex.unwrap_or_default()))
+                                })
+                                .collect::<Vec<_>>()
+                        },
+                    ),
+                )
+                .h(px(420.))
+                .w_full();
+                vec![
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(rows)
+                        .into_any_element(),
+                ]
+            }
             _ => vec![bordered(self.dialog_input().into_any_element())],
         }
     }
@@ -8001,6 +8104,10 @@ impl Render for AppShell {
             )
             .on_action(cx.listener(|this, _: &ToggleWorkspacePanel, _window, cx| {
                 this.toggle_workspace_panel(cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenCharacterPanel, _window, cx| {
+                this.dialog = Some(DialogKind::CharacterPanel);
+                cx.notify();
             }))
             .on_action(cx.listener(|this, _: &OpenContainingFolder, window, cx| {
                 this.open_containing_folder(window, cx)

@@ -78,7 +78,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Sort lines integer and decimal (plus reverse, shuffle, and by-length orders)
 - [x] Insert date and time (short, long, and customized format), insert file path and file name
 - [ ] Clipboard history and paste special
-- [ ] Character panel and character insertion
+- [x] Character Panel (Edit → Character Panel: the reference's 256-row grid with decimal, hexadecimal, glyph, HTML entity name, and HTML decimal/hex references; a row inserts its byte decoded through the active document's code page)
 - [ ] URL detection with clickable links
 - [x] Line indent increase / decrease (tab or space units, from the saved preferences)
 - [x] Tab to Space and Space to Tab (Blank Operations, column-aware)
