@@ -1,0 +1,84 @@
+# Roadmap
+
+Prioritized by user value and measurable benefit. Compatibility (the
+`uchardet_*` interface and the bit-exact suites that protect it) is a
+constraint on all of this work, not a goal in itself — changes that
+would alter pinned behaviour go behind explicit opt-in modes.
+
+## Performance
+
+### Single-byte group throughput (highest value)
+
+The 122-prober scan bounds every single-byte and CJK-adjacent
+workload at 1–5 MB/s (`docs/benchmarks.md`). The information-theoretic
+waste: most probers are dead on arrival for any given input — a
+Cyrillic text is illegal in the Thai and Georgian models after a few
+bytes — but the group still runs every active prober over every
+filtered byte.
+
+Idea worth prototyping: a **byte-legality pre-filter**. For each
+charset, precompute which of the 256 byte values can occur in legal
+text; a prober whose charset forbids a seen byte can be retired
+without scoring. This must not change reported confidences for
+probers that stay active, so it can only *remove* provably-NotMe
+probers earlier than the confidence threshold would. If the early
+retirement provably cannot change any reported candidate (only
+confidences of already-losing probers), it may land inside the
+compatibility contract; otherwise it becomes a fast mode. Measure
+with the committed benchmark suite; verify with the differential
+suite.
+
+### Detector creation cost
+
+237 ns vs the reference's 64 ns (both sub-microsecond; low priority).
+If it ever matters: pre-size the group probers or pool detectors.
+
+### SIMD classification
+
+The input classification already skips 8 bytes at a time with 64-bit
+words (portable, safe Rust). Wider lanes would only matter for
+inputs that are pure ASCII for megabytes — measured at ~13 GB/s
+already. Not worth it until a real workload asks.
+
+## Detection quality
+
+### BOM-less UTF-16/UTF-32
+
+Currently BOM-less UTF-16 legitimately detects as UTF-8 (family
+behaviour, documented). A separately-enabled heuristic (null-byte
+ratio + byte-pair parity) could offer it as an extra candidate
+without touching the default path.
+
+### Confidence calibration
+
+Confidence is a ranking score, not a probability; users thresholding
+at "0.9 means 90% sure" get wrong intuitions. A calibrated mode
+(e.g. logistic fit against the labelled corpus + the accuracy
+suite's independent samples) would make thresholds meaningful. The
+accuracy suite (`tests/accuracy.rs`) is the evaluation harness for
+this.
+
+### Ambiguous-encoding disambiguation
+
+The known confusions — ISO-8859-1 ↔ ISO-8859-15, windows-1252 vs
+the ISO charsets, Hebrew logical/visual on short samples, short
+Cyrillic across ru/uk/be — are genuine information limits at the
+byte level. Where distinguishing characters exist in the sample,
+ranking tie-breaks could be improved; the accuracy suite pins the
+current known-misdetection set so any change is measured.
+
+## API and integration
+
+- `io::Read` adapter for streaming detection (thin, obvious).
+- More language models / encodings as independently generated data
+  (the data-table pipeline is generator-driven; new tables must come
+  with provenance and licence review).
+- Optional parallel processing: not justified — detection is
+  CPU-bound per stream and already early-exits; parallelism belongs
+  to the caller (detectors are `Send`).
+
+## Non-goals
+
+- Breaking the 12-symbol compatibility interface.
+- Changing pinned behaviour outside explicitly opt-in modes.
+- Dependencies in the engine crate.
