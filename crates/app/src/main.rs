@@ -346,7 +346,12 @@ fn main() {
             Theme::System => UiTheme::sync_system_appearance(None, cx),
         }
         cx.activate(true);
-        shell::register_keybindings(cx);
+        shell::register_keybindings(
+            cx,
+            &preferences.shortcuts,
+            &preferences.automation.macros,
+            &preferences.automation.run_commands,
+        );
         install_menus(
             MenuBarState {
                 recent_files: session.recent_files.clone(),

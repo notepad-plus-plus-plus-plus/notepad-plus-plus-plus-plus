@@ -67,8 +67,9 @@ use npp_settings::{
     BackupOnSave, BackupPreferences, BackupStore, CaseOp, DecimalSeparatorKind, LineEndingKind,
     LineEndingPreference, LineOp, LoadedPreferences, LoadedSession, MACRO_STEPS_MAX, MACROS_MAX,
     MacroCommand, MacroEntry, MacroStep, Preferences, PreferencesStore, RUN_COMMANDS_MAX,
-    RunCommandEntry, SessionState, SessionStore, SnapshotDocument, SortModeKind, SortOrderKind,
-    StoredWindowBounds, TabSpaceOp, TextOp, WindowMode, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
+    RunCommandEntry, SessionState, SessionStore, ShortcutPreferences, SnapshotDocument,
+    SortModeKind, SortOrderKind, StoredWindowBounds, TabSpaceOp, TextOp, WindowMode,
+    ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
 
 use crate::char_panel;
@@ -1258,36 +1259,78 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
     ]
 }
 
-/// One shell keybinding: the key string, the command it runs, and the
-/// registration that installs it. The Shortcut Mapper displays the same
-/// entries this table registers, so the list and the bindings cannot
-/// drift apart; editing arrives with a dynamic keybinding table.
+/// One shell keybinding: the default key string, the command it runs, the
+/// registration that installs any chord onto that command, and the
+/// action's identity. The Shortcut Mapper displays and edits the same
+/// entries startup registers, so the list and the bindings cannot drift
+/// apart; the persisted [`ShortcutPreferences`] overrides reshape what
+/// startup installs.
 pub struct ShortcutEntry {
-    /// The key string, like "ctrl-shift-t".
+    /// The default key string, like "ctrl-shift-t".
     pub binding: &'static str,
     /// The command's label, for the Shortcut Mapper.
     pub label: &'static str,
-    /// Installs the binding; constructed with the same key string.
-    register: fn(&mut App),
+    /// Installs `chord` onto this entry's action. The chord is loaded at
+    /// run time — the persisted overrides name their keys from the settings
+    /// file — so a chord the key parser rejects reports false instead of
+    /// installing half a binding.
+    install: fn(&str, &mut App) -> bool,
+    /// The action's full identity ("npp::Save"), the key the override
+    /// map stores.
+    identity: fn() -> &'static str,
 }
 
 impl ShortcutEntry {
-    const fn new(binding: &'static str, label: &'static str, register: fn(&mut App)) -> Self {
+    /// The action's full identity, the key the persisted overrides use.
+    pub fn identity(&self) -> &'static str {
+        (self.identity)()
+    }
+
+    /// Installs `chord` onto this entry's action, reporting whether the
+    /// key parser accepted it.
+    pub fn install(&self, chord: &str, cx: &mut App) -> bool {
+        (self.install)(chord, cx)
+    }
+
+    const fn new(
+        binding: &'static str,
+        label: &'static str,
+        install: fn(&str, &mut App) -> bool,
+        identity: fn() -> &'static str,
+    ) -> Self {
         ShortcutEntry {
             binding,
             label,
-            register,
+            install,
+            identity,
         }
     }
 }
 
-/// Declares one [`ShortcutEntry`] with a single key string.
+/// Declares one [`ShortcutEntry`] with a single default key string.
 macro_rules! shortcut {
     ($binding:literal, $action:ident, $label:literal) => {
-        ShortcutEntry::new($binding, $label, |cx: &mut App| {
-            cx.bind_keys([KeyBinding::new($binding, $action, None)]);
-        })
+        ShortcutEntry::new(
+            $binding,
+            $label,
+            |chord: &str, cx: &mut App| install_chord::<$action>(chord, cx),
+            <$action as Action>::name_for_type,
+        )
     };
+}
+
+/// Loads and installs a runtime chord onto one action with no context,
+/// the shape every [`SHELL_SHORTCUTS`] entry uses. A chord the key parser
+/// rejects (an unknown key, a hand-edited settings file) installs nothing
+/// and reports false; startup treats that as a diagnostic, not a crash.
+fn install_chord<A: Action + Default>(chord: &str, cx: &mut App) -> bool {
+    match KeyBinding::load(chord, Box::new(A::default()), None, false, None, cx) {
+        Ok(binding) => {
+            cx.bind_keys([binding]);
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// Every shell keybinding in the reference's default shape: the key
@@ -1356,10 +1399,85 @@ pub const SHELL_SHORTCUTS: &[ShortcutEntry] = &[
 ];
 
 /// Installs every shell keybinding at startup, the single source the
-/// [`SHELL_SHORTCUTS`] table declares.
-pub fn register_keybindings(cx: &mut App) {
+/// [`SHELL_SHORTCUTS`] table declares, reshaped by the persisted overrides:
+/// a command whose override names a chord installs that chord instead of
+/// its default, a cleared override installs nothing, and an absent
+/// override keeps the default. Saved macros and run commands with assigned
+/// shortcuts bind alongside, like the reference's macro and UserCommand
+/// accelerators.
+///
+/// Conflicting chords are resolved by registration order — the later
+/// binding wins — so the table order is deterministic; the Shortcut
+/// Mapper's conflict warning exists so users resolve them before they
+/// matter, exactly the reference's stance.
+pub fn register_keybindings(
+    cx: &mut App,
+    shortcuts: &ShortcutPreferences,
+    macros: &[MacroEntry],
+    run_commands: &[RunCommandEntry],
+) {
     for entry in SHELL_SHORTCUTS {
-        (entry.register)(cx);
+        match effective_chord(entry, shortcuts) {
+            Some(chord) => {
+                if !entry.install(&chord, cx) {
+                    eprintln!(
+                        "ignored unparseable shortcut {chord:?} for {} — the default applies",
+                        entry.label
+                    );
+                }
+            }
+            None => continue,
+        }
+    }
+    for macro_entry in macros {
+        if let Some(chord) = macro_entry
+            .shortcut
+            .as_deref()
+            .filter(|chord| !chord.is_empty())
+        {
+            install_named_chord(
+                chord,
+                PlaybackNamedMacro {
+                    name: macro_entry.name.clone(),
+                },
+                cx,
+            );
+        }
+    }
+    for command in run_commands {
+        if let Some(chord) = command
+            .shortcut
+            .as_deref()
+            .filter(|chord| !chord.is_empty())
+        {
+            install_named_chord(
+                chord,
+                ExecuteRunCommand {
+                    name: command.name.clone(),
+                },
+                cx,
+            );
+        }
+    }
+}
+
+/// Loads and installs a data-carrying action's chord at startup, the
+/// macro and run-command shortcuts' shape.
+fn install_named_chord<A: Action>(chord: &str, action: A, cx: &mut App) {
+    match KeyBinding::load(chord, Box::new(action), None, false, None, cx) {
+        Ok(binding) => cx.bind_keys([binding]),
+        Err(_) => eprintln!("ignored unparseable shortcut {chord:?}"),
+    }
+}
+
+/// The chord an entry runs with: its override when one exists (an empty
+/// override means cleared and installs nothing), the default binding
+/// otherwise.
+fn effective_chord(entry: &ShortcutEntry, shortcuts: &ShortcutPreferences) -> Option<String> {
+    match shortcuts.chord_for(entry.identity()) {
+        Some("") => None,
+        Some(override_chord) => Some(override_chord.to_string()),
+        None => Some(entry.binding.to_string()),
     }
 }
 
@@ -9798,11 +9916,19 @@ impl AppShell {
                 ))
                 .into_any_element()],
             Some(DialogKind::ShortcutMapper) => {
+                let shortcuts = &self.preferences.shortcuts;
                 let rows: Vec<AnyElement> = filtered_shortcuts(
                     self.shortcut_filter_input.read(cx).value().as_ref(),
                 )
                 .into_iter()
                 .map(|entry| {
+                    // The effective chord: the override the Shortcut Mapper
+                    // or a hand-edited settings file named, else the
+                    // default; a cleared command shows no chord at all.
+                    let binding = match effective_chord(entry, shortcuts) {
+                        Some(chord) => pretty_binding(&chord),
+                        None => String::new(),
+                    };
                     div()
                         .flex()
                         .justify_between()
@@ -9811,11 +9937,7 @@ impl AppShell {
                         .py_1()
                         .text_size(px(13.))
                         .child(entry.label)
-                        .child(
-                            div()
-                                .text_color(cx.theme().muted)
-                                .child(pretty_binding(entry.binding)),
-                        )
+                        .child(div().text_color(cx.theme().muted).child(binding))
                         .into_any_element()
                 })
                 .collect();
@@ -11602,6 +11724,100 @@ mod tests {
         assert_eq!(pretty_binding("f11"), "F11");
         assert_eq!(pretty_binding("ctrl-="), "Ctrl+=");
         assert_eq!(pretty_binding("ctrl--"), "Ctrl+-");
+    }
+
+    #[test]
+    fn every_table_entry_carries_the_actions_identity() {
+        use super::SHELL_SHORTCUTS;
+
+        // The identity is the override map's key: it must be stable and
+        // distinct so a stored override lands on the one command it was
+        // recorded for. Most actions live in the shell's own namespace
+        // (npp::Save); a few come from the component library with its
+        // namespace (input::Search), which the key keeps apart just as
+        // well.
+        for entry in SHELL_SHORTCUTS {
+            let identity = entry.identity();
+            assert!(
+                identity.contains("::"),
+                "identities carry the actions' namespace, got {identity:?}"
+            );
+        }
+        let mut identities: Vec<&'static str> = SHELL_SHORTCUTS
+            .iter()
+            .map(|entry| entry.identity())
+            .collect();
+        identities.sort_unstable();
+        let before = identities.len();
+        identities.dedup();
+        assert_eq!(
+            identities.len(),
+            before,
+            "two table rows would share one override key"
+        );
+    }
+
+    #[test]
+    fn overrides_reshape_the_effective_chord() {
+        use super::{SHELL_SHORTCUTS, ShortcutPreferences, effective_chord};
+
+        let save = SHELL_SHORTCUTS
+            .iter()
+            .find(|entry| entry.label == "Save")
+            .expect("Save is bound");
+        let default = ShortcutPreferences::default();
+        assert_eq!(
+            effective_chord(save, &default).as_deref(),
+            Some("ctrl-s"),
+            "absent override keeps the default"
+        );
+
+        let mut modified = ShortcutPreferences::default();
+        modified.set(save.identity(), "ctrl-alt-s").unwrap();
+        assert_eq!(
+            effective_chord(save, &modified).as_deref(),
+            Some("ctrl-alt-s"),
+            "a modified command installs its override"
+        );
+
+        let mut cleared = ShortcutPreferences::default();
+        cleared.clear_command(save.identity());
+        assert_eq!(
+            effective_chord(save, &cleared),
+            None,
+            "a cleared command installs nothing"
+        );
+    }
+
+    #[test]
+    fn an_override_for_an_unknown_command_is_ignored_at_startup() {
+        use super::{SHELL_SHORTCUTS, ShortcutPreferences, effective_chord};
+
+        // A stale override (a command a newer build renamed or removed)
+        // must not disturb any entry; it is simply never looked up.
+        let mut stale = ShortcutPreferences::default();
+        stale.set("npp::NoSuchCommand", "ctrl-f9").unwrap();
+        for entry in SHELL_SHORTCUTS {
+            let identity = entry.identity();
+            assert_ne!(identity, "npp::NoSuchCommand");
+            if identity == save_identity() {
+                assert_eq!(
+                    effective_chord(entry, &stale).as_deref(),
+                    Some(entry.binding),
+                    "unknown overrides leave real commands on their defaults"
+                );
+            }
+        }
+    }
+
+    /// The identity of the Save entry, shared by the override tests.
+    fn save_identity() -> &'static str {
+        use super::SHELL_SHORTCUTS;
+        SHELL_SHORTCUTS
+            .iter()
+            .find(|entry| entry.label == "Save")
+            .expect("Save is bound")
+            .identity()
     }
 
     #[test]
