@@ -44,6 +44,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Last-session restore (reopens every document of the previous session at startup)
 - [x] Named sessions (File → Save Session… writes the open files, recents, and bookmarks to a session file; File → Load Session… reopens them; `-nosession` skips the restore and `-openSession <file>` loads a session at startup)
 - [x] Command-line file arguments (every path named on the command line opens in its own tab; unreadable paths are reported and skipped)
+- [x] Command-line launch flags (`-ro` opens the command-line files read-only for the session; `-n<L>`/`-c<C>` place the caret at a 1-based line and column and `-p<P>` at a 0-based byte position — like the reference's getNumberFromParam flags, `-p` wins over the `-n`/`-c` pair, a lone `-c` places nothing, and the placement clamps to the document like SCI_GOTOPOS / SCI_FINDCOLUMN)
 - [x] Save back in the format the file was loaded with (encoding and BOM kept)
 - [x] Close, Save a Copy As, and Rename
 - [x] Save All, Close All, Close All But This

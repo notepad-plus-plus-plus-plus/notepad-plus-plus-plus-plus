@@ -21,12 +21,13 @@ use npp_settings::{
 
 use shell::{
     APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, FindInFiles, FindNext, FindPrevious,
-    GoToLine, GoToMatchingBrace, JoinLines, Lowercase, MenuBarState, MoveLinesDown, MoveLinesUp,
-    NewFile, NextBookmark, NextTab, OpenDocumentSwitcher, OpenFile, OpenRunDialog, OpenedDocument,
-    PlaybackRecordedMacro, PreviousBookmark, PreviousTab, ReloadFile, ReplaceInFiles,
-    RestoreClosedFile, Save, SaveAs, SelectMatchingBraces, SentenceCase, SentenceCaseBlend,
-    SplitLines, StartupDocument, TitleCase, TitleCaseBlend, ToggleBookmark, ToggleFullScreen,
-    ToggleLineComment, ToggleMacroRecording, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
+    GoToLine, GoToMatchingBrace, JoinLines, LaunchCursor, Lowercase, MenuBarState, MoveLinesDown,
+    MoveLinesUp, NewFile, NextBookmark, NextTab, OpenDocumentSwitcher, OpenFile, OpenRunDialog,
+    OpenedDocument, PlaybackRecordedMacro, PreviousBookmark, PreviousTab, ReloadFile,
+    ReplaceInFiles, RestoreClosedFile, Save, SaveAs, SelectMatchingBraces, SentenceCase,
+    SentenceCaseBlend, SplitLines, Startup, StartupDocument, TitleCase, TitleCaseBlend,
+    ToggleBookmark, ToggleFullScreen, ToggleLineComment, ToggleMacroRecording, Uppercase, ZoomIn,
+    ZoomOut, ZoomReset, install_menus,
 };
 
 /// Decodes `path` strictly. A file that cannot be read or decoded yields
@@ -51,6 +52,7 @@ fn load_startup_document(path: &str) -> Option<StartupDocument> {
                     detection,
                     selected: None,
                 }),
+                read_only: false,
             })
         }
         Err(problem) => {
@@ -65,6 +67,7 @@ fn untitled_document() -> StartupDocument {
     StartupDocument {
         text: String::new(),
         opened: None,
+        read_only: false,
     }
 }
 
@@ -110,21 +113,79 @@ fn load_session(preferences: &Preferences) -> (SessionState, Option<String>) {
 }
 
 /// The command line split into its parts: the file paths to open, whether
-/// `-nosession` asked to skip the last-session restore, and the session
-/// file `-openSession` points at.
-fn parse_launch_arguments(arguments: &[String]) -> (Vec<String>, bool, Option<String>) {
+/// `-nosession` asked to skip the last-session restore, the session file
+/// `-openSession` points at, whether `-ro` opened the command-line files
+/// read-only, and where `-n`/`-c`/`-p` asked the caret to start (the
+/// reference's getNumberFromParam flags: attached numbers, `-p` winning
+/// over the `-n`/`-c` pair, and an invalid or missing number meaning no
+/// jump).
+fn parse_launch_arguments(arguments: &[String]) -> LaunchArguments {
     let mut files = Vec::new();
     let mut nosession = false;
     let mut open_session: Option<String> = None;
+    let mut read_only = false;
+    let mut line: Option<u64> = None;
+    let mut column: Option<u64> = None;
+    let mut position: Option<u64> = None;
     let mut flags = arguments.iter();
     while let Some(argument) = flags.next() {
+        if let Some(rest) = argument.strip_prefix("-openSession")
+            && rest.is_empty()
+        {
+            open_session = flags.next().cloned();
+            continue;
+        }
+        if let Some(number) = number_after_flag(argument, "-n") {
+            line = line.or(Some(number));
+            continue;
+        }
+        if let Some(number) = number_after_flag(argument, "-c") {
+            column = column.or(Some(number));
+            continue;
+        }
+        if let Some(number) = number_after_flag(argument, "-p") {
+            position = position.or(Some(number));
+            continue;
+        }
         match argument.as_str() {
             "-nosession" => nosession = true,
-            "-openSession" => open_session = flags.next().cloned(),
+            // The reference's read-only launch flag for the command-line
+            // files. Its stronger `-fullReadOnly…` modes have no
+            // counterpart here yet.
+            "-ro" => read_only = true,
             other => files.push(other.to_string()),
         }
     }
-    (files, nosession, open_session)
+    // `-p` wins over `-n`/`-c`; a `-c` without `-n` is no jump at all,
+    // exactly the reference's lineNumber/columnNumber guards.
+    let cursor = if let Some(position) = position {
+        Some(LaunchCursor::Position(position as usize))
+    } else {
+        line.map(|line| LaunchCursor::LineColumn { line, column })
+    };
+    LaunchArguments {
+        files,
+        nosession,
+        open_session,
+        read_only,
+        cursor,
+    }
+}
+
+/// The parts of the command line the startup acts on.
+struct LaunchArguments {
+    files: Vec<String>,
+    nosession: bool,
+    open_session: Option<String>,
+    read_only: bool,
+    cursor: Option<LaunchCursor>,
+}
+
+/// The number attached to a `-x` flag, the reference's getNumberFromParam:
+/// `-n10` carries 10, a non-number or missing digit means the flag is not
+/// present.
+fn number_after_flag(argument: &str, flag: &str) -> Option<u64> {
+    argument.strip_prefix(flag)?.parse().ok()
 }
 
 /// Loads the session file `-openSession` names, reporting problems to the
@@ -149,13 +210,15 @@ fn load_session_override(path: &str) -> Option<SessionState> {
 /// Every path named on the command line opens in its own tab, like the
 /// reference's command line; unreadable paths are reported and skipped, and
 /// only when every requested path fails does a fresh untitled buffer start.
-/// Without arguments, `-openSession` names a session file whose documents
-/// reopen; otherwise, with session restore enabled, every file of the last
-/// session reopens in its own tab (unreadable files are skipped);
-/// `-nosession` skips both and starts fresh. Without any of that, a fresh
-/// untitled buffer starts.
+/// `-ro` marks those command-line files read-only without touching the
+/// restored ones. Without arguments, `-openSession` names a session file
+/// whose documents reopen; otherwise, with session restore enabled, every
+/// file of the last session reopens in its own tab (unreadable files are
+/// skipped); `-nosession` skips both and starts fresh. Without any of
+/// that, a fresh untitled buffer starts.
 fn resolve_startup_documents(
     arguments: &[String],
+    read_only: bool,
     preferences: &Preferences,
     session: &SessionState,
     session_override: Option<&SessionState>,
@@ -164,6 +227,12 @@ fn resolve_startup_documents(
         let opened: Vec<StartupDocument> = arguments
             .iter()
             .filter_map(|path| load_startup_document(path))
+            // `-ro` marks only the command-line files read-only, like the
+            // reference's flag: restored session files stay editable.
+            .map(|mut document| {
+                document.read_only = read_only;
+                document
+            })
             .collect();
         return if opened.is_empty() {
             vec![untitled_document()]
@@ -293,10 +362,18 @@ fn register_keybindings(cx: &mut App) {
 
 fn main() {
     // Every path after the program name opens in its own tab; `-nosession`
-    // skips the last-session restore and `-openSession <file>` loads a
-    // named session instead, the reference's startup flags.
+    // skips the last-session restore, `-openSession <file>` loads a named
+    // session instead, `-ro` opens the command-line files read-only, and
+    // `-n`/`-c`/`-p` place the caret, the reference's startup flags.
     let raw_arguments: Vec<String> = env::args().skip(1).collect();
-    let (arguments, nosession, open_session) = parse_launch_arguments(&raw_arguments);
+    let launch = parse_launch_arguments(&raw_arguments);
+    let LaunchArguments {
+        files: arguments,
+        nosession,
+        open_session,
+        read_only,
+        cursor: startup_cursor,
+    } = launch;
     let (preferences, problem) = load_preferences();
     if let Some(problem) = &problem {
         eprintln!("{problem}");
@@ -321,6 +398,7 @@ fn main() {
     }
     let startup = resolve_startup_documents(
         &arguments,
+        read_only,
         &preferences,
         &session,
         session_override.as_ref(),
@@ -364,7 +442,10 @@ fn main() {
             let backup = npp_settings::BackupStore::user_default().ok();
             cx.new(|cx| {
                 AppShell::new(
-                    startup,
+                    Startup {
+                        documents: startup,
+                        cursor: startup_cursor,
+                    },
                     preferences,
                     session,
                     session_store,
@@ -380,7 +461,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_launch_arguments;
+    use super::{LaunchCursor, parse_launch_arguments};
 
     fn args(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
@@ -388,34 +469,89 @@ mod tests {
 
     #[test]
     fn plain_paths_open_as_documents() {
-        let (files, nosession, open_session) =
-            parse_launch_arguments(&args(&["a.txt", "/tmp/b.md"]));
-        assert_eq!(files, args(&["a.txt", "/tmp/b.md"]));
-        assert!(!nosession);
-        assert_eq!(open_session, None);
+        let launch = parse_launch_arguments(&args(&["a.txt", "/tmp/b.md"]));
+        assert_eq!(launch.files, args(&["a.txt", "/tmp/b.md"]));
+        assert!(!launch.nosession);
+        assert_eq!(launch.open_session, None);
+        assert!(!launch.read_only);
+        assert_eq!(launch.cursor, None);
     }
 
     #[test]
     fn nosession_flag_is_recognized_and_not_a_path() {
-        let (files, nosession, open_session) = parse_launch_arguments(&args(&["-nosession"]));
-        assert!(files.is_empty());
-        assert!(nosession);
-        assert_eq!(open_session, None);
+        let launch = parse_launch_arguments(&args(&["-nosession"]));
+        assert!(launch.files.is_empty());
+        assert!(launch.nosession);
+        assert_eq!(launch.open_session, None);
     }
 
     #[test]
     fn open_session_consumes_the_following_path() {
-        let (files, nosession, open_session) =
-            parse_launch_arguments(&args(&["-openSession", "work.session", "a.txt"]));
-        assert_eq!(files, args(&["a.txt"]));
-        assert!(!nosession);
-        assert_eq!(open_session.as_deref(), Some("work.session"));
+        let launch = parse_launch_arguments(&args(&["-openSession", "work.session", "a.txt"]));
+        assert_eq!(launch.files, args(&["a.txt"]));
+        assert!(!launch.nosession);
+        assert_eq!(launch.open_session.as_deref(), Some("work.session"));
     }
 
     #[test]
     fn open_session_without_a_path_is_dropped() {
-        let (files, _, open_session) = parse_launch_arguments(&args(&["-openSession"]));
-        assert!(files.is_empty());
-        assert_eq!(open_session, None);
+        let launch = parse_launch_arguments(&args(&["-openSession"]));
+        assert!(launch.files.is_empty());
+        assert_eq!(launch.open_session, None);
+    }
+
+    #[test]
+    fn read_only_flag_marks_only_launch_files() {
+        let launch = parse_launch_arguments(&args(&["-ro", "a.txt"]));
+        assert!(launch.read_only);
+        assert_eq!(launch.files, args(&["a.txt"]));
+    }
+
+    #[test]
+    fn attached_line_and_column_numbers_place_the_caret() {
+        let launch = parse_launch_arguments(&args(&["-n42", "-c3", "a.txt"]));
+        assert_eq!(
+            launch.cursor,
+            Some(LaunchCursor::LineColumn {
+                line: 42,
+                column: Some(3)
+            })
+        );
+    }
+
+    #[test]
+    fn a_line_number_alone_places_the_caret_at_the_column_one() {
+        let launch = parse_launch_arguments(&args(&["-n7", "a.txt"]));
+        assert_eq!(
+            launch.cursor,
+            Some(LaunchCursor::LineColumn {
+                line: 7,
+                column: None
+            })
+        );
+    }
+
+    #[test]
+    fn the_position_flag_wins_over_the_line_and_column_pair() {
+        let launch = parse_launch_arguments(&args(&["-p100", "-n5", "-c3", "a.txt"]));
+        assert_eq!(launch.cursor, Some(LaunchCursor::Position(100)));
+    }
+
+    #[test]
+    fn a_column_without_a_line_is_no_jump() {
+        // The reference reads the column only as a companion to -n;
+        // a lone -c is not a caret placement.
+        let launch = parse_launch_arguments(&args(&["-c9", "a.txt"]));
+        assert_eq!(launch.cursor, None);
+        assert_eq!(launch.files, args(&["a.txt"]));
+    }
+
+    #[test]
+    fn a_flag_without_digits_is_a_path_not_a_placement() {
+        // getNumberFromParam requires digits attached to the flag; anything
+        // else is a plain (probably wrong) path like the reference treats it.
+        let launch = parse_launch_arguments(&args(&["-n", "-cx", "a.txt"]));
+        assert_eq!(launch.files, args(&["-n", "-cx", "a.txt"]));
+        assert_eq!(launch.cursor, None);
     }
 }
