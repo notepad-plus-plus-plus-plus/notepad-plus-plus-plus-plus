@@ -54,6 +54,47 @@ const WORKSPACE_ROOTS_MAX: usize = 64;
 /// keeps a bound so the file stays small.
 const WORKSPACE_EXPANDED_MAX: usize = 1024;
 
+/// How the window was shown when the application last exited, the session's
+/// copy of the remembered placement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WindowMode {
+    /// The ordinary windowed state.
+    Windowed,
+    /// The maximized state; the rectangle is the restore size.
+    Maximized,
+    /// The full-screen state; the rectangle is the restore size.
+    Fullscreen,
+}
+
+/// The window's remembered placement: how the window was shown plus its
+/// restore rectangle. The coordinates are whole logical pixels, the same
+/// precision the reference's session geometry keeps; a fractional
+/// position rounds to the nearest whole pixel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoredWindowBounds {
+    /// How the window was shown.
+    pub mode: WindowMode,
+    /// The restore rectangle's left edge from the screen's origin.
+    pub origin_x: i32,
+    /// The restore rectangle's top edge from the screen's origin.
+    pub origin_y: i32,
+    /// The restore rectangle's width.
+    pub width: u32,
+    /// The restore rectangle's height.
+    pub height: u32,
+}
+
+impl StoredWindowBounds {
+    /// The smallest rectangle worth remembering. A degenerate placement —
+    /// zero-sized, or negative dimensions after clamping — is treated as
+    /// absent so the next start falls back to the centered default
+    /// instead of opening a zero-sized window.
+    pub fn is_usable(self) -> bool {
+        self.width > 0 && self.height > 0
+    }
+}
+
 /// Recent-file history and the last-session snapshot.
 ///
 /// `recent_files` is most-recent-first with no duplicates;
@@ -87,6 +128,10 @@ pub struct SessionState {
     /// Whether the Function List panel sorted its rows A to Z, the
     /// reference's "Sort functions (A to Z) by default" preference.
     pub function_list_sort: bool,
+    /// The window's remembered placement from the last exit, the
+    /// reference's remembered window position; absent means the next
+    /// start uses the centered default.
+    pub window_bounds: Option<StoredWindowBounds>,
 }
 
 impl SessionState {
@@ -357,6 +402,8 @@ struct SessionDocument {
     function_list_visible: bool,
     /// Whether the Function List panel sorted its rows A to Z.
     function_list_sort: bool,
+    /// The window's remembered placement, if the last run knew one.
+    window_bounds: Option<StoredWindowBounds>,
 }
 
 impl SessionDocument {
@@ -418,6 +465,7 @@ impl SessionDocument {
             workspace_selected,
             function_list_visible: self.function_list_visible,
             function_list_sort: self.function_list_sort,
+            window_bounds: self.window_bounds.filter(|bounds| bounds.is_usable()),
         }
     }
 
@@ -467,6 +515,7 @@ impl SessionDocument {
                 .map(|path| path.to_string_lossy().into_owned()),
             function_list_visible: session.function_list_visible,
             function_list_sort: session.function_list_sort,
+            window_bounds: session.window_bounds,
         }
     }
 }
@@ -516,7 +565,46 @@ mod tests {
             workspace_selected: None,
             function_list_visible: false,
             function_list_sort: false,
+            window_bounds: None,
         }
+    }
+
+    #[test]
+    fn window_bounds_round_trip_and_degenerate_placements_are_dropped() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let mut session = state(&["/src/main.rs"], &["/src/main.rs"]);
+        session.window_bounds = Some(StoredWindowBounds {
+            mode: WindowMode::Maximized,
+            origin_x: -4,
+            origin_y: 0,
+            width: 1920,
+            height: 1040,
+        });
+        store.save(&session, 10).expect("save the session state");
+
+        let restored = store
+            .load(10)
+            .expect("reload the session state")
+            .into_session();
+        assert_eq!(restored, session, "the placement survives the round trip");
+
+        // A zero-sized rectangle is treated as if it was never remembered,
+        // so the next start falls back to the centered default.
+        let mut session = state(&[], &[]);
+        session.window_bounds = Some(StoredWindowBounds {
+            mode: WindowMode::Windowed,
+            origin_x: 10,
+            origin_y: 10,
+            width: 0,
+            height: 0,
+        });
+        store.save(&session, 10).expect("save the session state");
+        let restored = store
+            .load(10)
+            .expect("reload the session state")
+            .into_session();
+        assert_eq!(restored.window_bounds, None);
     }
 
     #[test]

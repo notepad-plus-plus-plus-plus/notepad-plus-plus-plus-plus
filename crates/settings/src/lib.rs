@@ -89,7 +89,7 @@ pub use prefs::{
     GeneralPreferences, LineEndingPreference, Preferences, SNAPSHOT_INTERVAL_MAX,
     SNAPSHOT_INTERVAL_MIN, SearchMode, SearchPreferences, Theme, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
-pub use session::{LoadedSession, SessionState, SessionStore};
+pub use session::{LoadedSession, SessionState, SessionStore, StoredWindowBounds, WindowMode};
 pub use store::{LoadedPreferences, PreferencesStore};
 
 mod automation;

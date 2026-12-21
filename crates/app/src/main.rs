@@ -27,7 +27,7 @@ use shell::{
     ReplaceInFiles, RestoreClosedFile, Save, SaveAs, SelectMatchingBraces, SentenceCase,
     SentenceCaseBlend, SplitLines, Startup, StartupDocument, TitleCase, TitleCaseBlend,
     ToggleBookmark, ToggleFullScreen, ToggleLineComment, ToggleMacroRecording, Uppercase, ZoomIn,
-    ZoomOut, ZoomReset, install_menus,
+    ZoomOut, ZoomReset, install_menus, restored_window_bounds,
 };
 
 /// Decodes `path` strictly. A file that cannot be read or decoded yields
@@ -395,6 +395,10 @@ fn main() {
         session.workspace_roots = effective.workspace_roots.clone();
         session.workspace_expanded = effective.workspace_expanded.clone();
         session.workspace_selected = effective.workspace_selected.clone();
+        // The override's window placement wins too: a named session reopens
+        // with the geometry it was saved with, and `-nosession`'s empty
+        // override starts centered.
+        session.window_bounds = effective.window_bounds;
     }
     let startup = resolve_startup_documents(
         &arguments,
@@ -428,11 +432,18 @@ fn main() {
         );
 
         let mut options = TitleBar::window_options();
-        options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(1280.), px(800.)),
-            cx,
-        )));
+        // The remembered placement returns exactly as the last exit left
+        // it — windowed, maximized, or full screen — like the reference's
+        // remembered window position; a session without geometry (or one
+        // whose rectangle was unusable) centers a default-sized window.
+        options.window_bounds = Some(
+            session
+                .window_bounds
+                .and_then(restored_window_bounds)
+                .unwrap_or_else(|| {
+                    WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))
+                }),
+        );
         if let Some(titlebar) = options.titlebar.as_mut() {
             titlebar.title = Some(title);
         }
