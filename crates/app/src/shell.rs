@@ -35,6 +35,10 @@ use gpui_kit::{
     *,
 };
 
+// The rope helpers' offset clamping takes sum_tree's Bias; the version is
+// pinned in Cargo.toml to the one the gpui stack resolves to.
+use sum_tree::Bias;
+
 use npp_core::{
     ColumnValue, DecimalSeparator, Detection, Document, DocumentStats, Encoding, IndentUnit,
     LineEnding, LineEndingCensus, Rope, SortMode, SortOptions, SortOrder, ToolError, ascii_to_hex,
@@ -1193,10 +1197,72 @@ impl OpenedDocument {
 }
 
 /// The content the window starts with, resolved by `main` before the window
-/// opens: the editor text and, when it came from a file, its metadata.
+/// opens: the editor text, its file metadata when it came from a file,
+/// and whether `-ro` asked for a read-only tab.
 pub struct StartupDocument {
     pub text: String,
     pub opened: Option<OpenedDocument>,
+    /// The reference's `-ro` flag: command-line files open as read-only
+    /// buffers for this session.
+    pub read_only: bool,
+}
+
+/// Where the command line asked the caret to start, the reference's
+/// `-p` position flag winning over the `-n` line / `-c` column pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchCursor {
+    /// A 0-based byte position (`-p`).
+    Position(usize),
+    /// A 1-based line (`-n`) and its optional 1-based column (`-c`);
+    /// the column counts characters like the reference's SCI_FINDCOLUMN,
+    /// not tab-expanded display columns.
+    LineColumn { line: u64, column: Option<u64> },
+}
+
+/// Everything `main` resolves about the launch before the window opens:
+/// one document per opening tab, plus where the command line asked the
+/// caret to start, which lands on the last opened file like the
+/// reference's switchToFile.
+pub struct Startup {
+    /// One document per opening tab.
+    pub documents: Vec<StartupDocument>,
+    /// The `-n`/`-c`/`-p` caret placement, if any.
+    pub cursor: Option<LaunchCursor>,
+}
+
+/// The caret offset the launch cursor resolves to, with the reference's
+/// clamping: a position past the document sits at its end, a position
+/// inside a multi-byte character moves past that character
+/// (`SCI_POSITIONBEFORE` + `SCI_POSITIONAFTER`), and a line or column
+/// past its end stops at the last line's start / the line's content end,
+/// in front of its ending characters like `SCI_FINDCOLUMN`.
+fn launch_cursor_offset(cursor: LaunchCursor, rope: &Rope) -> usize {
+    match cursor {
+        LaunchCursor::Position(position) => {
+            let len = rope.len();
+            rope.clip_offset(position.min(len), Bias::Right)
+        }
+        LaunchCursor::LineColumn { line, column } => {
+            let lines = rope.lines_len();
+            let row = ((line.max(1) - 1) as usize).min(lines.saturating_sub(1));
+            let character = column.map(|column| (column.max(1) - 1) as u32).unwrap_or(0);
+            let mut offset = rope.position_to_offset(&Position {
+                line: row as u32,
+                character,
+            });
+            // A column beyond the line would land after its ending
+            // characters, because the line slice counts them; pull back in
+            // front of any trailing CR/LF so the caret stops at the content
+            // end. A line with no ending, like the last one, keeps its own
+            // end.
+            let line_start = rope.line_start_offset(row);
+            while offset > line_start && matches!(rope.char_at(offset - 1), Some('\n') | Some('\r'))
+            {
+                offset -= 1;
+            }
+            offset
+        }
+    }
 }
 
 /// The parsed state of the Function List panel for the tab it was
@@ -1790,7 +1856,7 @@ impl AppShell {
     /// restored tab; the caller guarantees the list is never empty) and the
     /// saved preferences and session state.
     pub fn new(
-        startup: Vec<StartupDocument>,
+        startup: Startup,
         preferences: Preferences,
         session: SessionState,
         session_store: Option<SessionStore>,
@@ -1798,8 +1864,9 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut tabs = Vec::with_capacity(startup.len());
-        for document in &startup {
+        let documents = startup.documents;
+        let mut tabs = Vec::with_capacity(documents.len());
+        for document in &documents {
             tabs.push(Self::build_tab(document, &preferences, window, cx));
         }
 
@@ -2089,6 +2156,20 @@ impl AppShell {
             }
         }
 
+        // The command line's -n/-c/-p cursor lands on the last opened
+        // file, the reference's switchToFile(lastOpened) target, with its
+        // GOTOLINE / FINDCOLUMN / GOTOPOS clamping.
+        if let Some(cursor) = startup.cursor
+            && !shell.tabs.is_empty()
+        {
+            shell.active = shell.tabs.len() - 1;
+            let editor = shell.tabs[shell.active].editor.clone();
+            let offset = launch_cursor_offset(cursor, &editor.read(cx).text().clone());
+            editor.update(cx, |state, cx| {
+                state.set_selected_range(offset..offset, cx);
+            });
+        }
+
         // The snapshot pass: every interval, buffers with unsaved work are
         // written to the backup directory off the UI thread; buffers whose
         // work has been saved since the last pass drop their snapshots.
@@ -2189,6 +2270,11 @@ impl AppShell {
                 state = state.language(language.highlighter());
             }
             state.set_value(startup.text.clone(), window, cx);
+            // `-ro` opens the buffer read-only for the session, like the
+            // Edit → Read-Only toggle's editor half.
+            if startup.read_only {
+                state.set_readonly(true, cx);
+            }
             state
         });
 
@@ -2201,7 +2287,7 @@ impl AppShell {
             document: startup.opened.clone(),
             language: None,
             pending_encoding: None,
-            read_only: false,
+            read_only: startup.read_only,
             snapshot_key: None,
             modified: false,
             census,
@@ -2428,6 +2514,7 @@ impl AppShell {
         let startup = StartupDocument {
             text: String::new(),
             opened: None,
+            read_only: false,
         };
         let tab = Self::build_tab(&startup, &self.preferences.clone(), window, cx);
         let index = self.push_tab(tab);
@@ -2440,6 +2527,7 @@ impl AppShell {
         let startup = StartupDocument {
             text: String::new(),
             opened: None,
+            read_only: false,
         };
         let preferences = self.preferences.clone();
         self.remove_tab_snapshot(index);
@@ -3475,6 +3563,7 @@ impl AppShell {
             let startup = StartupDocument {
                 text: snapshot.text,
                 opened,
+                read_only: false,
             };
             let tab = Self::build_tab(&startup, &self.preferences.clone(), window, cx);
             let index = self.push_tab(tab);
@@ -9868,10 +9957,100 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        BackupOnSave, BackupPreferences, CaseKind, FunctionListRow, LanguageChoice, LineEnding,
-        ParsedFunction, Rope, TextOperation, backup_file_path, file_is_read_only,
-        function_list_language, function_list_rows, parse_filter_globs,
+        BackupOnSave, BackupPreferences, CaseKind, FunctionListRow, LanguageChoice, LaunchCursor,
+        LineEnding, ParsedFunction, Rope, TextOperation, backup_file_path, file_is_read_only,
+        function_list_language, function_list_rows, launch_cursor_offset, parse_filter_globs,
     };
+
+    #[test]
+    fn launch_cursors_clamp_like_the_reference() {
+        // An empty document keeps every placement at its single position.
+        let empty = Rope::from_str("");
+        assert_eq!(launch_cursor_offset(LaunchCursor::Position(99), &empty), 0);
+        assert_eq!(
+            launch_cursor_offset(
+                LaunchCursor::LineColumn {
+                    line: 4,
+                    column: None
+                },
+                &empty
+            ),
+            0
+        );
+
+        let text = Rope::from_str("ab\r\ncdef\nghi");
+        // Line and column are 1-based, like the -n/-c numbers.
+        assert_eq!(
+            launch_cursor_offset(
+                LaunchCursor::LineColumn {
+                    line: 1,
+                    column: Some(1)
+                },
+                &text
+            ),
+            0
+        );
+        assert_eq!(
+            launch_cursor_offset(
+                LaunchCursor::LineColumn {
+                    line: 2,
+                    column: Some(3)
+                },
+                &text
+            ),
+            6,
+            "column 3 of cdef is the e, six bytes in"
+        );
+        // A column beyond the line stops at its content end, in front of
+        // the ending characters.
+        assert_eq!(
+            launch_cursor_offset(
+                LaunchCursor::LineColumn {
+                    line: 2,
+                    column: Some(99)
+                },
+                &text
+            ),
+            8
+        );
+        // A CRLF ending pulls back over both bytes.
+        assert_eq!(
+            launch_cursor_offset(
+                LaunchCursor::LineColumn {
+                    line: 1,
+                    column: Some(99)
+                },
+                &text
+            ),
+            2
+        );
+        // A line beyond the document stops at the last line's start.
+        assert_eq!(
+            launch_cursor_offset(
+                LaunchCursor::LineColumn {
+                    line: 99,
+                    column: None
+                },
+                &text
+            ),
+            9
+        );
+        assert_eq!(
+            launch_cursor_offset(LaunchCursor::Position(999), &text),
+            text.len(),
+            "a position past the end sits at the end"
+        );
+        assert_eq!(launch_cursor_offset(LaunchCursor::Position(0), &text), 0);
+    }
+
+    #[test]
+    fn a_position_inside_a_multi_byte_character_moves_past_it() {
+        // The euro sign occupies bytes 1..4; a position inside it lands
+        // past the whole character, like SCI_POSITIONAFTER.
+        let euro = Rope::from_str("a\u{20ac}b");
+        assert_eq!(launch_cursor_offset(LaunchCursor::Position(2), &euro), 4);
+        assert_eq!(launch_cursor_offset(LaunchCursor::Position(1), &euro), 1);
+    }
 
     #[test]
     fn filter_globs_split_on_spaces_and_commas() {

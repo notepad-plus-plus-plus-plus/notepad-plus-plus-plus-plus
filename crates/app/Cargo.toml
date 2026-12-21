@@ -23,6 +23,9 @@ npp-core = { path = "../core" }
 npp-function-list = { path = "../function-list" }
 npp-search = { path = "../search" }
 npp-settings = { path = "../settings" }
+# The editor's rope helpers clamp offsets with sum_tree's Bias; the
+# version is pinned to the one the gpui stack resolves to.
+sum_tree = { version = "=0.3.0", package = "gpui_sum_tree" }
 
 [dev-dependencies]
 # The file-watcher tests create temporary files to watch.
