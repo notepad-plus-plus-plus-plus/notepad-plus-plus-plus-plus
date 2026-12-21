@@ -121,7 +121,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Split view: two views side by side, clone document to another view
 - [ ] Synchronized vertical/horizontal scrolling between views
 - [ ] Document Map (minimap)
-- [ ] Function List panel
+- [x] Function List panel (View → Function List: per-language symbol parsing ported from the reference's functionList engine — Rust, Python, JavaScript, TypeScript, C, C++, and TOML rule sets with comment zones, class grouping, and brace-balanced class bodies; rows jump to the symbol, a filter box narrows them, A-Z sorting toggles like the reference's "Sort functions (A to Z) by default", the panel refreshes on tab switch and language change with a manual Refresh for edits, and visibility/sorting persist in the session)
 - [x] Find results panel in the UI (bottom dock of the Find in Files / Replace in Files panels)
 - [x] Document Summary dialog (View → Summary: path and file timestamps when saved, characters without line endings, words, lines, document length, selection totals)
 - [x] Full screen (View → Toggle Full Screen, F11)
