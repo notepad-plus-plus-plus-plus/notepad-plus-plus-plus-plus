@@ -1,10 +1,10 @@
 [package]
-name = "rust-ced-example"
+name = "textdetect-example"
 version = "0.1.0"
 edition = "2021"
 publish = false
 
-# An external Rust consumer uses the safe `rust-ced` crate directly —
+# An external Rust consumer uses the safe `textdetect` crate directly —
 # no C ABI involved.
 [dependencies]
-rust-ced = { path = "../../crates/rust-ced" }
+textdetect = { path = "../../crates/textdetect" }

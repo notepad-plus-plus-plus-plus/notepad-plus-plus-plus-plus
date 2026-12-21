@@ -1,12 +1,12 @@
-//! Minimal Rust consumer of Rust.CED (the safe `rust-ced` crate).
+//! Minimal Rust consumer of TextDetect (the safe `textdetect` crate).
 //!
 //! Run from this directory: `cargo run`
 
-use rust_ced::Detector;
+use textdetect::Detector;
 
 fn main() {
     // One-shot detection.
-    let candidates = rust_ced::detect("Утро в маленьком портовом городе".as_bytes());
+    let candidates = textdetect::detect("Утро в маленьком портовом городе".as_bytes());
     println!("one-shot: {} ({} candidates)", candidates[0].encoding, candidates.len());
 
     // Streaming detection with an explicit end of input.

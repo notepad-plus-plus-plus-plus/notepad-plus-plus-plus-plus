@@ -6,9 +6,9 @@ version = 4
 name = "ced-cabi"
 version = "0.1.0"
 dependencies = [
- "rust-ced",
+ "textdetect",
 ]
 
 [[package]]
-name = "rust-ced"
+name = "textdetect"
 version = "0.1.0"

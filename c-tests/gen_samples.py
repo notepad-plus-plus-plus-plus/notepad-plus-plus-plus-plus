@@ -41,7 +41,7 @@ SAMPLES = [
     ("iso88591_fr", "ISO-8859-1 French", "Voilà un texte d'exemple en français avec des accents: éàèùç. Où est la gare s'il vous plaît?", "iso8859-1"),
     ("iso88594_et", "ISO-8859-4 Estonian", "Tere tulemast Eestisse! See on testfail teksti kodeerimise tuvastamiseks eesti keeles. Sõitsime üle jõe.", "iso8859_4"),
     ("iso885910_no", "ISO-8859-10 Norwegian", "Dette er en testfil for å oppdage tekstkoding på norsk. Årstidene skifter i nord. Æøå må brukes.", "iso8859_10"),
-    ("cp1258_vi", "windows-1258 Vietnamese", "@file:crates/rust-ced/tests/corpus/vi/windows-1258.txt", "cp1258"),
+    ("cp1258_vi", "windows-1258 Vietnamese", "@file:crates/textdetect/tests/corpus/vi/windows-1258.txt", "cp1258"),
     ("koi8u_uk", "KOI8-U Ukrainian", "Ще не вмерла України і слава, і воля. Це тестовий файл для визначення кодування українською мовою.", "koi8_u"),
     ("utf8_multi", "UTF-8 multilingual", "Hello мир мир мир — Привет мир —こんにちは — 안녕하세요 — μείων — žluťoučký", "utf-8"),
     ("utf8_ru", "UTF-8 Russian", "Утро в маленьком портовом городе начиналось тихо. Рыбаки проверяли сети, чинили лодки и спорили о погоде.", "utf-8"),

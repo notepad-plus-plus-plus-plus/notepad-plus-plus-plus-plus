@@ -1,6 +1,6 @@
-# Integrating Rust.CED
+# Integrating TextDetect
 
-Rust.CED can be consumed from **Rust** (safe `rust-ced` crate), from
+TextDetect can be consumed from **Rust** (safe `textdetect` crate), from
 **C**, and from **C++** (drop-in uchardet-compatible C ABI). This
 guide covers the native-library paths; for the ABI's precise semantics
 (ownership, string lifetimes, null handling) see
@@ -10,8 +10,8 @@ guide covers the native-library paths; for the ABI's precise semantics
 
 | Consumer | What you need | One-liner |
 | --- | --- | --- |
-| Rust | `rust-ced` crate | `use rust_ced::{detect, Detector};` |
-| C / C++ (CMake) | installed Rust.CED package | `find_package(RustCED REQUIRED)` + `RustCED::RustCED` |
+| Rust | `textdetect` crate | `use textdetect::{detect, Detector};` |
+| C / C++ (CMake) | installed TextDetect package | `find_package(TextDetect REQUIRED)` + `TextDetect::TextDetect` |
 | C / C++ (pkg-config) | installed package | `$(pkg-config --cflags --libs uchardet)` |
 | C / C++ (manual) | header + library | `-I<prefix>/include -luchardet` |
 
@@ -56,7 +56,7 @@ std::unique_ptr<uchardet, Del> ud(uchardet_new());
 ## From Rust
 
 ```rust
-use rust_ced::{detect, Detector};
+use textdetect::{detect, Detector};
 
 let candidates = detect(bytes);            // one-shot
 let mut d = Detector::new();               // streaming
@@ -69,7 +69,7 @@ Standalone example project: [`examples/rust`](../examples/rust).
 
 ## CMake integration
 
-Build and install Rust.CED once (requires a Rust toolchain *at build
+Build and install TextDetect once (requires a Rust toolchain *at build
 time only*):
 
 ```sh
@@ -86,7 +86,7 @@ This installs:
 <prefix>/lib/libuchardet.so.0.0.1 (+ .so.0, .so symlinks)      Linux
 <prefix>/bin/uchardet.dll + <prefix>/lib/uchardet.lib          Windows
 <prefix>/lib/libuchardet.a (Linux) / uchardet_static.lib (Windows)
-<prefix>/lib/cmake/RustCED/RustCEDConfig.cmake
+<prefix>/lib/cmake/TextDetect/TextDetectConfig.cmake
 <prefix>/lib/pkgconfig/uchardet.pc
 ```
 
@@ -97,11 +97,11 @@ Rust workspace**:
 cmake_minimum_required(VERSION 3.16)
 project(app LANGUAGES C)
 
-find_package(RustCED REQUIRED)          # point CMAKE_PREFIX_PATH at the prefix
+find_package(TextDetect REQUIRED)          # point CMAKE_PREFIX_PATH at the prefix
 
 add_executable(app main.c)
-target_link_libraries(app PRIVATE RustCED::RustCED)     # shared library
-# or: target_link_libraries(app PRIVATE RustCED::RustCEDStatic)
+target_link_libraries(app PRIVATE TextDetect::TextDetect)     # shared library
+# or: target_link_libraries(app PRIVATE TextDetect::TextDetectStatic)
 ```
 
 A complete, self-verifying consumer project lives at
@@ -143,20 +143,20 @@ cl /I<prefix>\include app.c /link /LIBPATH:<prefix>\lib uchardet.lib
 
 ## Replacing upstream uchardet in an existing project
 
-1. Swap the dependency: link Rust.CED's library where you linked
+1. Swap the dependency: link TextDetect's library where you linked
    `-luchardet` / `uchardet.lib` (the soname, import-library name and
    pkg-config module all match upstream).
 2. Keep your `#include <uchardet.h>` / `<uchardet/uchardet.h>` — both
    layouts are installed and the header is upstream's own file.
 3. No source changes are required for well-formed consumers. If your
    code passed `NULL` handles or a `NULL` language name to upstream,
-   it relied on undefined behaviour; Rust.CED defines those cases
+   it relied on undefined behaviour; TextDetect defines those cases
    (no-ops / error returns) instead of crashing.
-4. Do not link upstream uchardet and Rust.CED into the same binary
+4. Do not link upstream uchardet and TextDetect into the same binary
    (identical symbol names).
 5. If you consumed `uchardet_get_charset` results after `uchardet_reset`
    with language weights active, note that upstream returned freed
-   memory there; Rust.CED safely returns the pre-reset values.
+   memory there; TextDetect safely returns the pre-reset values.
 
 ## Building and testing the native library from source
 

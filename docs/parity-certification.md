@@ -1,7 +1,7 @@
-# Rust.CED Parity Certification
+# TextDetect Parity Certification
 
 **Independent verification and replacement certification for
-`notepad-plus-plus-plus-plus/Rust.CED` against upstream uchardet.**
+`notepad-plus-plus-plus-plus/TextDetect` against upstream uchardet.**
 
 This document records an adversarial, evidence-based verification pass
 performed 2026-12-21. Every number below was produced by an actual
@@ -30,14 +30,14 @@ below.
 
 ## 1. Commits under test
 
-- **Rust.CED:** `4522d8dd31fc3bfee5e46e5ebd7ae73e3eaadc62` (branch
+- **TextDetect:** `4522d8dd31fc3bfee5e46e5ebd7ae73e3eaadc62` (branch
   `develop`; the certification document itself is committed on top and
   adds no code).
 - **Upstream uchardet:** `06029ec3340cdf6bf9a6a537dafb3f39eda0560e`
   (`v0.0.8-104-g06029ec`, 2025-08-08). Full-history clone (389 commits,
   not shallow); verified equal to `origin/master` at verification time.
   The checkout is a build-time oracle only — never a dependency of, nor
-  committed to, Rust.CED.
+  committed to, TextDetect.
 - Baseline at the start of this pass: `09cbb78` (the previously reported
   implementation), working tree clean.
 
@@ -46,7 +46,7 @@ below.
 Every count below was re-derived by reading the pinned upstream sources,
 not taken from prior documentation.
 
-| Component | Upstream | Rust.CED | Status |
+| Component | Upstream | TextDetect | Status |
 | --- | --- | --- | --- |
 | MBCS group prober slots | 8 (UTF-8, SJIS, EUC-JP, GB18030, EUCKR→reports `UHC`, Big5, EUC-TW, Johab) | 8, same order | Fully ported and verified |
 | Coding state machines in use | 7 MBCS + 4 escape = 11 exported (a 12th, `GB2312SMModel`, is upstream dead code) | 11 (dead one excluded, as upstream effectively does) | Fully ported and verified |
@@ -95,8 +95,8 @@ alternating 1024/1 pattern, and a per-file seeded random pattern):
   count, ordering, encodings, languages, and confidence compared as raw
   f32 bit patterns — not the six-decimal `%f` rounding of the CLI).
 - The committed goldens (`tests/goldens_data.rs`) were re-verified
-  transitively: `tests/parity.rs` (goldens == Rust.CED, 158/158) plus
-  the live-oracle corpus run (Rust.CED == oracle) together establish
+  transitively: `tests/parity.rs` (goldens == TextDetect, 158/158) plus
+  the live-oracle corpus run (TextDetect == oracle) together establish
   goldens == oracle for every file.
 
 ## 5. Candidate-level differential results (beyond the corpus)
@@ -219,11 +219,11 @@ confirmed during this pass:
   behaviour in this regime is undefined — there is no defined output to
   be compatible with.
 - Boundaries measured: pending + tail ≤ 1024 code points → upstream is
-  well-defined and Rust.CED matches it **bit-for-bit** (verified at
+  well-defined and TextDetect matches it **bit-for-bit** (verified at
   1020/1022/1023/1024/1025/1026 code points — the last two already
   writing past the buffer upstream, non-crashing by heap layout luck,
   still matching); ≥1030 → upstream crashes.
-- Rust.CED: single-call tail with a pre-flush; well-defined candidates,
+- TextDetect: single-call tail with a pre-flush; well-defined candidates,
   chunk-stable within the regime (pinned by
   `tests/parity_exact.rs::upstream_overflow_regime_stays_well_defined`).
 - Differential cases classified into this regime: **72** (adversarial
@@ -233,7 +233,7 @@ confirmed during this pass:
 This is a safety improvement, not a parity defect; it is the **only**
 behavioural divergence class.
 
-## 11. Confirmed Rust.CED defects found by this verification (all fixed)
+## 11. Confirmed TextDetect defects found by this verification (all fixed)
 
 1. **SBCS group confidence after the FoundIt shortcut** — `candidate()`
    reported the winning prober's raw confidence instead of the
@@ -320,7 +320,7 @@ Same machine, identical inputs, identical 64 KiB read schedule, release
 builds both sides (upstream `g++ -O2`, Rust `cargo release`), 25 timed
 runs each after warmup, tools alternated:
 
-| input | size | uchardet ms | cedetect ms | ratio | cedetect MB/s |
+| input | size | uchardet ms | textdetect ms | ratio | textdetect MB/s |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | ascii | 495,000 B | 1.38 | 1.18 | 1.17x | 420.0 |
 | utf8-cyrillic | 402,000 B | 1.35 | 0.89 | 1.52x | 452.5 |
@@ -331,7 +331,7 @@ runs each after warmup, tools alternated:
 | big5 | 5,440 B | 2.54 | 2.46 | 1.03x | 2.2 |
 | mixed high bytes | 500,000 B | 26.26 | 26.45 | 0.99x | 18.9 |
 
-Overall: **0.98x (statistical parity)**. Rust.CED is 1.2–1.5x faster on
+Overall: **0.98x (statistical parity)**. TextDetect is 1.2–1.5x faster on
 Unicode-dominant input and ~8–10% slower on inputs dominated by the
 122-prober single-byte group and the GB18030 state machines. In-process
 benchmarks (`BENCH=1 cargo bench`): ASCII ~850 MB/s; UTF-8 Cyrillic
@@ -344,7 +344,7 @@ input) — no allocation growth with input.
 ## 16. Intentional divergences (complete list)
 
 1. **Upstream overflow regime** (§10): where upstream's behaviour is
-   undefined (heap write overflow → crash/corruption), Rust.CED returns
+   undefined (heap write overflow → crash/corruption), TextDetect returns
    well-defined candidates. 72 differential cases fall in this regime;
    everywhere else is bit-exact.
 2. **No C ABI** (§13): Rust API only; not a binary-compatible
@@ -372,7 +372,7 @@ Environment: pinned upstream checkout at `06029ec` (full clone of
    `g++ -O2 -std=c++11 -I<upstream>/src -o oracle_exact oracle_exact.cpp
    <upstream>/src/*.cpp <upstream>/src/LangModels/*.cpp` (exclude
    `src/tools/`; rebuild the ASan twin with `-fsanitize=address -O1`).
-2. Build the Rust twin: a crate depending on `rust-ced` via path,
+2. Build the Rust twin: a crate depending on `textdetect` via path,
    implementing the same protocol through the public API
    (`work/ced/rust-harness` in the verification environment).
 3. Run the drivers (Python 3, no deps): `ced_diff_driver.py corpus|adv|
@@ -385,7 +385,7 @@ Environment: pinned upstream checkout at `06029ec` (full clone of
    --workspace`.
 
 Every count in this document comes from these commands run against
-`4522d8d` (Rust.CED) and `06029ec` (upstream).
+`4522d8d` (TextDetect) and `06029ec` (upstream).
 
 ---
 
@@ -405,7 +405,7 @@ That layer has its own, separate verification and documentation:
   (18,950 scenarios, 364,232 candidate-level observations — 158-file
   corpus, 33 encoding samples, 41 adversarial inputs at ~120
   chunking/weighting/lifecycle schedules each) byte-identical between
-  the upstream shared library and Rust.CED's shared library, on Linux
+  the upstream shared library and TextDetect's shared library, on Linux
   and Windows CI; 29,681 C + 13 C++ consumer checks; exported-symbol
   set equality (exactly the 12 upstream symbols); CMake install +
   external consumer verification.

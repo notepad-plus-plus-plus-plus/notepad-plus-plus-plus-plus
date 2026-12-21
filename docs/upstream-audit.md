@@ -1,13 +1,13 @@
-# Upstream uchardet audit — reference for the Rust.CED implementation
+# Upstream uchardet audit — reference for the TextDetect implementation
 
 This document records the complete audit of upstream uchardet that was
 performed before and during the Rust port. It is the engineering record of
-what upstream does, why, and which behaviors Rust.CED must preserve.
+what upstream does, why, and which behaviors TextDetect must preserve.
 
 Upstream reference checkout: https://gitlab.freedesktop.org/uchardet/uchardet
 (cloned with full history; 389 commits, 2011-07-10 through 2025-08-08).
 The checkout is a development-time reference only. It is **not** a runtime
-dependency of Rust.CED and is never committed to this repository.
+dependency of TextDetect and is never committed to this repository.
 
 ## 1. Upstream lineage
 
@@ -310,7 +310,7 @@ more than ~1024 decodable code points and no trailing ASCII bytes, fed
 in a single chunk. Upstream's own test corpus never ends a file inside a
 high-byte run of that size, which is why upstream's CI does not see it.
 
-Rust.CED is immune (bounds-checked buffers, `unsafe` forbidden): the
+TextDetect is immune (bounds-checked buffers, `unsafe` forbidden): the
 tail path keeps upstream's single-call shape but pre-flushes pending
 language data first, so the code-point buffer stays bounded. In the
 regime where upstream does *not* overflow (pending code points + tail
@@ -318,7 +318,7 @@ length ≤ 1024) the behaviour is bit-for-bit identical to upstream
 (verified differentially); in the overflow regime upstream is undefined
 (it segfaults or corrupts allocator state — reproduced under ASan and
 observed as SIGSEGV/"double free or corruption" in the plain build) and
-Rust.CED returns the well-defined outcome of upstream's algorithm
+TextDetect returns the well-defined outcome of upstream's algorithm
 applied correctly. This is the single known behavioural divergence
 class; regression tests
 `tests/regression.rs::upstream_overflow_input_is_handled_safely` and
@@ -353,16 +353,16 @@ that these upstream behaviours are reproduced exactly:
 `ja:utf-16le`, `ja:utf-16be` (BOM-less UTF-16 with Japanese content
 detects as UTF-8), `es:iso-8859-15` (→ ISO-8859-1), `da:iso-8859-1`
 (→ ISO-8859-15), `he:iso-8859-8` (→ WINDOWS-1255). Upstream's CTest skips
-these. Rust.CED reproduces upstream's actual outputs for these inputs
+these. TextDetect reproduces upstream's actual outputs for these inputs
 (recorded in the golden corpus) because the mission is replacement
 parity; "improving" them would be a behavioral fork.
 
 ## 7. Licensing
 
 Upstream files carry the Mozilla tri-license (MPL 1.1 / GPL 2.0 /
-LGPL 2.1). The numeric model tables ported into Rust.CED are data derived
+LGPL 2.1). The numeric model tables ported into TextDetect are data derived
 from those files; each generated Rust table file records its upstream
 origin and retains the required attribution notices (see
-`crates/rust-ced/src/data/README.md` and `ATTRIBUTION` in the fixture
-directories). The project-wide license decision for Rust.CED itself
+`crates/textdetect/src/data/README.md` and `ATTRIBUTION` in the fixture
+directories). The project-wide license decision for TextDetect itself
 remains with the operator and is intentionally not made here.

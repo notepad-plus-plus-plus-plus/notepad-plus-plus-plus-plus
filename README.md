@@ -1,10 +1,10 @@
-# Rust.CED
+# TextDetect
 
 **A native Rust character encoding detector for Notepad++++ — a
 behaviour-compatible replacement for
 [uchardet](https://gitlab.freedesktop.org/uchardet/uchardet).**
 
-Rust.CED (Character Encoding Detection) detects the character encoding of
+TextDetect (Character Encoding Detection) detects the character encoding of
 byte streams: Unicode formats, ISO-2022 escape charsets, multi-byte CJK
 encodings and 35 single-byte legacy charsets across 40+ languages, with
 per-candidate confidence and language identification. It is a from-scratch
@@ -16,7 +16,7 @@ candidate, including its quirks.
 
 Notepad++++ needs encoding detection when opening files. The C++
 reference implementation used by the editor ecosystem is uchardet, itself
-a descendant of the Mozilla Universal Charset Detector. Rust.CED replaces
+a descendant of the Mozilla Universal Charset Detector. TextDetect replaces
 that dependency with a first-party Rust library:
 
 - same inputs → same encodings, languages and confidences as upstream
@@ -102,7 +102,7 @@ and is implemented and covered by tests unless stated otherwise.
 ### Known upstream misdetections, reproduced faithfully
 
 These inputs are marked known-broken in upstream's own test suite;
-Rust.CED reports exactly what upstream reports (the mission is
+TextDetect reports exactly what upstream reports (the mission is
 replacement parity, not silent "improvement"):
 
 - `da/iso-8859-1` → ISO-8859-15, `es/iso-8859-15` → ISO-8859-1,
@@ -113,7 +113,7 @@ replacement parity, not silent "improvement"):
 ## Historical compatibility checklist
 
 Each row is an upstream commit whose behaviour is pinned by a regression
-test in `crates/rust-ced/tests/regression.rs`:
+test in `crates/textdetect/tests/regression.rs`:
 
 | Upstream commit | Behaviour preserved |
 | --- | --- |
@@ -148,7 +148,7 @@ sub-segment logic that upstream's issue-#33 fix added to the main feed
 path. When the input ends inside a high-byte run with more than 1024
 pending code points, upstream writes past its code-point buffer
 (`nsUTF8Prober.cpp:83`) and corrupts the heap (it segfaults or corrupts
-allocator state on such inputs; ASan-confirmed). Rust.CED routes the tail
+allocator state on such inputs; ASan-confirmed). TextDetect routes the tail
 through a bounds-safe single call and returns well-defined candidates
 (regression test: `upstream_overflow_input_is_handled_safely`).
 
@@ -171,7 +171,7 @@ and confidences.
 
 ## Native C/C++ library (drop-in uchardet replacement)
 
-Rust.CED builds a native library that **replaces upstream `libuchardet`
+TextDetect builds a native library that **replaces upstream `libuchardet`
 in existing C/C++ applications**: the same twelve public functions, the
 same header, the same soname (`libuchardet.so.0`), link-compatible
 names (`-luchardet`, `uchardet.lib`, pkg-config `uchardet`).
@@ -201,8 +201,8 @@ checks pass; the exported symbol set is exactly upstream's 12.
   Linux x86_64 (`libuchardet.so`/`.a`) — both exercised in CI; other
 targets (Linux/Windows aarch64, macOS) build with the same standard
 toolchain but are not CI-verified.
-* **Installation**: CMake package (`find_package(RustCED)` →
-  `RustCED::RustCED`), pkg-config, or manual linking — see
+* **Installation**: CMake package (`find_package(TextDetect)` →
+  `TextDetect::TextDetect`), pkg-config, or manual linking — see
   [`docs/integration.md`](docs/integration.md).
 * **Ownership rules and intentional divergences** (defined null
   handling instead of upstream's crashes, panic containment, safe
@@ -220,7 +220,7 @@ crates/ced-cabi/               uchardet-compatible C ABI (cdylib+staticlib,
 c-tests/                       C/C++ consumer tests, ABI differential driver,
                               performance driver, generated samples
 examples/                      minimal C, C++, Rust and CMake consumers
-CMakeLists.txt, cmake/         build + install + RustCED::RustCED package
+CMakeLists.txt, cmake/         build + install + TextDetect::TextDetect package
 scripts/package-release.sh     release packaging
 ci/abi-linux.sh, ci/abi-windows.ps1  native pipelines (run by CI)
 ```
@@ -228,7 +228,7 @@ ci/abi-linux.sh, ci/abi-windows.ps1  native pipelines (run by CI)
 ## Architecture
 
 ```
-crates/rust-ced/src/
+crates/textdetect/src/
   lib.rs          public API: Detector, Candidate, detect()
   universal.rs    orchestration: BOM, input states, prober lifecycle,
                   data_end decisions (nsUniversalDetector)
@@ -246,7 +246,7 @@ crates/rust-ced/src/
   data/           generated tables (see data/README.md): 11 state
                   machine models, 5 frequency tables, the hiragana
                   context table, 120 sequence models, 38 language models
-  bin/cedetect.rs CLI mirroring the upstream uchardet tool
+  bin/textdetect.rs CLI mirroring the upstream uchardet tool
 ```
 
 The detection engine owns no global state; a `Detector` is a
@@ -256,7 +256,7 @@ thin consumers of the library API.
 ## API
 
 ```rust
-use rust_ced::{detect, Detector};
+use textdetect::{detect, Detector};
 
 // One-shot:
 let candidates = detect(bytes);            // Vec<Candidate>
@@ -279,7 +279,7 @@ d.set_default_weight(1.2);
 
 Empty input reports no candidates (`charset()` = `""`). Encoding names
 are iconv-compatible. Run `cargo doc --open` for the full documentation;
-`cedetect --help` for the CLI.
+`textdetect --help` for the CLI.
 
 ## Testing
 
@@ -292,7 +292,7 @@ cargo build --workspace --release
 
 - **Differential parity (development time):** the upstream uchardet
   reference checkout is built as an oracle and compared candidate-by-
-  candidate against Rust.CED over the committed corpus (upstream's test
+  candidate against TextDetect over the committed corpus (upstream's test
   data, 158 files) — **158/158 exact matches** at the CLI's 64 KiB
   chunking, plus bit-exact agreement (exact f32 confidence bits, not
   six-decimal rounding) on the full corpus re-run at 16 chunk schedules
@@ -300,7 +300,7 @@ cargo build --workspace --release
   scripts and 2500+ seeded fuzz cases. Tooling and the full results:
   [`docs/parity-certification.md`](docs/parity-certification.md) (the
   upstream checkout is never a dependency).
-- **Committed parity tests:** `tests/parity.rs` compares Rust.CED against
+- **Committed parity tests:** `tests/parity.rs` compares TextDetect against
   the golden candidate lists (`tests/goldens_data.rs`, generated from the
   oracle) over `tests/corpus/` — runs in CI without the oracle;
   `tests/parity_exact.rs` pins oracle-exact IEEE-754 confidence bits for
@@ -357,7 +357,7 @@ Not done / open:
 ## Build
 
 ```bash
-cargo build --release          # library + cedetect CLI
+cargo build --release          # library + textdetect CLI
 cargo test                     # unit + parity + regression suites
 BENCH=1 cargo bench            # timing harness (no criterion dependency)
 
@@ -376,7 +376,7 @@ Rust 1.88 or newer (verified MSRV; the crate declares `rust-version =
 
 Measured against the upstream tool on identical inputs and the identical
 64 KiB read schedule (release builds, same machine, 25 runs each):
-comparable overall, with Rust.CED faster on Unicode-dominant input
+comparable overall, with TextDetect faster on Unicode-dominant input
 (1.2–1.5x on UTF-8 and ASCII) and about 8–10% slower on inputs dominated
 by the 122-prober single-byte group and the GB18030 state machines.
 Detector instances are 1 KiB values; processing is in-place with bounded,
@@ -384,7 +384,7 @@ input-independent memory. Full numbers and methodology:
 [`docs/parity-certification.md`](docs/parity-certification.md) §15.
 
 Through the **C ABI** (same inputs and schedules, upstream library vs
-Rust.CED shared library): whole-buffer detection at parity (≈866 vs
+TextDetect shared library): whole-buffer detection at parity (≈866 vs
 870 MB/s on 2 MB UTF-8); candidate enumeration 16–18 ns/call; a ~1–2 ns
 call overhead is visible only in pathological 1-byte-chunk feeding
 (190 vs 259 MB/s); detector create/destroy costs 232 ns (upstream: 64 ns)
@@ -394,7 +394,7 @@ RSS growth. Details: [`docs/c-abi.md`](docs/c-abi.md) §Performance.
 
 ## Relationship to upstream
 
-Rust.CED is an independent implementation. It is not affiliated with the
+TextDetect is an independent implementation. It is not affiliated with the
 uchardet project or the Mozilla Foundation. The numeric detection tables
 are mechanical ports of upstream's generated tables and carry upstream's
 attribution; all detection logic is original Rust code. See

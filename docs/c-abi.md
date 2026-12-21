@@ -1,6 +1,6 @@
-# Rust.CED C ABI — reference and verification
+# TextDetect C ABI — reference and verification
 
-Rust.CED ships a **drop-in native replacement for upstream
+TextDetect ships a **drop-in native replacement for upstream
 `libuchardet`**: a Rust-built shared/static library exporting exactly
 upstream uchardet's twelve public C symbols, with upstream-compatible
 behaviour verified differentially against the real upstream library.
@@ -12,7 +12,7 @@ behaviour verified differentially against the real upstream library.
   `06029ec3340cdf6bf9a6a537dafb3f39eda0560e`.
 * Implementation: [`crates/ced-cabi`](../crates/ced-cabi) — the only
   crate in the workspace containing `unsafe` code; the detection engine
-  (`rust-ced`) remains `#![forbid(unsafe_code)]` and unmodified.
+  (`textdetect`) remains `#![forbid(unsafe_code)]` and unmodified.
 * Artifacts: `libuchardet.so.0` (soname, like upstream SOVERSION 0) /
   `uchardet.dll` / `libuchardet.dylib`, plus static libraries.
 
@@ -36,7 +36,7 @@ others are exported (the shared library exports **exactly** these
 twelve — enforced by a linker version script mirroring upstream's
 `src/symbols.cmake`, and asserted in CI with `nm` / `dumpbin`).
 
-| Upstream symbol | Rust.CED | Notes |
+| Upstream symbol | TextDetect | Notes |
 | --- | --- | --- |
 | `uchardet_t uchardet_new(void)` | ✔ | allocates the detector; OOM aborts (upstream's `new` throws → terminates) |
 | `void uchardet_delete(uchardet_t)` | ✔ | `NULL` is a no-op, like upstream `delete nullptr` |
@@ -70,7 +70,7 @@ references or layouts cross the boundary.
   replaced when a higher-confidence re-report arrives.
 * **Errors**: `uchardet_handle_data` returns non-zero on failure.
   The only upstream failure is out-of-memory (which aborts here);
-  Rust.CED additionally returns `1` for the rejected null-argument
+  TextDetect additionally returns `1` for the rejected null-argument
   cases below. All other functions return values, not errors.
 * **Memory**: no allocation happens per submitted byte; string
   results are interned per handle and rebuilt only when the candidate
@@ -82,10 +82,10 @@ references or layouts cross the boundary.
 
 Upstream dereferences handles and, for `uchardet_weigh_language`,
 constructs a `std::string` from the pointer — passing `NULL` is
-undefined behaviour there. Rust.CED *defines* these cases safely
+undefined behaviour there. TextDetect *defines* these cases safely
 without changing any well-formed program's behaviour:
 
-| Call | Upstream | Rust.CED |
+| Call | Upstream | TextDetect |
 | --- | --- | --- |
 | `uchardet_delete(NULL)` | no-op | no-op (identical) |
 | `uchardet_handle_data(ud, data, 0)` | returns 0, touches nothing | identical |
@@ -105,7 +105,7 @@ usage):
   activate weighed mode; observable behaviour is identical.
 * **Reading candidates after `uchardet_reset` with weights active**:
   upstream returns pointers into freed memory (a genuine
-  use-after-free — see *Upstream defects handled safely*); Rust.CED
+  use-after-free — see *Upstream defects handled safely*); TextDetect
   safely returns the pre-reset weighed values. There is no defined
   upstream behaviour to match here.
 * **Panics never cross the ABI**: every entry point is wrapped in
@@ -115,7 +115,7 @@ usage):
 
 ## Upstream defects handled safely
 
-Rust.CED inherits the certified engine's handling of upstream memory
+TextDetect inherits the certified engine's handling of upstream memory
 defects (full analysis in
 [`docs/parity-certification.md`](parity-certification.md)):
 
@@ -132,7 +132,7 @@ defects (full analysis in
 
 The same C driver, [`c-tests/differential_abi.c`](../c-tests/differential_abi.c),
 is compiled twice — once against the upstream oracle built at the
-pinned revision, once against Rust.CED's shared library — and run
+pinned revision, once against TextDetect's shared library — and run
 with identical arguments. Outputs are compared byte-for-byte.
 
 Each input runs through a battery of **~120 scenarios**: whole input;
@@ -174,7 +174,7 @@ Identical inputs and schedules, same machine (2-core Linux CI runner
 class; see CI logs for the authoritative numbers). Representative
 local measurements:
 
-| Benchmark | Upstream | Rust.CED C ABI |
+| Benchmark | Upstream | TextDetect C ABI |
 | --- | --- | --- |
 | One-shot detection, 2 MB UTF-8 Russian | 870 MB/s | 866 MB/s |
 | One-shot detection, corpus (158 files) | 1.0 MB/s wall | 1.2 MB/s wall (faster) |
@@ -210,5 +210,5 @@ the same implicit contract as upstream, which has no synchronization.
   `uchardet.lib` (upstream-compatible name), the static library as
   `uchardet_static.lib`.
 
-Do not link upstream `libuchardet` and Rust.CED's library into the
+Do not link upstream `libuchardet` and TextDetect's library into the
 same binary — the symbols would collide.

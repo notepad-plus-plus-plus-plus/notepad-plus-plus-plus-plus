@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/rust-ced", "crates/ced-cabi"]
-default-members = ["crates/rust-ced", "crates/ced-cabi"]
+members = ["crates/textdetect", "crates/ced-cabi"]
+default-members = ["crates/textdetect", "crates/ced-cabi"]
 
 # The Rust example consumer is a standalone project (it must show how an
-# external crate depends on rust-ced), so it is excluded from the
+# external crate depends on textdetect), so it is excluded from the
 # workspace.
 exclude = ["examples/rust"]
 
@@ -12,7 +12,7 @@ exclude = ["examples/rust"]
 version = "0.1.0"
 edition = "2024"
 authors = ["Notepad++++ contributors"]
-repository = "https://github.com/notepad-plus-plus-plus-plus/Rust.CED"
+repository = "https://github.com/notepad-plus-plus-plus-plus/TextDetect"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

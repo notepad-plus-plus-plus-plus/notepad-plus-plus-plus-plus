@@ -1,4 +1,4 @@
-// Minimal C++ consumer of Rust.CED's uchardet-compatible C ABI.
+// Minimal C++ consumer of TextDetect's uchardet-compatible C ABI.
 //
 // Compile & link against the installed library, e.g.:
 //   c++ -I/usr/local/include examples/cpp/minimal.cpp -luchardet -o minimal

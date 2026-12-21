@@ -2,7 +2,7 @@ libdir=@RUSTCED_PC_LIBDIR@
 includedir=@RUSTCED_PC_INCLUDEDIR@
 
 Name: uchardet
-Description: Rust.CED - uchardet-compatible character encoding detection (native C ABI)
+Description: TextDetect - uchardet-compatible character encoding detection (native C ABI)
 Version: @RUSTCED_PC_VERSION@
 Requires:
 Libs: -L${libdir} -luchardet

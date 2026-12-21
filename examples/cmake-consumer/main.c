@@ -1,4 +1,4 @@
-/* External C consumer of an installed Rust.CED package.
+/* External C consumer of an installed TextDetect package.
  * Uses only the public header and the linked shared library. */
 #include <uchardet.h>
 #include <stdio.h>

@@ -1,6 +1,6 @@
 [package]
 name = "ced-cabi"
-description = "Upstream-compatible uchardet C ABI for rust-ced (drop-in native library)"
+description = "Upstream-compatible uchardet C ABI for textdetect (drop-in native library)"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -10,7 +10,7 @@ keywords = ["uchardet", "encoding", "ffi", "cdylib", "charsets"]
 categories = ["text-processing", "external-ffi-bindings"]
 # This crate intentionally contains the only `unsafe` code in the
 # workspace: the audited C ABI boundary. The detection engine
-# (`rust-ced`) keeps `#![forbid(unsafe_code)]`.
+# (`textdetect`) keeps `#![forbid(unsafe_code)]`.
 
 [lib]
 # The library is named `uchardet` so that the produced cdylib/staticlib
@@ -29,4 +29,4 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 
 [dependencies]
-rust-ced = { path = "../rust-ced", version = "0.1.0" }
+textdetect = { path = "../textdetect", version = "0.1.0" }

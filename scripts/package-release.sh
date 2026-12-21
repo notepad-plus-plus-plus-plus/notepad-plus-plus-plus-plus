@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package a release of the Rust.CED native library for the host target.
+# Package a release of the TextDetect native library for the host target.
 #
 # Produces:
 #   dist/rustced-<version>-<target>/          install tree
@@ -19,7 +19,7 @@ BUILD="build-package"
 
 command -v cmake > /dev/null || { echo "cmake is required" >&2; exit 1; }
 
-echo "Packaging Rust.CED ${VERSION} for ${TARGET}"
+echo "Packaging TextDetect ${VERSION} for ${TARGET}"
 rm -rf "${OUT}" "${BUILD}" "${OUT}.tar.gz" "${OUT}.zip"
 cmake -S . -B "${BUILD}" -DCMAKE_BUILD_TYPE=Release
 cmake --build "${BUILD}"

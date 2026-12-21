@@ -4,4 +4,4 @@
 
 # Encoding-detection corpora are exact byte sequences; line-ending
 # conversion would change the bytes under test.
-crates/rust-ced/tests/corpus/** binary
+crates/textdetect/tests/corpus/** binary

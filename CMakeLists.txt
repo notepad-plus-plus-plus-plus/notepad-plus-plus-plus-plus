@@ -1,4 +1,4 @@
-######## Rust.CED — uchardet-compatible native library ########
+######## TextDetect — uchardet-compatible native library ########
 #
 # Builds the Rust C ABI (cdylib + staticlib) via cargo and installs a
 # consumable package:
@@ -8,10 +8,10 @@
 #   <prefix>/lib/libuchardet.so.0.0.1 (+ .so.0, .so symlinks)   Linux
 #   <prefix>/bin/uchardet.dll + <prefix>/lib/uchardet.lib       Windows
 #   <prefix>/lib/libuchardet.a / uchardet_static.lib            static
-#   <prefix>/lib/cmake/RustCED/RustCEDConfig.cmake              (RustCED::RustCED)
+#   <prefix>/lib/cmake/TextDetect/TextDetectConfig.cmake              (TextDetect::TextDetect)
 #   <prefix>/lib/pkgconfig/uchardet.pc
 #
-# Consumers only need find_package(RustCED) — no Rust toolchain, no
+# Consumers only need find_package(TextDetect) — no Rust toolchain, no
 # knowledge of the workspace layout.
 #
 # Options:
@@ -21,9 +21,9 @@
 #
 cmake_minimum_required(VERSION 3.16)
 
-project(RustCED
+project(TextDetect
     VERSION 0.1.0
-    DESCRIPTION "Rust.CED — uchardet-compatible character encoding detection"
+    DESCRIPTION "TextDetect — uchardet-compatible character encoding detection"
     LANGUAGES C CXX)
 
 include(GNUInstallDirs)
@@ -37,7 +37,7 @@ set(RUSTCED_DRV_VERSION 0.0.1)  # real file version (project version)
 find_program(CARGO_EXECUTABLE NAMES cargo DOC "The cargo executable")
 if(NOT CARGO_EXECUTABLE)
     message(FATAL_ERROR
-        "cargo was not found. Building Rust.CED's native library requires a \
+        "cargo was not found. Building TextDetect's native library requires a \
 Rust toolchain; install one from https://rustup.rs or set CARGO_EXECUTABLE.")
 endif()
 
@@ -48,7 +48,7 @@ set(RUSTCED_CARGO_TARGET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/target"
 add_custom_target(rustced_native
     COMMAND ${CARGO_EXECUTABLE} build --release -p ced-cabi
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    COMMENT "Building Rust.CED native library (cargo, release)"
+    COMMENT "Building TextDetect native library (cargo, release)"
     VERBATIM
     BYPRODUCTS
         "${RUSTCED_CARGO_TARGET_DIR}/release/libuchardet.so"
@@ -120,7 +120,7 @@ if(NOT RUSTCED_SHARED_LIB AND NOT RUSTCED_DLL AND NOT RUSTCED_STATIC_LIB)
     # below use generator expressions / build-order dependencies, so a
     # plain `cmake --build` followed by re-running this script works.
     message(STATUS
-        "Rust.CED native artifacts not present yet; they will be built by \
+        "TextDetect native artifacts not present yet; they will be built by \
 the 'rustced_native' target. Re-run cmake after building if tests fail \
 to configure.")
 endif()
@@ -199,17 +199,17 @@ install(CODE "
 
 # CMake package config.
 configure_package_config_file(
-    cmake/RustCEDConfig.cmake.in
-    "${CMAKE_CURRENT_BINARY_DIR}/RustCEDConfig.cmake"
-    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/RustCED)
+    cmake/TextDetectConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/TextDetectConfig.cmake"
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/TextDetect)
 write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/RustCEDConfigVersion.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/TextDetectConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
     COMPATIBILITY AnyNewerVersion)
 install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/RustCEDConfig.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/RustCEDConfigVersion.cmake"
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/RustCED)
+    "${CMAKE_CURRENT_BINARY_DIR}/TextDetectConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/TextDetectConfigVersion.cmake"
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/TextDetect)
 
 ######## In-tree C/C++ test consumers ########
 
@@ -236,7 +236,7 @@ function(rustced_add_consumer target)
     elseif(RUSTCED_STATIC_LIB)
         target_link_libraries(${target} PRIVATE ${RUSTCED_STATIC_LIB})
     else()
-        message(FATAL_ERROR "No Rust.CED native library found; build rustced_native first.")
+        message(FATAL_ERROR "No TextDetect native library found; build rustced_native first.")
     endif()
 endfunction()
 

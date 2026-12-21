@@ -1,4 +1,4 @@
-//! `ced-cabi` — the upstream-compatible C ABI for [`rust_ced`].
+//! `ced-cabi` — the upstream-compatible C ABI for [`textdetect`].
 //!
 //! This crate builds the drop-in native library `uchardet`
 //! (`libuchardet.so` / `uchardet.dll` / `libuchardet.dylib` and static
@@ -8,7 +8,7 @@
 //!
 //! # Safety model
 //!
-//! The detection engine (`rust-ced`) is `#![forbid(unsafe_code)]` and is
+//! The detection engine (`textdetect`) is `#![forbid(unsafe_code)]` and is
 //! reused unmodified. This crate is the **only** place in the workspace
 //! where `unsafe` appears, and it is limited to the FFI boundary:
 //!
@@ -41,7 +41,7 @@
 //! # Defensive null handling (documented divergence)
 //!
 //! Upstream dereferences the handle unconditionally, so passing `NULL`
-//! is undefined behaviour there. Rust.CED instead defines it:
+//! is undefined behaviour there. TextDetect instead defines it:
 //!
 //! * `uchardet_delete(NULL)` is a no-op (identical to upstream).
 //! * All other functions accept `NULL` handles as no-ops / empty
@@ -61,7 +61,7 @@
 //!
 //! * Candidate semantics, ordering, weighting, reset behaviour and the
 //!   "weighed list survives reset" upstream quirk are inherited from
-//!   the certified `rust-ced` engine (see `docs/parity-certification.md`)
+//!   the certified `textdetect` engine (see `docs/parity-certification.md`)
 //!   and are bit-exact with upstream wherever upstream behaviour is
 //!   defined.
 //! * Inputs longer than `u32::MAX` bytes are processed in full;
@@ -74,7 +74,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_float, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use rust_ced::Detector;
+use textdetect::Detector;
 
 /// Opaque detector handle (`uchardet_t` in the public header is
 /// `struct uchardet *`). Never construct or inspect this from Rust;

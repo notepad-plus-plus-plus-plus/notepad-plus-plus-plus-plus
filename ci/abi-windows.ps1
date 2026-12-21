@@ -122,7 +122,7 @@ $smpU = & "$UpBin\diff_upstream.exe" --samples
 Assert-DiffIdentical 'samples' $smpR $smpU
 
 Write-Host "== Differential: corpus (all chunk schedules) =="
-$files = Get-ChildItem crates\rust-ced\tests\corpus -Recurse -File |
+$files = Get-ChildItem crates\textdetect\tests\corpus -Recurse -File |
     Sort-Object FullName | ForEach-Object { $_.FullName }
 $corR = & "$RcBin\diff_rustced.exe" --files @files
 $corU = & "$UpBin\diff_upstream.exe" --files @files

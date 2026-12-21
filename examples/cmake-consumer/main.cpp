@@ -1,4 +1,4 @@
-// External C++ consumer of an installed Rust.CED package.
+// External C++ consumer of an installed TextDetect package.
 #include <uchardet.h>
 #include <cstdio>
 #include <cstring>
