@@ -171,6 +171,11 @@ pub struct EditorPreferences {
     ///
     /// Default: `true`.
     pub indent_guides: bool,
+    /// Indent new lines like the line the caret left (the reference's
+    /// Settings → Preferences → MISC "Auto-indent").
+    ///
+    /// Default: `true`.
+    pub smart_indent: bool,
     /// Interface zoom factor, between [`ZOOM_LEVEL_MIN`] and
     /// [`ZOOM_LEVEL_MAX`]. 1.0 is 100%; the value scales the window's root
     /// font size.
@@ -195,6 +200,7 @@ impl Default for EditorPreferences {
             word_wrap: false,
             show_whitespace: false,
             indent_guides: true,
+            smart_indent: true,
             zoom_level: 1.0,
             theme: Theme::System,
         }
