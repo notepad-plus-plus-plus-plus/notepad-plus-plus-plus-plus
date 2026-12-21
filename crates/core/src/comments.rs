@@ -13,7 +13,7 @@
 //! part of the mixed/all decision: a range whose non-blank lines are all
 //! commented uncomments.
 
-use ropey::Rope;
+use ropey::{LineType, Rope};
 
 use crate::transform::{SegBuffer, collect_lines};
 
@@ -178,5 +178,285 @@ mod tests {
             toggle_line_comments(&original, 0, 1, "").to_string(),
             original.to_string()
         );
+    }
+}
+
+/// The outcome of a stream comment or uncomment: the rewritten text and
+/// where the selection lands afterwards, in byte offsets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamCommentEdit {
+    /// The rewritten document text.
+    pub text: String,
+    /// The selection after the edit: `(start, end)`.
+    pub selection: (usize, usize),
+}
+
+/// Stream-comments the selection with the language's stream tokens, the
+/// reference's doStreamComment: `start` plus one space goes before the
+/// selection's start, one space plus `end` after its end, and the
+/// selection keeps covering the same content. Without a selection the
+/// line's content — from the first non-blank column to the line's end —
+/// becomes the range, so the whole line comments in place.
+///
+/// `None` when either token is empty (the language has no stream comment).
+pub fn stream_comment(
+    rope: &Rope,
+    start_token: &str,
+    end_token: &str,
+    selection_start: usize,
+    selection_end: usize,
+) -> Option<StreamCommentEdit> {
+    if start_token.is_empty() || end_token.is_empty() {
+        return None;
+    }
+    let len = rope.len();
+    let mut selection_start = selection_start.min(len);
+    let mut selection_end = selection_end.min(len).max(selection_start);
+    if selection_start == selection_end {
+        // Like the reference's GETLINEINDENTPOSITION / GETLINEENDPOSITION
+        // pair: the line's content comments in place, indentation kept
+        // outside the tokens.
+        let line = rope.byte_to_line_idx(selection_start, LineType::LF);
+        let line_start = rope.line_to_byte_idx(line, LineType::LF);
+        // The line slice carries its terminator; the content the tokens
+        // wrap stops in front of any trailing CR/LF.
+        let content = rope.line(line, LineType::LF).to_string();
+        let content = content.trim_end_matches(['\n', '\r']);
+        let indent = content.len() - content.trim_start().len();
+        selection_start = line_start + indent;
+        selection_end = line_start + content.len();
+    }
+    let start_payload = format!("{start_token} ");
+    let end_payload = format!(" {end_token}");
+    let mut text = String::with_capacity(
+        selection_start
+            + start_payload.len()
+            + (selection_end - selection_start)
+            + end_payload.len()
+            + (len - selection_end),
+    );
+    text.push_str(&rope.slice(0..selection_start).to_string());
+    text.push_str(&start_payload);
+    text.push_str(&rope.slice(selection_start..selection_end).to_string());
+    text.push_str(&end_payload);
+    text.push_str(&rope.slice(selection_end..len).to_string());
+    Some(StreamCommentEdit {
+        text,
+        selection: (
+            selection_start + start_payload.len(),
+            selection_end + start_payload.len(),
+        ),
+    })
+}
+
+/// Stream-uncomments around the selection, the reference's
+/// undoStreamComment: the last `start` token still open before the
+/// selection and the first `end` token closing after it go away — the end
+/// token alone, the start token with one optional following space, like
+/// the reference's deletion order — and the selection keeps covering the
+/// same content. Selections that contain whole pairs unwrap every contained
+/// pair, the reference's do-while; one pair surrounds a selection at most
+/// once. `None` when nothing to unwrap was found.
+pub fn stream_uncomment(
+    rope: &Rope,
+    start_token: &str,
+    end_token: &str,
+    selection_start: usize,
+    selection_end: usize,
+) -> Option<StreamCommentEdit> {
+    if start_token.is_empty() || end_token.is_empty() {
+        return None;
+    }
+    let len = rope.len();
+    let selection_start = selection_start.min(len);
+    let selection_end = selection_end.min(len).max(selection_start);
+    let mut text = rope.slice(0..len).to_string();
+
+    // One surrounding pair: the selection sits inside one comment.
+    let prefix = text[..selection_start].to_string();
+    let start_before = prefix.rfind(start_token);
+    let end_before = prefix.rfind(end_token);
+    let opened = match (start_before, end_before) {
+        (Some(start), Some(end)) => start > end,
+        (Some(_), None) => true,
+        _ => false,
+    };
+    if let Some(start) = start_before
+        && opened
+    {
+        let after = &text[selection_end..];
+        let end_after = after.find(end_token);
+        let start_after = after.find(start_token);
+        let closed = match (end_after, start_after) {
+            (Some(end), Some(start)) => end < start,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if let Some(end_offset) = end_after
+            && closed
+        {
+            let end_at = selection_end + end_offset;
+            text.replace_range(end_at..end_at + end_token.len(), "");
+            // The start token takes one following space with it when there
+            // is one, the reference's character check.
+            let start_len = start_token.len()
+                + usize::from(text.as_bytes().get(start + start_token.len()) == Some(&b' '));
+            text.replace_range(start..start + start_len, "");
+            // The reference's move table: the selection start keeps its
+            // content when it sits past the start token, falls to the
+            // token's start when inside it, and stays put when before it;
+            // the selection end shifts by the deletions that happened
+            // before it.
+            let new_start = if selection_start > start {
+                if selection_start >= start + start_len {
+                    selection_start - start_len
+                } else {
+                    start
+                }
+            } else {
+                selection_start
+            };
+            let new_end = if selection_end >= end_at + end_token.len() {
+                selection_end - (start_len + end_token.len())
+            } else if selection_end <= end_at {
+                selection_end - start_len
+            } else {
+                selection_end - (start_len + (selection_end - end_at))
+            };
+            return Some(StreamCommentEdit {
+                text,
+                selection: (new_start, new_end.max(new_start)),
+            });
+        }
+    }
+
+    // Contained pairs: every complete pair inside the selection unwraps,
+    // the reference's do-while over the selection's interior.
+    let mut selection_end = selection_end;
+    let mut removed = false;
+    while let Some(start_offset) = text
+        .get(selection_start..selection_end)
+        .and_then(|slice| slice.find(start_token))
+    {
+        let start_at = selection_start + start_offset;
+        if start_at + start_token.len() > selection_end {
+            break;
+        }
+        let end_at = match text
+            .get(start_at + start_token.len()..selection_end)
+            .and_then(|slice| slice.find(end_token))
+        {
+            Some(end_offset) => start_at + start_token.len() + end_offset,
+            None => break,
+        };
+        if end_at + end_token.len() > selection_end {
+            break;
+        }
+        text.replace_range(end_at..end_at + end_token.len(), "");
+        let start_len = start_token.len()
+            + usize::from(text.as_bytes().get(start_at + start_token.len()) == Some(&b' '));
+        text.replace_range(start_at..start_at + start_len, "");
+        selection_end -= start_len + end_token.len();
+        removed = true;
+    }
+    if removed {
+        Some(StreamCommentEdit {
+            text,
+            selection: (selection_start, selection_end),
+        })
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    fn rope(text: &str) -> Rope {
+        Rope::from_str(text)
+    }
+
+    #[test]
+    fn stream_comments_a_selection_with_spaced_tokens() {
+        let edit = stream_comment(&rope("let x = 1;"), "/*", "*/", 4, 9).expect("an edit");
+        assert_eq!(edit.text, "let /* x = 1 */;");
+        assert_eq!(
+            edit.selection,
+            (7, 12),
+            "the selection covers the same content"
+        );
+    }
+
+    #[test]
+    fn stream_comments_the_whole_line_without_a_selection() {
+        // The caret sits after the indentation; the content from the first
+        // non-blank column to the line's end is the range, and the line's
+        // terminator stays outside the tokens.
+        let edit = stream_comment(&rope("    let x = 1;\n"), "/*", "*/", 5, 5).expect("an edit");
+        assert_eq!(edit.text, "    /* let x = 1; */\n");
+        assert_eq!(edit.selection, (7, 17));
+    }
+
+    #[test]
+    fn empty_tokens_are_a_no_op() {
+        assert!(stream_comment(&rope("x"), "", "*/", 0, 1).is_none());
+        assert!(stream_uncomment(&rope("x"), "/*", "", 0, 1).is_none());
+    }
+
+    #[test]
+    fn stream_uncomment_removes_the_surrounding_pair_and_keeps_the_content_selected() {
+        // The end token goes alone — the space in front of it stays — and
+        // the start token takes its single following space with it, the
+        // reference's deletion order.
+        let edit =
+            stream_uncomment(&rope("let /* x = 1; */ y"), "/*", "*/", 7, 12).expect("an edit");
+        assert_eq!(edit.text, "let x = 1;  y");
+        assert_eq!(edit.selection, (4, 9));
+    }
+
+    #[test]
+    fn stream_uncomment_takes_one_space_after_the_start_token_only() {
+        // Hand-written comments without spaces still uncomment.
+        let edit = stream_uncomment(&rope("/*a b */"), "/*", "*/", 2, 4).expect("an edit");
+        assert_eq!(edit.text, "a b ");
+        assert_eq!(edit.selection, (0, 2));
+    }
+
+    #[test]
+    fn an_unclosed_start_before_the_selection_does_not_uncomment() {
+        // A start token that the selection already closed before is not
+        // surrounding anything; nothing changes.
+        assert!(stream_uncomment(&rope("a /* b */ c /* d"), "/*", "*/", 14, 14).is_none());
+    }
+
+    #[test]
+    fn a_selection_containing_two_pairs_unwraps_both() {
+        // The do-while re-measures after every removal: each pass takes the
+        // first contained pair until none is left inside the selection.
+        let edit =
+            stream_uncomment(&rope("/* a */ b /* c */"), "/*", "*/", 0, 17).expect("an edit");
+        assert_eq!(edit.text, "a  b c ");
+        assert_eq!(edit.selection, (0, 7));
+    }
+
+    #[test]
+    fn nested_pairs_inside_the_selection_unwrap_repeatedly() {
+        let edit =
+            stream_uncomment(&rope("a /* b /* c */ */ d"), "/*", "*/", 0, 19).expect("an edit");
+        assert_eq!(edit.text, "a b c   d");
+        assert_eq!(edit.selection, (0, 9));
+    }
+
+    #[test]
+    fn the_caret_inside_a_comment_unwraps_it() {
+        let edit = stream_uncomment(&rope("a /* b */ c"), "/*", "*/", 5, 5).expect("an edit");
+        assert_eq!(edit.text, "a b  c");
+        assert_eq!(edit.selection, (2, 2));
+    }
+
+    #[test]
+    fn the_caret_after_the_comment_unwraps_nothing() {
+        assert!(stream_uncomment(&rope("/* a */"), "/*", "*/", 99, 99).is_none());
     }
 }

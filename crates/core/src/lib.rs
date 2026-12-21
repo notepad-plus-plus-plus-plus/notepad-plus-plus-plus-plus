@@ -64,7 +64,7 @@ pub use blank_ops::{
 };
 pub use braces::matching_brace;
 pub use column::{ColumnValue, insert_column_at};
-pub use comments::toggle_line_comments;
+pub use comments::{StreamCommentEdit, stream_comment, stream_uncomment, toggle_line_comments};
 pub use encoding::{Detection, Encoding, detect_encoding};
 pub use error::DocumentError;
 pub use indent::{IndentUnit, decrease_indent, increase_indent, spaces_to_tabs, tabs_to_spaces};
