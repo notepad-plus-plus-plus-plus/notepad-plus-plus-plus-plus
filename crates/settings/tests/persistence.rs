@@ -416,7 +416,7 @@ fn loaded_preferences_helpers_agree() {
     assert_eq!(defaults.into_preferences(), Preferences::default());
 
     let restored = LoadedPreferences::Restored {
-        preferences: Preferences::default(),
+        preferences: Box::new(Preferences::default()),
         migrated_from: Some(0),
     };
     assert!(!restored.is_defaults());

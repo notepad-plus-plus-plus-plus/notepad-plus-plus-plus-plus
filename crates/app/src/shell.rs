@@ -55,11 +55,11 @@ use npp_search::{
     SearchOptions, count_matches, find_in_buffer, spawn_replace_in_files, spawn_search,
 };
 use npp_settings::{
-    BackupStore, CaseOp, DecimalSeparatorKind, LineEndingKind, LineEndingPreference, LineOp,
-    LoadedSession, MACRO_STEPS_MAX, MACROS_MAX, MacroCommand, MacroEntry, MacroStep, Preferences,
-    PreferencesStore, RUN_COMMANDS_MAX, RunCommandEntry, SessionState, SessionStore,
-    SnapshotDocument, SortModeKind, SortOrderKind, TabSpaceOp, TextOp, ZOOM_LEVEL_MAX,
-    ZOOM_LEVEL_MIN,
+    BackupOnSave, BackupPreferences, BackupStore, CaseOp, DecimalSeparatorKind, LineEndingKind,
+    LineEndingPreference, LineOp, LoadedSession, MACRO_STEPS_MAX, MACROS_MAX, MacroCommand,
+    MacroEntry, MacroStep, Preferences, PreferencesStore, RUN_COMMANDS_MAX, RunCommandEntry,
+    SessionState, SessionStore, SnapshotDocument, SortModeKind, SortOrderKind, TabSpaceOp, TextOp,
+    ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
 
 use crate::char_panel;
@@ -1679,6 +1679,7 @@ pub struct AppShell {
     prefs_tab_input: Entity<InputState>,
     prefs_recent_input: Entity<InputState>,
     prefs_interval_input: Entity<InputState>,
+    prefs_backup_dir_input: Entity<InputState>,
     /// The active or last Find in Files run, shown in the results panel.
     fif_find_results: Option<FindInFilesRun>,
     /// The active or last Replace in Files run, shown in its results panel.
@@ -1790,6 +1791,8 @@ impl AppShell {
             cx.new(|cx| InputState::new(window, cx).placeholder("Recent files limit"));
         let prefs_interval_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Snapshot interval (seconds)"));
+        let prefs_backup_dir_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Backup directory"));
         let run_macro_times_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Times to run"));
         let save_macro_name_input =
@@ -1852,6 +1855,7 @@ impl AppShell {
             prefs_tab_input,
             prefs_recent_input,
             prefs_interval_input,
+            prefs_backup_dir_input,
             fif_find_results: None,
             fif_replace_results: None,
             switcher_selection: 0,
@@ -4980,6 +4984,52 @@ impl AppShell {
     /// recorded when the file was loaded (`Document::from_rope_with`).
     /// `save_to` then re-emits the BOM and encoding exactly as loaded, and
     /// the live buffer never holds the invisible BOM character.
+    /// Copies the previous on-disk version of `path` aside per the Backup
+    /// preference, the reference's doSave backup step: `<name>.bak` beside
+    /// the file for Simple, `<name>.<timestamp>.bak` in an `nppBackup`
+    /// subfolder for Verbose, both honoured with a custom backup directory.
+    ///
+    /// Returns `false` when the save must abort: only a copy failure does
+    /// that. A file that does not exist yet, the large-file restriction
+    /// (the reference's 200 MiB styling limit), and the preference being
+    /// off are all quiet no-ops the save proceeds from.
+    fn backup_previous_version(&self, path: &Path, window: &mut Window, cx: &mut App) -> bool {
+        let backup = self.preferences.backup.clone();
+        let Some(target) = backup_file_path(&backup, path, &backup_stamp()) else {
+            return true;
+        };
+        // The backup copies the file about to be replaced; a file that does
+        // not exist yet is a fresh Save As with nothing to keep.
+        let Ok(metadata) = std::fs::metadata(path) else {
+            return true;
+        };
+        if metadata.len() >= BACKUP_SKIP_SIZE_BYTES {
+            return true;
+        }
+        if let Some(parent) = target.parent() {
+            // The reference creates the directory (SHCreateDirectory) and
+            // carries on; a copy failure below reports the real problem.
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match std::fs::copy(path, &target) {
+            Ok(_) => true,
+            Err(error) => {
+                report_problem(
+                    "File Backup Failed",
+                    &format!(
+                        "The previous version of the file could not be saved into the backup \
+                         directory at \"{}\" ({error}).\nThe save was cancelled so the \
+                         previous version is not lost.",
+                        target.display()
+                    ),
+                    window,
+                    cx,
+                );
+                false
+            }
+        }
+    }
+
     fn write_tab_document(
         &mut self,
         index: usize,
@@ -5004,6 +5054,12 @@ impl AppShell {
                 window,
                 cx,
             );
+            return;
+        }
+        // The reference's doSave copies the previous version aside before
+        // the new content lands; a copy failure aborts the save (the
+        // reference asks yes/no first) so nothing is lost either way.
+        if !self.backup_previous_version(path, window, cx) {
             return;
         }
         let tab = &self.tabs[index];
@@ -5152,12 +5208,16 @@ impl AppShell {
             .general
             .snapshot_interval_seconds
             .to_string();
+        let backup_directory = self.preferences.backup.custom_directory.clone();
         self.prefs_tab_input
             .update(cx, |state, cx| state.set_value(tab_size, window, cx));
         self.prefs_recent_input
             .update(cx, |state, cx| state.set_value(recent_limit, window, cx));
         self.prefs_interval_input
             .update(cx, |state, cx| state.set_value(interval, window, cx));
+        self.prefs_backup_dir_input.update(cx, |state, cx| {
+            state.set_value(backup_directory, window, cx)
+        });
         self.dialog = Some(DialogKind::Preferences);
         cx.notify();
     }
@@ -5226,9 +5286,27 @@ impl AppShell {
             }
         };
 
+        let backup_directory = self
+            .prefs_backup_dir_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        if pending.backup.use_custom_directory && backup_directory.is_empty() {
+            self.pending_preferences = Some(pending);
+            self.dialog = Some(DialogKind::Preferences);
+            report_problem(
+                "Preferences",
+                "the custom backup directory cannot be empty while it is enabled",
+                window,
+                cx,
+            );
+            return;
+        }
         pending.editor.tab_size = tab_size;
         pending.general.recent_files_limit = recent_limit;
         pending.general.snapshot_interval_seconds = interval;
+        pending.backup.custom_directory = backup_directory;
         let show_line_numbers = pending.editor.show_line_numbers;
         let word_wrap = pending.editor.word_wrap;
         let show_whitespace = pending.editor.show_whitespace;
@@ -7575,6 +7653,24 @@ impl AppShell {
                         }))
                         .into_any_element()
                 };
+                let backup_choice = |id: &'static str,
+                                     label: &'static str,
+                                     choice: BackupOnSave,
+                                     checked: bool|
+                 -> AnyElement {
+                    Checkbox::new(id)
+                        .label(label)
+                        .checked(checked)
+                        .on_click(cx.listener(move |this, picked: &bool, _, cx| {
+                            // The three modes are exclusive like the
+                            // reference's radio group.
+                            if *picked && let Some(pending) = this.pending_preferences.as_mut() {
+                                pending.backup.on_save = choice;
+                                cx.notify();
+                            }
+                        }))
+                        .into_any_element()
+                };
                 let line_ending_choice = |id: &'static str,
                                           label: &'static str,
                                           choice: LineEndingPreference,
@@ -7692,6 +7788,53 @@ impl AppShell {
                                 .child(bordered(
                                     Input::new(&self.prefs_interval_input).into_any_element(),
                                 )),
+                        ])
+                        .into_any_element(),
+                    section("Backup"),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .children(vec![
+                            backup_choice(
+                                "prefs-backup-none",
+                                "None",
+                                BackupOnSave::None,
+                                pending.backup.on_save == BackupOnSave::None,
+                            ),
+                            backup_choice(
+                                "prefs-backup-simple",
+                                "Simple: <name>.bak beside the file",
+                                BackupOnSave::Simple,
+                                pending.backup.on_save == BackupOnSave::Simple,
+                            ),
+                            backup_choice(
+                                "prefs-backup-verbose",
+                                "Verbose: <name>.<timestamp>.bak in an nppBackup folder",
+                                BackupOnSave::Verbose,
+                                pending.backup.on_save == BackupOnSave::Verbose,
+                            ),
+                        ])
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .children(vec![
+                            check(
+                                "prefs-backup-custom",
+                                "Custom backup directory",
+                                pending.backup.use_custom_directory,
+                                |prefs, value| prefs.backup.use_custom_directory = value,
+                            ),
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(bordered(
+                                    Input::new(&self.prefs_backup_dir_input).into_any_element(),
+                                ))
+                                .into_any_element(),
                         ])
                         .into_any_element(),
                     section("New documents"),
@@ -8736,6 +8879,54 @@ fn file_name_of(path: &Path) -> String {
 /// Name, Reveal in File Manager, Find in Files…, and Remove Root for root
 /// rows. The shell handle is downgraded per item; a released shell turns
 /// every entry into a no-op, like every weak listener in the shell.
+/// The path the Backup-on-save copy of the previous version lands at,
+/// following the reference's `doSave` backup naming: beside the file for
+/// the simple mode, in an `nppBackup` subfolder (or the custom directory)
+/// with a timestamp for the verbose mode.
+///
+/// `stamp` is the reference's `%Y-%m-%d_%H%M%S` local-time stamp, passed in
+/// so the pure path logic stays testable.
+fn backup_file_path(backup: &BackupPreferences, target: &Path, stamp: &str) -> Option<PathBuf> {
+    if backup.on_save == BackupOnSave::None {
+        return None;
+    }
+    let custom = backup
+        .use_custom_directory
+        .then(|| backup.custom_directory.trim())
+        .filter(|dir| !dir.is_empty());
+    let (directory, name) = match custom {
+        // The custom directory replaces the file's own folder; the verbose
+        // mode still nests into nppBackup inside it.
+        Some(dir) => (PathBuf::from(dir), target.file_name()?),
+        None => {
+            let name = target.file_name()?;
+            let parent = target.parent().filter(|dir| !dir.as_os_str().is_empty())?;
+            (parent.to_path_buf(), name)
+        }
+    };
+    let name = name.to_string_lossy().into_owned();
+    match backup.on_save {
+        BackupOnSave::None => None,
+        BackupOnSave::Simple => Some(directory.join(format!("{name}.bak"))),
+        BackupOnSave::Verbose => Some(
+            directory
+                .join("nppBackup")
+                .join(format!("{name}.{stamp}.bak")),
+        ),
+    }
+}
+
+/// The verbose backup's local-time stamp, the reference's
+/// `%Y-%m-%d_%H%M%S`.
+fn backup_stamp() -> String {
+    Local::now().format("%Y-%m-%d_%H%M%S").to_string()
+}
+
+/// The reference's large-file restriction disables the backup copy for
+/// files past the styling limit (200 MiB): copying that much on the UI
+/// thread would stall the very save the feature is meant to protect.
+const BACKUP_SKIP_SIZE_BYTES: u64 = 200 * 1024 * 1024;
+
 /// Whether the operating system marks `path` read-only: the Windows
 /// read-only attribute, or a file with no write permission. Missing files
 /// are writable, matching the save flow that creates them.
@@ -9314,7 +9505,12 @@ mod tests {
     // Explicit imports instead of `use super::*`: the glob would
     // transitively re-export `gpui_kit::*`, and combining that with the
     // test harness's own expansion blows past rustc's recursion limit.
-    use super::{CaseKind, LineEnding, Rope, TextOperation, file_is_read_only, parse_filter_globs};
+    use std::path::{Path, PathBuf};
+
+    use super::{
+        BackupOnSave, BackupPreferences, CaseKind, LineEnding, Rope, TextOperation,
+        backup_file_path, file_is_read_only, parse_filter_globs,
+    };
 
     #[test]
     fn filter_globs_split_on_spaces_and_commas() {
@@ -9614,5 +9810,73 @@ mod tests {
             file_is_read_only(&path),
             "the operating system's read-only attribute is detected"
         );
+    }
+
+    #[test]
+    fn backup_paths_follow_the_reference_naming() {
+        let backup = BackupPreferences {
+            on_save: BackupOnSave::Simple,
+            ..BackupPreferences::default()
+        };
+        assert_eq!(
+            backup_file_path(&backup, Path::new("/work/docs/notes.txt"), "ignored"),
+            Some(PathBuf::from("/work/docs/notes.txt.bak")),
+            "simple backups sit beside the file and ignore the stamp"
+        );
+
+        let backup = BackupPreferences {
+            on_save: BackupOnSave::Verbose,
+            ..BackupPreferences::default()
+        };
+        assert_eq!(
+            backup_file_path(
+                &backup,
+                Path::new("/work/docs/notes.txt"),
+                "2026-12-21_030405"
+            ),
+            Some(PathBuf::from(
+                "/work/docs/nppBackup/notes.txt.2026-12-21_030405.bak"
+            )),
+            "verbose backups nest into nppBackup with the timestamp"
+        );
+
+        // The custom directory replaces the file's own folder; verbose
+        // still nests into nppBackup inside it.
+        let backup = BackupPreferences {
+            on_save: BackupOnSave::Verbose,
+            use_custom_directory: true,
+            custom_directory: "/vault".to_string(),
+        };
+        assert_eq!(
+            backup_file_path(&backup, Path::new("/work/docs/notes.txt"), "s"),
+            Some(PathBuf::from("/vault/nppBackup/notes.txt.s.bak"))
+        );
+        let backup = BackupPreferences {
+            on_save: BackupOnSave::Simple,
+            use_custom_directory: true,
+            custom_directory: "/vault".to_string(),
+        };
+        assert_eq!(
+            backup_file_path(&backup, Path::new("/work/docs/notes.txt"), "s"),
+            Some(PathBuf::from("/vault/notes.txt.bak"))
+        );
+    }
+
+    #[test]
+    fn disabled_or_unlocatable_backups_yield_no_path() {
+        let backup = BackupPreferences::default();
+        assert_eq!(
+            backup_file_path(&backup, Path::new("/work/notes.txt"), "s"),
+            None,
+            "the reference's default makes no backup"
+        );
+
+        let backup = BackupPreferences {
+            on_save: BackupOnSave::Simple,
+            ..BackupPreferences::default()
+        };
+        // A bare relative file name has no directory to place the backup
+        // beside; the save proceeds without one.
+        assert_eq!(backup_file_path(&backup, Path::new("notes.txt"), "s"), None);
     }
 }

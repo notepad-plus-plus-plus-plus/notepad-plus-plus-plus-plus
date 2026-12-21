@@ -85,9 +85,9 @@ pub use backup::{BackupStore, SNAPSHOT_TEXT_MAX, SnapshotDocument};
 pub use error::SettingsError;
 pub use paths::{user_backup_dir, user_config_dir, user_session_file, user_settings_file};
 pub use prefs::{
-    DefaultEncoding, EditorPreferences, FilePreferences, GeneralPreferences, LineEndingPreference,
-    Preferences, SNAPSHOT_INTERVAL_MAX, SNAPSHOT_INTERVAL_MIN, SearchMode, SearchPreferences,
-    Theme, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
+    BackupOnSave, BackupPreferences, DefaultEncoding, EditorPreferences, FilePreferences,
+    GeneralPreferences, LineEndingPreference, Preferences, SNAPSHOT_INTERVAL_MAX,
+    SNAPSHOT_INTERVAL_MIN, SearchMode, SearchPreferences, Theme, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
 pub use session::{LoadedSession, SessionState, SessionStore};
 pub use store::{LoadedPreferences, PreferencesStore};

@@ -35,8 +35,9 @@ pub enum LoadedPreferences {
     /// and a migration ran; the next `save` rewrites the file in the current
     /// schema.
     Restored {
-        /// The restored and validated preferences.
-        preferences: Preferences,
+        /// The restored and validated preferences, boxed so the empty
+        /// `Defaults` variant does not carry the whole payload's size.
+        preferences: Box<Preferences>,
         /// Previous schema version, if the file was migrated on load.
         migrated_from: Option<u32>,
     },
@@ -47,7 +48,7 @@ impl LoadedPreferences {
     pub fn into_preferences(self) -> Preferences {
         match self {
             LoadedPreferences::Defaults => Preferences::default(),
-            LoadedPreferences::Restored { preferences, .. } => preferences,
+            LoadedPreferences::Restored { preferences, .. } => *preferences,
         }
     }
 
@@ -116,7 +117,7 @@ impl PreferencesStore {
 
         let (preferences, migrated_from) = self.parse_and_validate(raw)?;
         Ok(LoadedPreferences::Restored {
-            preferences,
+            preferences: Box::new(preferences),
             migrated_from,
         })
     }
