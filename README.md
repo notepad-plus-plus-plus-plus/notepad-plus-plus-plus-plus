@@ -82,7 +82,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] URL detection with clickable links
 - [x] Line indent increase / decrease (tab or space units, from the saved preferences)
 - [x] Tab to Space and Space to Tab (Blank Operations, column-aware)
-- [ ] Smart indent
+- [x] Smart indent (auto-indent on Enter, persisted in the preferences and applied to every open tab)
 - [ ] Ghost typing (scripted typing playback)
 - [ ] Virtual space editing in column mode
 

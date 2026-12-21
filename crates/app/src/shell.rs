@@ -2119,6 +2119,7 @@ impl AppShell {
                 .soft_wrap(preferences.editor.word_wrap)
                 .show_whitespaces(preferences.editor.show_whitespace)
                 .indent_guides(preferences.editor.indent_guides)
+                .smart_indent(preferences.editor.smart_indent)
                 .tab_size(TabSize {
                     tab_size: usize::from(preferences.editor.tab_size),
                     hard_tabs: !preferences.editor.insert_spaces,
@@ -2303,6 +2304,7 @@ impl AppShell {
                                 .soft_wrap(self.preferences.editor.word_wrap)
                                 .show_whitespaces(self.preferences.editor.show_whitespace)
                                 .indent_guides(self.preferences.editor.indent_guides)
+                                .smart_indent(self.preferences.editor.smart_indent)
                                 .tab_size(TabSize {
                                     tab_size: usize::from(self.preferences.editor.tab_size),
                                     hard_tabs: !self.preferences.editor.insert_spaces,
@@ -5231,6 +5233,7 @@ impl AppShell {
         let word_wrap = pending.editor.word_wrap;
         let show_whitespace = pending.editor.show_whitespace;
         let indent_guides = pending.editor.indent_guides;
+        let smart_indent = pending.editor.smart_indent;
         let tab_size_setting = TabSize {
             tab_size: usize::from(pending.editor.tab_size),
             hard_tabs: !pending.editor.insert_spaces,
@@ -5247,6 +5250,7 @@ impl AppShell {
                 state.set_soft_wrap(word_wrap, window, cx);
                 state.set_show_whitespaces(show_whitespace, window, cx);
                 state.set_indent_guides(indent_guides, window, cx);
+                state.set_smart_indent(smart_indent, window, cx);
                 state.set_tab_size(tab_size_setting, cx);
             });
         }
@@ -7625,6 +7629,12 @@ impl AppShell {
                                 "Show indent guides",
                                 pending.editor.indent_guides,
                                 |prefs, value| prefs.editor.indent_guides = value,
+                            ),
+                            check(
+                                "prefs-smart-indent",
+                                "Auto-indent on Enter",
+                                pending.editor.smart_indent,
+                                |prefs, value| prefs.editor.smart_indent = value,
                             ),
                         ])
                         .into_any_element(),
