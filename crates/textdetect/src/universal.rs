@@ -127,18 +127,10 @@ impl UniversalDetector {
 
         match self.input_state {
             InputState::EscAscii => {
-                if self.esc_prober.is_none() {
-                    self.esc_prober = Some(EscCharsetProber::new());
-                }
-                let st = self.esc_prober.as_mut().unwrap().handle_data(buf);
-                if st == ProbingState::FoundIt {
-                    let cand = self.esc_prober.as_ref().unwrap().candidates();
-                    if let Some(c) = cand.first() {
-                        self.shortcut_charset = Some(c.encoding);
-                        self.shortcut_language = c.language;
-                        self.shortcut_confidence = c.confidence;
-                    }
-                    self.done = true;
+                let prober = self.esc_prober.get_or_insert_with(EscCharsetProber::new);
+                if prober.handle_data(buf) == ProbingState::FoundIt {
+                    let best = prober.candidates().first().copied();
+                    self.escape_shortcut(best);
                 }
             }
             InputState::HighByte => {
@@ -216,6 +208,19 @@ impl UniversalDetector {
         // nothing here; upstream's second switch has an empty eEscAscii
         // case (the ASCII/ISO-8859-1 shortcut above already covered it).
         Vec::new()
+    }
+
+    /// Records a positive escape-prober answer as the shortcut result.
+    /// Detection stops even when the prober reported no candidate (the
+    /// shortcut fields then stay unset and `data_end` falls through to
+    /// the state-based decision — upstream behaviour).
+    fn escape_shortcut(&mut self, best: Option<Candidate>) {
+        if let Some(c) = best {
+            self.shortcut_charset = Some(c.encoding);
+            self.shortcut_language = c.language;
+            self.shortcut_confidence = c.confidence;
+        }
+        self.done = true;
     }
 
     fn check_bom(&mut self, buf: &[u8]) {
