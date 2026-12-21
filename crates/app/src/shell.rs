@@ -8168,10 +8168,11 @@ impl AppShell {
             .automation
             .macros
             .retain(|macro_entry| macro_entry.name != name);
-        self.preferences
-            .automation
-            .macros
-            .push(MacroEntry { name, steps });
+        self.preferences.automation.macros.push(MacroEntry {
+            name,
+            steps,
+            shortcut: None,
+        });
         self.persist_preferences();
         self.refresh_menus(cx);
     }
@@ -8542,7 +8543,11 @@ impl AppShell {
         self.preferences
             .automation
             .run_commands
-            .push(RunCommandEntry { name, command });
+            .push(RunCommandEntry {
+                name,
+                command,
+                shortcut: None,
+            });
         self.persist_preferences();
         self.refresh_menus(cx);
     }
