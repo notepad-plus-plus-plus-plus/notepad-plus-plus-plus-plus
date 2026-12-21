@@ -124,6 +124,8 @@ actions!(
         // a file or adopt a file's settings.
         ExportSettings,
         ImportSettings,
+        // Settings → Shortcut Mapper: the table of every shell binding.
+        OpenShortcutMapper,
         // View → Post-it Mode (F12): the reference's chromeless editing
         // surface.
         TogglePostIt,
@@ -1224,6 +1226,8 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Import Settings…", ImportSettings),
                 MenuItem::action("Export Settings…", ExportSettings),
+                MenuItem::separator(),
+                MenuItem::action("Shortcut Mapper…", OpenShortcutMapper),
             ],
         },
         Menu {
@@ -1235,6 +1239,172 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
             ],
         },
     ]
+}
+
+/// One shell keybinding: the key string, the command it runs, and the
+/// registration that installs it. The Shortcut Mapper displays the same
+/// entries this table registers, so the list and the bindings cannot
+/// drift apart; editing arrives with a dynamic keybinding table.
+pub struct ShortcutEntry {
+    /// The key string, like "ctrl-shift-t".
+    pub binding: &'static str,
+    /// The command's label, for the Shortcut Mapper.
+    pub label: &'static str,
+    /// Installs the binding; constructed with the same key string.
+    register: fn(&mut App),
+}
+
+impl ShortcutEntry {
+    const fn new(binding: &'static str, label: &'static str, register: fn(&mut App)) -> Self {
+        ShortcutEntry {
+            binding,
+            label,
+            register,
+        }
+    }
+}
+
+/// Declares one [`ShortcutEntry`] with a single key string.
+macro_rules! shortcut {
+    ($binding:literal, $action:ident, $label:literal) => {
+        ShortcutEntry::new($binding, $label, |cx: &mut App| {
+            cx.bind_keys([KeyBinding::new($binding, $action, None)]);
+        })
+    };
+}
+
+/// Every shell keybinding in the reference's default shape: the key
+/// string, its command, and its display label. `register_keybindings`
+/// installs them all at startup, and the Shortcut Mapper lists them.
+pub const SHELL_SHORTCUTS: &[ShortcutEntry] = &[
+    shortcut!("ctrl-n", NewFile, "New File"),
+    shortcut!("ctrl-o", OpenFile, "Open…"),
+    shortcut!("ctrl-s", Save, "Save"),
+    shortcut!("ctrl-shift-s", SaveAs, "Save As…"),
+    shortcut!("ctrl-r", ReloadFile, "Reload from Disk"),
+    shortcut!(
+        "ctrl-shift-t",
+        RestoreClosedFile,
+        "Restore Recent Closed File"
+    ),
+    shortcut!("alt-w", OpenDocumentSwitcher, "Windows…"),
+    shortcut!("ctrl-tab", NextTab, "Next Tab"),
+    shortcut!("ctrl-shift-tab", PreviousTab, "Previous Tab"),
+    shortcut!("ctrl-g", GoToLine, "Go to Line…"),
+    shortcut!("ctrl-f", Search, "Find…"),
+    shortcut!("ctrl-h", Replace, "Replace…"),
+    shortcut!("f3", FindNext, "Find Next"),
+    shortcut!("shift-f3", FindPrevious, "Find Previous"),
+    shortcut!("ctrl-shift-f", FindInFiles, "Find in Files…"),
+    shortcut!("ctrl-shift-h", ReplaceInFiles, "Replace in Files…"),
+    shortcut!("ctrl-b", GoToMatchingBrace, "Go to Matching Brace"),
+    shortcut!("ctrl-alt-b", SelectMatchingBraces, "Select Both Braces"),
+    shortcut!("ctrl-q", ToggleLineComment, "Toggle Line Comment"),
+    shortcut!("ctrl-shift-q", StreamComment, "Stream Comment"),
+    shortcut!("ctrl-d", DuplicateLine, "Duplicate Current Line"),
+    shortcut!("ctrl-j", JoinLines, "Join Lines"),
+    shortcut!("ctrl-i", SplitLines, "Split Lines"),
+    shortcut!("ctrl-shift-up", MoveLinesUp, "Move Lines Up"),
+    shortcut!("ctrl-shift-down", MoveLinesDown, "Move Lines Down"),
+    shortcut!("ctrl-shift-l", DeleteCurrentLine, "Delete Current Line"),
+    shortcut!("ctrl-shift-u", Uppercase, "UPPERCASE"),
+    shortcut!("ctrl-u", Lowercase, "lowercase"),
+    shortcut!("alt-u", TitleCase, "Title Case"),
+    shortcut!("alt-shift-u", TitleCaseBlend, "Title Case (Blend)"),
+    shortcut!("ctrl-alt-u", SentenceCase, "Sentence Case"),
+    shortcut!(
+        "ctrl-alt-shift-u",
+        SentenceCaseBlend,
+        "Sentence Case (Blend)"
+    ),
+    shortcut!("ctrl-f2", ToggleBookmark, "Toggle Bookmark"),
+    shortcut!("f2", NextBookmark, "Next Bookmark"),
+    shortcut!("shift-f2", PreviousBookmark, "Previous Bookmark"),
+    shortcut!("ctrl-=", ZoomIn, "Zoom In"),
+    shortcut!("ctrl--", ZoomOut, "Zoom Out"),
+    shortcut!("ctrl-0", ZoomReset, "Zoom Reset"),
+    shortcut!("f11", ToggleFullScreen, "Toggle Full Screen"),
+    shortcut!("f12", TogglePostIt, "Post-it Mode"),
+    shortcut!(
+        "ctrl-shift-r",
+        ToggleMacroRecording,
+        "Start / Stop Recording Macro"
+    ),
+    shortcut!(
+        "ctrl-shift-p",
+        PlaybackRecordedMacro,
+        "Playback Recorded Macro"
+    ),
+    shortcut!("f5", OpenRunDialog, "Run…"),
+];
+
+/// Installs every shell keybinding at startup, the single source the
+/// [`SHELL_SHORTCUTS`] table declares.
+pub fn register_keybindings(cx: &mut App) {
+    for entry in SHELL_SHORTCUTS {
+        (entry.register)(cx);
+    }
+}
+
+/// The entries the Shortcut Mapper shows for `filter`: those whose label
+/// or binding contains the text, case-insensitively; an empty filter
+/// shows the whole table.
+fn filtered_shortcuts(filter: &str) -> Vec<&'static ShortcutEntry> {
+    let needle = filter.trim().to_lowercase();
+    SHELL_SHORTCUTS
+        .iter()
+        .filter(|entry| {
+            needle.is_empty()
+                || entry.label.to_lowercase().contains(&needle)
+                || entry.binding.contains(&needle)
+        })
+        .collect()
+}
+
+/// The binding string as the Shortcut Mapper displays it: "ctrl-shift-tab"
+/// becomes "Ctrl+Shift+Tab", and the zoom pair keeps its visible equals and
+/// minus keys.
+fn pretty_binding(binding: &str) -> String {
+    // "ctrl--" names the minus key itself; the separator empties around it
+    // collapse into one entry.
+    let mut keys: Vec<&str> = Vec::new();
+    for part in binding.split('-') {
+        if part.is_empty() {
+            if !keys.last().is_some_and(|last| *last == "-") {
+                keys.push("-");
+            }
+        } else {
+            keys.push(part);
+        }
+    }
+    keys.iter()
+        .map(|part| match *part {
+            "ctrl" => "Ctrl".to_string(),
+            "shift" => "Shift".to_string(),
+            "alt" => "Alt".to_string(),
+            "-" => "-".to_string(),
+            "tab" => "Tab".to_string(),
+            "up" => "Up".to_string(),
+            "down" => "Down".to_string(),
+            // Function keys stay fully upper-case, like the reference's F11.
+            key if (2..=3).contains(&key.len())
+                && key.starts_with('f')
+                && key[1..].chars().all(|digit| digit.is_ascii_digit()) =>
+            {
+                key.to_uppercase()
+            }
+            // Single characters, the letters and the zoom pair's equals,
+            // keep their one glyph and take the shift shape.
+            other => {
+                let mut characters = other.chars();
+                match (characters.next(), characters.as_str()) {
+                    (Some(single), "") => single.to_uppercase().to_string(),
+                    _ => other.to_string(),
+                }
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 pub const APP_NAME: &str = "Notepad++++";
@@ -1838,6 +2008,8 @@ enum DialogKind {
     ImportSettings,
     /// The Help menu's About box.
     About,
+    /// The Settings menu's Shortcut Mapper list.
+    ShortcutMapper,
 }
 
 impl DialogKind {
@@ -1866,6 +2038,7 @@ impl DialogKind {
             DialogKind::ExportSettings => "Export Settings",
             DialogKind::ImportSettings => "Import Settings",
             DialogKind::About => "About Notepad++++",
+            DialogKind::ShortcutMapper => "Shortcut Mapper",
             DialogKind::OpenWorkspaceRoot => "Open Folder as Workspace",
             DialogKind::CharacterPanel => "Character Panel",
             DialogKind::ClipboardHistory => "Clipboard History",
@@ -1900,6 +2073,7 @@ impl DialogKind {
             DialogKind::ExportSettings => "Export",
             DialogKind::ImportSettings => "Import",
             DialogKind::About => "Close",
+            DialogKind::ShortcutMapper => "Close",
         }
     }
 }
@@ -2013,6 +2187,8 @@ pub struct AppShell {
     active: usize,
     menu_bar: Entity<AppMenuBar>,
     path_input: Entity<InputState>,
+    /// The Shortcut Mapper's filter box.
+    shortcut_filter_input: Entity<InputState>,
     goto_input: Entity<InputState>,
     split_input: Entity<InputState>,
     count_input: Entity<InputState>,
@@ -2148,6 +2324,8 @@ impl AppShell {
         }
 
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("File path"));
+        let shortcut_filter_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Filter commands or keys"));
         let goto_input = cx.new(|cx| InputState::new(window, cx).placeholder("Line number"));
         let split_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Characters per line"));
@@ -2222,6 +2400,7 @@ impl AppShell {
             active: 0,
             menu_bar,
             path_input,
+            shortcut_filter_input,
             goto_input,
             split_input,
             count_input,
@@ -6144,6 +6323,17 @@ impl AppShell {
         cx.open_url(env!("CARGO_PKG_REPOSITORY"));
     }
 
+    /// Opens the Shortcut Mapper with the filter cleared: the table of
+    /// every shell binding, straight from the entries startup registers,
+    /// so what it lists is what the keys do.
+    fn start_shortcut_mapper(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.shortcut_filter_input.update(cx, |state, cx| {
+            state.set_value(String::new(), window, cx);
+        });
+        self.dialog = Some(DialogKind::ShortcutMapper);
+        cx.notify();
+    }
+
     /// Opens the Settings menu's export prompt with the field cleared.
     fn start_export_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.path_input.update(cx, |state, cx| {
@@ -8303,7 +8493,10 @@ impl AppShell {
             // Character Panel inserts happen on row click, and the
             // Clipboard History pastes on row click with Clear History on
             // its own button.
-            DialogKind::About | DialogKind::CharacterPanel | DialogKind::ClipboardHistory => {}
+            DialogKind::About
+            | DialogKind::CharacterPanel
+            | DialogKind::ClipboardHistory
+            | DialogKind::ShortcutMapper => {}
             DialogKind::DocumentSwitcher => {
                 let index = self
                     .switcher_selection
@@ -9252,6 +9445,40 @@ impl AppShell {
                     "Ported feature by feature against the Notepad++ reference sources; see the repository's README for the parity checklist.",
                 ))
                 .into_any_element()],
+            Some(DialogKind::ShortcutMapper) => {
+                let rows: Vec<AnyElement> = filtered_shortcuts(
+                    self.shortcut_filter_input.read(cx).value().as_ref(),
+                )
+                .into_iter()
+                .map(|entry| {
+                    div()
+                        .flex()
+                        .justify_between()
+                        .gap_4()
+                        .px_2()
+                        .py_1()
+                        .text_size(px(13.))
+                        .child(entry.label)
+                        .child(
+                            div()
+                                .text_color(cx.theme().muted)
+                                .child(pretty_binding(entry.binding)),
+                        )
+                        .into_any_element()
+                })
+                .collect();
+                vec![
+                    bordered(Input::new(&self.shortcut_filter_input).into_any_element()),
+                    div()
+                        .id("shortcut-list")
+                        .max_h(px(360.))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .children(rows)
+                        .into_any_element(),
+                ]
+            }
             Some(DialogKind::ExportSettings | DialogKind::ImportSettings) => {
                 let hint = match self.dialog {
                     Some(DialogKind::ExportSettings) => {
@@ -9624,6 +9851,9 @@ impl Render for AppShell {
             }))
             .on_action(cx.listener(|this, _: &ExportSettings, window, cx| {
                 this.start_export_settings(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenShortcutMapper, window, cx| {
+                this.start_shortcut_mapper(window, cx)
             }))
             .on_action(cx.listener(|this, _: &ImportSettings, window, cx| {
                 this.start_import_settings(window, cx)
@@ -10944,6 +11174,45 @@ mod tests {
             None,
             "no selections means no next"
         );
+    }
+
+    #[test]
+    fn the_shortcut_table_lists_every_registered_binding() {
+        use super::{SHELL_SHORTCUTS, filtered_shortcuts};
+
+        // The table is the single source register_keybindings installs, so
+        // every binding the platform sees is a row the mapper can show.
+        assert!(
+            SHELL_SHORTCUTS.len() >= 40,
+            "the shell binds at least forty commands; found {}",
+            SHELL_SHORTCUTS.len()
+        );
+        assert_eq!(
+            filtered_shortcuts("").len(),
+            SHELL_SHORTCUTS.len(),
+            "an empty filter shows the whole table"
+        );
+
+        // The filter matches labels case-insensitively and bindings raw.
+        let zoomed = filtered_shortcuts("ZOOM");
+        assert!(zoomed.iter().any(|entry| entry.label == "Zoom In"));
+        assert!(zoomed.iter().any(|entry| entry.label == "Zoom Out"));
+        assert!(zoomed.iter().all(|entry| entry.binding.starts_with("ctrl")));
+
+        let shifted = filtered_shortcuts("shift-f");
+        assert!(shifted.iter().any(|entry| entry.binding == "ctrl-shift-f"));
+    }
+
+    #[test]
+    fn binding_strings_render_like_the_reference() {
+        use super::pretty_binding;
+
+        assert_eq!(pretty_binding("ctrl-n"), "Ctrl+N");
+        assert_eq!(pretty_binding("ctrl-shift-tab"), "Ctrl+Shift+Tab");
+        assert_eq!(pretty_binding("ctrl-alt-shift-u"), "Ctrl+Alt+Shift+U");
+        assert_eq!(pretty_binding("f11"), "F11");
+        assert_eq!(pretty_binding("ctrl-="), "Ctrl+=");
+        assert_eq!(pretty_binding("ctrl--"), "Ctrl+-");
     }
 
     #[test]
