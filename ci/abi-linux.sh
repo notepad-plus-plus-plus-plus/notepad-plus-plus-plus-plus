@@ -36,7 +36,7 @@ git -C "$WORK/uchardet" checkout --quiet "$PIN"
 cmake -S "$WORK/uchardet" -B "$WORK/oracle-build" \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_BINARY=OFF \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > /dev/null
-cmake --build "$WORK/oracle-build" --parallel "$(nproc)" > /dev/null
+cmake --build "$WORK/oracle-build" --target libuchardet --parallel "$(nproc)" > /dev/null
 ORACLE_LIB="$WORK/oracle-build/src"
 echo "oracle: $ORACLE_LIB/libuchardet.so.0.0.8"
 
