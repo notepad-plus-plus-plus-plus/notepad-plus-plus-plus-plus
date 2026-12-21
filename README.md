@@ -171,8 +171,8 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Preferences applied at startup
 - [x] Preferences dialog (editor presentation, session behaviour, snapshots, and the new-document line ending; OK validates, applies to every open tab, and persists)
 - [ ] Full Preferences dialog parity (backup options, multi-instance, cloud, search options)
-- [x] Shortcut Mapper, read-only (Settings → Shortcut Mapper…: every shell binding with its key, from the very table startup registers — so the list cannot drift from what the keys do — narrowed by a filter over commands and keys; the reference's fully customizable editing waits on a dynamic keybinding table)
-- [ ] Shortcut Mapper editing (per-command reassignment; the table is static per build)
+- [x] Shortcut Mapper, read-only (Settings → Shortcut Mapper…: every shell binding with its key, from the very table startup registers — so the list cannot drift from what the keys do — narrowed by a filter over commands and keys)
+- [x] Shortcut Mapper editing (per-command reassignment: Modify opens the reference's ShortcutMapperSubDlg — Ctrl/Alt/Shift checkboxes and the named-key picker, the reference's isValid rule that letters, digits, spacebar, backspace, and enter need Ctrl or Alt, the live "CONFLICT FOUND!" warning, and Clear; a modified chord binds immediately through the later-binding-wins keymap rule, the old chord unbinds through the keymap's shadow marker, and the override persists — the reference's three Mapper tabs this build owns: Menu commands, Macro commands, and User commands, the last two editable by name; the Scintilla-keys and plugin tabs are not this application's to edit)
 - [ ] Style Configurator (per-language colors and fonts)
 - [x] Dark Mode / light theme switching (View → Dark Mode; System/Light/Dark preference applied at startup and persisted)
 - [ ] Localization (~90 interface languages)
@@ -193,7 +193,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Record, stop, and playback macros (typing and the recordable Edit-menu commands replay caret-relative; caret movement and find-panel operations are not recorded yet)
 - [x] Run a macro multiple times / until end of file (the reference's end-of-file heuristic loop)
 - [x] Save, edit, and delete recorded macros (saved macros persist in the settings store; re-saving a name replaces the entry, Clear Recorded Macros removes all)
-- [ ] Assign shortcuts to macros (the shortcut table is static per build)
+- [x] Assign shortcuts to macros (saved macros and saved Run-menu commands carry their shortcut in the settings, bound at startup and rebindable at run time through the Shortcut Mapper's Macro commands and User commands tabs, like the reference's macro and UserCommand accelerators in shortcuts.xml)
 - [x] Run menu: launch external commands (F5 prompt with the reference's `$(...)` variables, a command history, and commands saved by name into the menu; per-command shortcuts pending)
 
 ### Plugins

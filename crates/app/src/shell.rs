@@ -31,7 +31,7 @@ use gpui_kit::{
     component::status_bar::StatusBar,
     component::tab::{Tab, TabBar},
     component::tree::{TreeEntry, TreeEvent, TreeState, tree},
-    component::{ActiveTheme, GlobalState, Selectable, TitleBar, WindowExt},
+    component::{ActiveTheme, Disableable, GlobalState, Selectable, TitleBar, WindowExt},
     *,
 };
 
@@ -1461,12 +1461,29 @@ pub fn register_keybindings(
     }
 }
 
-/// Loads and installs a data-carrying action's chord at startup, the
-/// macro and run-command shortcuts' shape.
+/// Loads and installs a data-carrying action's chord at startup or while
+/// running, the macro and run-command shortcuts' shape.
 fn install_named_chord<A: Action>(chord: &str, action: A, cx: &mut App) {
     match KeyBinding::load(chord, Box::new(action), None, false, None, cx) {
         Ok(binding) => cx.bind_keys([binding]),
         Err(_) => eprintln!("ignored unparseable shortcut {chord:?}"),
+    }
+}
+
+/// Suppresses one already-installed chord: the keymap's shadow marker,
+/// bound later, takes the chord away from `identity`'s earlier binding —
+/// how a modified shortcut stops its old key immediately without a
+/// restart.
+fn unbind_chord(chord: &str, identity: &'static str, cx: &mut App) {
+    if let Ok(binding) = KeyBinding::load(
+        chord,
+        Box::new(Unbind(SharedString::from(identity))),
+        None,
+        false,
+        None,
+        cx,
+    ) {
+        cx.bind_keys([binding]);
     }
 }
 
@@ -1481,19 +1498,299 @@ fn effective_chord(entry: &ShortcutEntry, shortcuts: &ShortcutPreferences) -> Op
     }
 }
 
-/// The entries the Shortcut Mapper shows for `filter`: those whose label
-/// or binding contains the text, case-insensitively; an empty filter
-/// shows the whole table.
-fn filtered_shortcuts(filter: &str) -> Vec<&'static ShortcutEntry> {
+/// The entries the Shortcut Mapper shows for `filter`, with the row's
+/// index into [`SHELL_SHORTCUTS`]: the mapper's selection needs the table
+/// position, not the filtered position, so a changed filter keeps the
+/// selection stable.
+fn filtered_shortcut_rows(filter: &str) -> Vec<(usize, &'static ShortcutEntry)> {
     let needle = filter.trim().to_lowercase();
     SHELL_SHORTCUTS
         .iter()
-        .filter(|entry| {
+        .enumerate()
+        .filter(|(_, entry)| {
             needle.is_empty()
                 || entry.label.to_lowercase().contains(&needle)
                 || entry.binding.contains(&needle)
         })
         .collect()
+}
+
+/// A modifier checkbox of the shortcut edit card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModifierKind {
+    Ctrl,
+    Alt,
+    Shift,
+}
+
+/// The Shortcut Mapper's tabs, the reference's first three: Menu commands,
+/// Macro commands, and User commands. The reference's Scintilla-keys and
+/// plugin-command tabs need engine-internal and plugin bindings this
+/// application does not own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapperTab {
+    /// The shell binding table, the reference's "Menu commands" tab.
+    Menu,
+    /// The saved macros, the reference's "Macro commands" tab.
+    Macros,
+    /// The saved Run-menu commands, the reference's "User commands" tab.
+    UserCommands,
+}
+
+impl MapperTab {
+    /// The tab bar's label.
+    fn label(self) -> &'static str {
+        match self {
+            MapperTab::Menu => "Menu commands",
+            MapperTab::Macros => "Macro commands",
+            MapperTab::UserCommands => "User commands",
+        }
+    }
+}
+
+/// A row of the Shortcut Mapper: which tab, and which list index — the
+/// [`SHELL_SHORTCUTS`] table for [`MapperTab::Menu`], the saved-macro list
+/// for [`MapperTab::Macros`], the saved-run-command list for
+/// [`MapperTab::UserCommands`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapperRow {
+    tab: MapperTab,
+    index: usize,
+}
+
+/// The keys the shortcut edit card offers, the reference's named-key
+/// dropdown: display name and the chord segment the keybinding layer
+/// parses. The first entry is the reference's "None", the cleared
+/// shortcut.
+const NAMED_KEYS: &[(&str, &str)] = &[
+    ("None", ""),
+    ("Backspace", "backspace"),
+    ("Tab", "tab"),
+    ("Enter", "enter"),
+    ("Esc", "escape"),
+    ("Spacebar", "space"),
+    ("Page up", "pageup"),
+    ("Page down", "pagedown"),
+    ("End", "end"),
+    ("Home", "home"),
+    ("Left", "left"),
+    ("Up", "up"),
+    ("Right", "right"),
+    ("Down", "down"),
+    ("INS", "insert"),
+    ("DEL", "delete"),
+    ("0", "0"),
+    ("1", "1"),
+    ("2", "2"),
+    ("3", "3"),
+    ("4", "4"),
+    ("5", "5"),
+    ("6", "6"),
+    ("7", "7"),
+    ("8", "8"),
+    ("9", "9"),
+    ("A", "a"),
+    ("B", "b"),
+    ("C", "c"),
+    ("D", "d"),
+    ("E", "e"),
+    ("F", "f"),
+    ("G", "g"),
+    ("H", "h"),
+    ("I", "i"),
+    ("J", "j"),
+    ("K", "k"),
+    ("L", "l"),
+    ("M", "m"),
+    ("N", "n"),
+    ("O", "o"),
+    ("P", "p"),
+    ("Q", "q"),
+    ("R", "r"),
+    ("S", "s"),
+    ("T", "t"),
+    ("U", "u"),
+    ("V", "v"),
+    ("W", "w"),
+    ("X", "x"),
+    ("Y", "y"),
+    ("Z", "z"),
+    ("F1", "f1"),
+    ("F2", "f2"),
+    ("F3", "f3"),
+    ("F4", "f4"),
+    ("F5", "f5"),
+    ("F6", "f6"),
+    ("F7", "f7"),
+    ("F8", "f8"),
+    ("F9", "f9"),
+    ("F10", "f10"),
+    ("F11", "f11"),
+    ("F12", "f12"),
+];
+
+/// The keys the reference's `Shortcut::isValid` gates: letters, digits,
+/// spacebar, backspace, and enter type text, so a shortcut on them needs
+/// the Ctrl or Alt modifier or the chord would fire mid-typing.
+fn key_needs_modifier(key: &str) -> bool {
+    let single_char = key.len() == 1;
+    single_char || key == "space" || key == "backspace" || key == "enter"
+}
+
+/// The shortcut edit card's validity rule, the reference's `isValid`: a key
+/// that types text needs Ctrl or Alt; every other named key stands alone;
+/// the None key is always valid (it clears the shortcut).
+fn edit_is_valid(key: &str, ctrl: bool, alt: bool) -> bool {
+    !key_needs_modifier(key) || ctrl || alt
+}
+
+/// Composes the modifiers and the key segment into the chord the binding
+/// table stores, like "ctrl-alt-shift-p". The None key yields no chord at
+/// all: the command's shortcut is cleared.
+fn compose_chord(ctrl: bool, alt: bool, shift: bool, key: &str) -> Option<String> {
+    if key.is_empty() {
+        return None;
+    }
+    let mut chord = String::new();
+    if ctrl {
+        chord.push_str("ctrl-");
+    }
+    if alt {
+        chord.push_str("alt-");
+    }
+    if shift {
+        chord.push_str("shift-");
+    }
+    chord.push_str(key);
+    Some(chord)
+}
+
+/// Splits a chord back into modifiers and the trailing key segment, the
+/// inverse of [`compose_chord`]. Modifier order in a stored chord does not
+/// matter; an unrecognized segment joins the key (so `ctrl--` keeps its
+/// minus key).
+fn decompose_chord(chord: &str) -> (bool, bool, bool, String) {
+    let mut ctrl = false;
+    let mut alt = false;
+    let mut shift = false;
+    let mut rest = chord;
+    loop {
+        if let Some(tail) = rest.strip_prefix("ctrl-") {
+            ctrl = true;
+            rest = tail;
+        } else if let Some(tail) = rest.strip_prefix("alt-") {
+            alt = true;
+            rest = tail;
+        } else if let Some(tail) = rest.strip_prefix("shift-") {
+            shift = true;
+            rest = tail;
+        } else {
+            break;
+        }
+    }
+    (ctrl, alt, shift, rest.to_string())
+}
+
+/// The chord a mapper row currently runs with: the shell table's effective
+/// chord, or the saved list's assigned shortcut. `None` means no shortcut
+/// at all.
+fn row_chord(
+    row: MapperRow,
+    shortcuts: &ShortcutPreferences,
+    macros: &[MacroEntry],
+    run_commands: &[RunCommandEntry],
+) -> Option<String> {
+    match row.tab {
+        MapperTab::Menu => SHELL_SHORTCUTS
+            .get(row.index)
+            .and_then(|entry| effective_chord(entry, shortcuts)),
+        MapperTab::Macros => macros
+            .get(row.index)
+            .and_then(|entry| entry.shortcut.clone().filter(|chord| !chord.is_empty())),
+        MapperTab::UserCommands => run_commands
+            .get(row.index)
+            .and_then(|entry| entry.shortcut.clone().filter(|chord| !chord.is_empty())),
+    }
+}
+
+/// Every chord the three mapper tabs currently assign, with its row and
+/// the label of its owner — the conflict check's world.
+fn assigned_chords(
+    shortcuts: &ShortcutPreferences,
+    macros: &[MacroEntry],
+    run_commands: &[RunCommandEntry],
+) -> Vec<(MapperRow, String, String)> {
+    let mut all: Vec<(MapperRow, String, String)> = SHELL_SHORTCUTS
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            effective_chord(entry, shortcuts).map(|chord| {
+                (
+                    MapperRow {
+                        tab: MapperTab::Menu,
+                        index,
+                    },
+                    chord,
+                    entry.label.to_string(),
+                )
+            })
+        })
+        .collect();
+    all.extend(macros.iter().enumerate().filter_map(|(index, entry)| {
+        entry
+            .shortcut
+            .clone()
+            .filter(|chord| !chord.is_empty())
+            .map(|chord| {
+                (
+                    MapperRow {
+                        tab: MapperTab::Macros,
+                        index,
+                    },
+                    chord,
+                    entry.name.clone(),
+                )
+            })
+    }));
+    all.extend(
+        run_commands
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| {
+                entry
+                    .shortcut
+                    .clone()
+                    .filter(|chord| !chord.is_empty())
+                    .map(|chord| {
+                        (
+                            MapperRow {
+                                tab: MapperTab::UserCommands,
+                                index,
+                            },
+                            chord,
+                            entry.name.clone(),
+                        )
+                    })
+            }),
+    );
+    all
+}
+
+/// Whether `chord` is already assigned to another row, the live warning
+/// behind the reference's "CONFLICT FOUND!": the row being edited keeps
+/// its own chord without warning, everything else with the same chord
+/// warns. The conflicting owner's label comes back for display.
+fn chord_conflict(
+    chord: &str,
+    owner: Option<MapperRow>,
+    shortcuts: &ShortcutPreferences,
+    macros: &[MacroEntry],
+    run_commands: &[RunCommandEntry],
+) -> Option<String> {
+    assigned_chords(shortcuts, macros, run_commands)
+        .into_iter()
+        .find(|(row, assigned, _)| assigned == chord && Some(*row) != owner)
+        .map(|(_, _, label)| label)
 }
 
 /// The binding string as the Shortcut Mapper displays it: "ctrl-shift-tab"
@@ -1613,6 +1910,33 @@ fn describe_replace_skip(reason: ReplaceSkip) -> &'static str {
 /// bigger documents keep their open-time census until the next save so a
 /// keystroke never costs a full scan.
 const CENSUS_INLINE_LIMIT: usize = 200_000;
+
+/// The shortcut edit card's state: the row being edited and the chord
+/// being composed for it, the reference's ShortcutMapperSubDlg.
+#[derive(Clone)]
+struct ShortcutEdit {
+    /// The row being edited.
+    target: MapperRow,
+    /// Whether the name field is editable (macros and run commands rename;
+    /// menu commands are fixed).
+    name_editable: bool,
+    /// The Ctrl modifier checkbox.
+    ctrl: bool,
+    /// The Alt modifier checkbox.
+    alt: bool,
+    /// The Shift modifier checkbox.
+    shift: bool,
+    /// The chosen key's chord segment; "" is the None key, which clears
+    /// the shortcut.
+    key: String,
+}
+
+impl ShortcutEdit {
+    /// The chord being composed, if the key is not None.
+    fn chord(&self) -> Option<String> {
+        compose_chord(self.ctrl, self.alt, self.shift, &self.key)
+    }
+}
 
 /// A document opened in the editor, with the format metadata needed to save
 /// it back the way it was read.
@@ -2377,6 +2701,17 @@ pub struct AppShell {
     path_input: Entity<InputState>,
     /// The Shortcut Mapper's filter box.
     shortcut_filter_input: Entity<InputState>,
+    /// The Shortcut Mapper's active tab.
+    mapper_tab: MapperTab,
+    /// The row selected in the Shortcut Mapper, by tab and list index.
+    mapper_selection: Option<MapperRow>,
+    /// The shortcut edit card open over the Shortcut Mapper: the
+    /// reference's ShortcutMapperSubDlg (Ctrl/Alt/Shift, a named key, a
+    /// live conflict warning).
+    shortcut_edit: Option<ShortcutEdit>,
+    /// The edit card's name field (macros and run commands rename; menu
+    /// commands show their fixed label).
+    shortcut_name_input: Entity<InputState>,
     goto_input: Entity<InputState>,
     split_input: Entity<InputState>,
     count_input: Entity<InputState>,
@@ -2517,6 +2852,7 @@ impl AppShell {
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("File path"));
         let shortcut_filter_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter commands or keys"));
+        let shortcut_name_input = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
         let goto_input = cx.new(|cx| InputState::new(window, cx).placeholder("Line number"));
         let split_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Characters per line"));
@@ -2592,6 +2928,10 @@ impl AppShell {
             menu_bar,
             path_input,
             shortcut_filter_input,
+            mapper_tab: MapperTab::Menu,
+            mapper_selection: None,
+            shortcut_edit: None,
+            shortcut_name_input,
             goto_input,
             split_input,
             count_input,
@@ -6795,7 +7135,303 @@ impl AppShell {
         self.shortcut_filter_input.update(cx, |state, cx| {
             state.set_value(String::new(), window, cx);
         });
+        self.mapper_tab = MapperTab::Menu;
+        self.mapper_selection = None;
+        self.shortcut_edit = None;
         self.dialog = Some(DialogKind::ShortcutMapper);
+        cx.notify();
+    }
+
+    /// Switches the Shortcut Mapper's tab, dropping the selection (the
+    /// indices belong to one list) and any edit card.
+    fn mapper_select_tab(&mut self, tab: MapperTab, cx: &mut Context<Self>) {
+        self.mapper_tab = tab;
+        self.mapper_selection = None;
+        self.shortcut_edit = None;
+        cx.notify();
+    }
+
+    /// Selects one row of the mapper's active tab.
+    fn mapper_select_row(&mut self, row: MapperRow, cx: &mut Context<Self>) {
+        self.mapper_selection = Some(row);
+        cx.notify();
+    }
+
+    /// The selected row's display name, for the edit card's name field.
+    fn mapper_row_name(&self, row: MapperRow) -> String {
+        match row.tab {
+            MapperTab::Menu => SHELL_SHORTCUTS
+                .get(row.index)
+                .map(|entry| entry.label.to_string())
+                .unwrap_or_default(),
+            MapperTab::Macros => self
+                .preferences
+                .automation
+                .macros
+                .get(row.index)
+                .map(|entry| entry.name.clone())
+                .unwrap_or_default(),
+            MapperTab::UserCommands => self
+                .preferences
+                .automation
+                .run_commands
+                .get(row.index)
+                .map(|entry| entry.name.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Opens the edit card over the selected row, the reference's
+    /// ShortcutMapperSubDlg: the current chord decomposes into the
+    /// modifier checkboxes and the named key.
+    fn mapper_start_modify(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.mapper_selection else {
+            return;
+        };
+        let current = row_chord(
+            row,
+            &self.preferences.shortcuts,
+            &self.preferences.automation.macros,
+            &self.preferences.automation.run_commands,
+        );
+        let (ctrl, alt, shift, key) = decompose_chord(current.as_deref().unwrap_or_default());
+        let name_editable = !matches!(row.tab, MapperTab::Menu);
+        let name = self.mapper_row_name(row);
+        self.shortcut_name_input.update(cx, |state, cx| {
+            state.set_value(name, window, cx);
+        });
+        self.shortcut_edit = Some(ShortcutEdit {
+            target: row,
+            name_editable,
+            ctrl,
+            alt,
+            shift,
+            key,
+        });
+        cx.notify();
+    }
+
+    /// Toggles one modifier checkbox of the open edit card, live-updating
+    /// the conflict warning like the reference's dialog.
+    fn mapper_toggle_modifier(&mut self, modifier: ModifierKind, cx: &mut Context<Self>) {
+        let Some(edit) = self.shortcut_edit.as_mut() else {
+            return;
+        };
+        match modifier {
+            ModifierKind::Ctrl => edit.ctrl = !edit.ctrl,
+            ModifierKind::Alt => edit.alt = !edit.alt,
+            ModifierKind::Shift => edit.shift = !edit.shift,
+        }
+        cx.notify();
+    }
+
+    /// Picks one named key of the open edit card.
+    fn mapper_pick_key(&mut self, key: String, cx: &mut Context<Self>) {
+        let Some(edit) = self.shortcut_edit.as_mut() else {
+            return;
+        };
+        edit.key = key;
+        cx.notify();
+    }
+
+    /// Cancels the edit card without applying anything.
+    fn mapper_cancel_edit(&mut self, cx: &mut Context<Self>) {
+        self.shortcut_edit = None;
+        cx.notify();
+    }
+
+    /// Applies the open edit card: the composed chord binds immediately (a
+    /// later binding wins, so no restart is needed), the old chord unbinds
+    /// through the keymap's shadow marker, and the override persists —
+    /// the reference's accelerator refresh on OK.
+    fn mapper_apply_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.shortcut_edit.clone() else {
+            return;
+        };
+        // The reference's isValid: a text-typing key without Ctrl or Alt
+        // cannot be a shortcut.
+        if !edit_is_valid(&edit.key, edit.ctrl, edit.alt) {
+            report_problem(
+                "Shortcut",
+                "This key needs the Ctrl or Alt modifier to be a shortcut.",
+                window,
+                cx,
+            );
+            return;
+        }
+        let new_chord = edit.chord();
+        let old_chord = row_chord(
+            edit.target,
+            &self.preferences.shortcuts,
+            &self.preferences.automation.macros,
+            &self.preferences.automation.run_commands,
+        );
+        if new_chord == old_chord && !edit.name_editable {
+            // Nothing changed; the reference's dialog closes the same way.
+            self.shortcut_edit = None;
+            cx.notify();
+            return;
+        }
+        let name_field: String = self
+            .shortcut_name_input
+            .read(cx)
+            .value()
+            .as_ref()
+            .to_string();
+        let trimmed_name = name_field.trim();
+        match edit.target.tab {
+            MapperTab::Menu => {
+                let Some(entry) = SHELL_SHORTCUTS.get(edit.target.index) else {
+                    return;
+                };
+                let identity = entry.identity();
+                // The old chord must stop working: a later binding of the
+                // keymap's shadow marker suppresses the earlier one.
+                if old_chord != new_chord
+                    && let Some(old) = &old_chord
+                {
+                    unbind_chord(old, identity, cx);
+                }
+                match &new_chord {
+                    Some(chord) => {
+                        if entry.install(chord, cx) {
+                            let _ = self.preferences.shortcuts.set(identity, chord);
+                        } else {
+                            report_problem(
+                                "Shortcut",
+                                "That key combination is not understood on this platform.",
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                    }
+                    // The None key clears the shortcut, the reference's
+                    // disabled accelerator.
+                    None => self.preferences.shortcuts.clear_command(identity),
+                }
+            }
+            MapperTab::Macros => {
+                let Some(macro_entry) = self
+                    .preferences
+                    .automation
+                    .macros
+                    .get_mut(edit.target.index)
+                else {
+                    return;
+                };
+                if trimmed_name.is_empty() {
+                    report_problem("Shortcut", "The macro name must not be empty.", window, cx);
+                    return;
+                }
+                macro_entry.name = trimmed_name.to_string();
+                if old_chord != new_chord
+                    && let Some(old) = &old_chord
+                {
+                    unbind_chord(old, <PlaybackNamedMacro as Action>::name_for_type(), cx);
+                }
+                match &new_chord {
+                    Some(chord) => install_named_chord(
+                        chord,
+                        PlaybackNamedMacro {
+                            name: trimmed_name.to_string(),
+                        },
+                        cx,
+                    ),
+                    None => macro_entry.shortcut = None,
+                }
+                macro_entry.shortcut = new_chord.clone();
+                self.refresh_menus(cx);
+            }
+            MapperTab::UserCommands => {
+                let Some(command) = self
+                    .preferences
+                    .automation
+                    .run_commands
+                    .get_mut(edit.target.index)
+                else {
+                    return;
+                };
+                if trimmed_name.is_empty() {
+                    report_problem(
+                        "Shortcut",
+                        "The command name must not be empty.",
+                        window,
+                        cx,
+                    );
+                    return;
+                }
+                command.name = trimmed_name.to_string();
+                if old_chord != new_chord
+                    && let Some(old) = &old_chord
+                {
+                    unbind_chord(old, <ExecuteRunCommand as Action>::name_for_type(), cx);
+                }
+                match &new_chord {
+                    Some(chord) => install_named_chord(
+                        chord,
+                        ExecuteRunCommand {
+                            name: trimmed_name.to_string(),
+                        },
+                        cx,
+                    ),
+                    None => command.shortcut = None,
+                }
+                command.shortcut = new_chord.clone();
+                self.refresh_menus(cx);
+            }
+        }
+        self.persist_preferences();
+        self.shortcut_edit = None;
+        cx.notify();
+    }
+
+    /// Clears the selected row's shortcut, the reference's Clear button:
+    /// the chord unbinds immediately and the empty override persists, so
+    /// startup does not install it again.
+    fn mapper_clear_row(&mut self, cx: &mut Context<Self>) {
+        let Some(row) = self.mapper_selection else {
+            return;
+        };
+        let old_chord = row_chord(
+            row,
+            &self.preferences.shortcuts,
+            &self.preferences.automation.macros,
+            &self.preferences.automation.run_commands,
+        );
+        match row.tab {
+            MapperTab::Menu => {
+                let Some(entry) = SHELL_SHORTCUTS.get(row.index) else {
+                    return;
+                };
+                let identity = entry.identity();
+                if let Some(old) = &old_chord {
+                    unbind_chord(old, identity, cx);
+                }
+                self.preferences.shortcuts.clear_command(identity);
+            }
+            MapperTab::Macros => {
+                let Some(macro_entry) = self.preferences.automation.macros.get_mut(row.index)
+                else {
+                    return;
+                };
+                if let Some(old) = &old_chord {
+                    unbind_chord(old, <PlaybackNamedMacro as Action>::name_for_type(), cx);
+                }
+                macro_entry.shortcut = None;
+            }
+            MapperTab::UserCommands => {
+                let Some(command) = self.preferences.automation.run_commands.get_mut(row.index)
+                else {
+                    return;
+                };
+                if let Some(old) = &old_chord {
+                    unbind_chord(old, <ExecuteRunCommand as Action>::name_for_type(), cx);
+                }
+                command.shortcut = None;
+            }
+        }
+        self.persist_preferences();
         cx.notify();
     }
 
@@ -9916,42 +10552,298 @@ impl AppShell {
                 ))
                 .into_any_element()],
             Some(DialogKind::ShortcutMapper) => {
-                let shortcuts = &self.preferences.shortcuts;
-                let rows: Vec<AnyElement> = filtered_shortcuts(
-                    self.shortcut_filter_input.read(cx).value().as_ref(),
-                )
-                .into_iter()
-                .map(|entry| {
-                    // The effective chord: the override the Shortcut Mapper
-                    // or a hand-edited settings file named, else the
-                    // default; a cleared command shows no chord at all.
-                    let binding = match effective_chord(entry, shortcuts) {
-                        Some(chord) => pretty_binding(&chord),
-                        None => String::new(),
+                // The reference's tabs: Menu commands, Macro commands,
+                // User commands — the Scintilla-keys and plugin tabs own
+                // engine-internal and plugin bindings this application
+                // does not control.
+                if let Some(edit) = self.shortcut_edit.clone() {
+                    // The ShortcutMapperSubDlg card: the reference's
+                    // Ctrl/Alt/Shift checkboxes, the named-key picker, the
+                    // live conflict warning, OK and Cancel.
+                    let conflict = match edit.chord() {
+                        Some(chord) => chord_conflict(
+                            chord.as_str(),
+                            Some(edit.target),
+                            &self.preferences.shortcuts,
+                            &self.preferences.automation.macros,
+                            &self.preferences.automation.run_commands,
+                        ),
+                        None => None,
                     };
-                    div()
+                    let modifier = |id: &'static str,
+                                    label: &'static str,
+                                    kind: ModifierKind,
+                                    checked: bool|
+                     -> AnyElement {
+                        Checkbox::new(id)
+                            .label(label)
+                            .checked(checked)
+                            .on_click(cx.listener(move |this, picked: &bool, _, cx| {
+                                if *picked {
+                                    this.mapper_toggle_modifier(kind, cx);
+                                }
+                            }))
+                            .into_any_element()
+                    };
+                    let keys: Vec<AnyElement> = NAMED_KEYS
+                        .iter()
+                        .map(|(name, segment)| {
+                            let selected = *segment == edit.key;
+                            let picked = segment.to_string();
+                            div()
+                                .id(format!("edit-key-{name}"))
+                                .px_2()
+                                .py_1()
+                                .text_size(px(12.))
+                                .rounded_md()
+                                .bg(if selected {
+                                    cx.theme().accent
+                                } else {
+                                    cx.theme().button_secondary
+                                })
+                                .hover(|style| style.opacity(0.8))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.mapper_pick_key(picked.clone(), cx);
+                                }))
+                                .child(*name)
+                                .into_any_element()
+                        })
+                        .collect();
+                    let name_row = div()
                         .flex()
-                        .justify_between()
-                        .gap_4()
-                        .px_2()
-                        .py_1()
-                        .text_size(px(13.))
-                        .child(entry.label)
-                        .child(div().text_color(cx.theme().muted).child(binding))
-                        .into_any_element()
-                })
-                .collect();
-                vec![
-                    bordered(Input::new(&self.shortcut_filter_input).into_any_element()),
-                    div()
-                        .id("shortcut-list")
-                        .max_h(px(360.))
-                        .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .children(rows)
-                        .into_any_element(),
-                ]
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .child(if edit.name_editable {
+                                    "Name".to_string()
+                                } else {
+                                    format!("Name: {}", self.mapper_row_name(edit.target))
+                                }),
+                        );
+                    let name_row = if edit.name_editable {
+                        name_row.child(bordered(
+                            Input::new(&self.shortcut_name_input).into_any_element(),
+                        ))
+                    } else {
+                        name_row
+                    };
+                    vec![
+                        name_row.into_any_element(),
+                        div()
+                            .flex()
+                            .gap_4()
+                            .children(vec![
+                                modifier("edit-ctrl", "Ctrl", ModifierKind::Ctrl, edit.ctrl),
+                                modifier("edit-alt", "Alt", ModifierKind::Alt, edit.alt),
+                                modifier(
+                                    "edit-shift",
+                                    "Shift",
+                                    ModifierKind::Shift,
+                                    edit.shift,
+                                ),
+                            ])
+                            .into_any_element(),
+                        div()
+                            .id("edit-key-grid")
+                            .flex()
+                            .flex_wrap()
+                            .gap_1()
+                            .max_h(px(140.))
+                            .overflow_y_scroll()
+                            .children(keys)
+                            .into_any_element(),
+                        div()
+                            .text_size(px(12.))
+                            .child(match (&conflict, edit.chord()) {
+                                // The reference's two status lines: the
+                                // conflict warning and the disabled-
+                                // accelerator notice.
+                                (Some(owner), Some(_)) => format!("CONFLICT FOUND! ({owner})"),
+                                (None, None) => {
+                                    "This will remove shortcut from this command".to_string()
+                                }
+                                _ => String::new(),
+                            })
+                            .into_any_element(),
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                Button::new("edit-ok")
+                                    .label("OK")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.mapper_apply_edit(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("edit-cancel")
+                                    .label("Cancel")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.mapper_cancel_edit(cx);
+                                    })),
+                            )
+                            .into_any_element(),
+                    ]
+                } else {
+                    let shortcuts = &self.preferences.shortcuts;
+                    let tabs: Vec<AnyElement> = [
+                        MapperTab::Menu,
+                        MapperTab::Macros,
+                        MapperTab::UserCommands,
+                    ]
+                    .iter()
+                    .map(|tab| {
+                        let active = *tab == self.mapper_tab;
+                        div()
+                            .id(format!("mapper-tab-{:?}", tab))
+                            .px_3()
+                            .py_1()
+                            .text_size(px(12.))
+                            .rounded_md()
+                            .bg(if active {
+                                cx.theme().accent
+                            } else {
+                                cx.theme().button_secondary
+                            })
+                            .hover(|style| style.opacity(0.8))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.mapper_select_tab(*tab, cx);
+                            }))
+                            .child(tab.label())
+                            .into_any_element()
+                    })
+                    .collect();
+                    let row = |id: String,
+                               row: MapperRow,
+                               label: String,
+                               chord: Option<String>|
+                     -> AnyElement {
+                        let selected = self.mapper_selection == Some(row);
+                        div()
+                            .id(id)
+                            .flex()
+                            .justify_between()
+                            .gap_4()
+                            .px_2()
+                            .py_1()
+                            .text_size(px(13.))
+                            .bg(if selected {
+                                cx.theme().accent
+                            } else {
+                                // Transparent keeps the rows invisible on
+                                // the panel background like the old rows.
+                                gpui::transparent_black()
+                            })
+                            .hover(|style| style.opacity(0.8))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.mapper_select_row(row, cx);
+                            }))
+                            .child(label)
+                            .child(
+                                div()
+                                    .text_color(cx.theme().muted)
+                                    .child(
+                                        chord
+                                            .as_deref()
+                                            .map(pretty_binding)
+                                            .unwrap_or_default(),
+                                    ),
+                            )
+                            .into_any_element()
+                    };
+                    let rows: Vec<AnyElement> = match self.mapper_tab {
+                        MapperTab::Menu => filtered_shortcut_rows(
+                            self.shortcut_filter_input.read(cx).value().as_ref(),
+                        )
+                        .into_iter()
+                        .map(|(index, entry)| {
+                            let chord = effective_chord(entry, shortcuts);
+                            row(
+                                format!("sm-row-{index}"),
+                                MapperRow {
+                                    tab: MapperTab::Menu,
+                                    index,
+                                },
+                                entry.label.to_string(),
+                                chord,
+                            )
+                        })
+                        .collect(),
+                        MapperTab::Macros => self
+                            .preferences
+                            .automation
+                            .macros
+                            .iter()
+                            .enumerate()
+                            .map(|(index, entry)| {
+                                row(
+                                    format!("sm-macro-{index}"),
+                                    MapperRow {
+                                        tab: MapperTab::Macros,
+                                        index,
+                                    },
+                                    entry.name.clone(),
+                                    entry.shortcut.clone().filter(|c| !c.is_empty()),
+                                )
+                            })
+                            .collect(),
+                        MapperTab::UserCommands => self
+                            .preferences
+                            .automation
+                            .run_commands
+                            .iter()
+                            .enumerate()
+                            .map(|(index, entry)| {
+                                row(
+                                    format!("sm-user-{index}"),
+                                    MapperRow {
+                                        tab: MapperTab::UserCommands,
+                                        index,
+                                    },
+                                    entry.name.clone(),
+                                    entry.shortcut.clone().filter(|c| !c.is_empty()),
+                                )
+                            })
+                            .collect(),
+                    };
+                    let has_selection = self.mapper_selection.is_some();
+                    vec![
+                        div().flex().gap_1().children(tabs).into_any_element(),
+                        bordered(Input::new(&self.shortcut_filter_input).into_any_element()),
+                        div()
+                            .id("shortcut-list")
+                            .max_h(px(360.))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .children(rows)
+                            .into_any_element(),
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                Button::new("sm-modify")
+                                    .label("Modify")
+                                    .disabled(!has_selection)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.mapper_start_modify(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("sm-clear")
+                                    .label("Clear")
+                                    .disabled(!has_selection)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.mapper_clear_row(cx);
+                                    })),
+                            )
+                            .into_any_element(),
+                    ]
+                }
             }
             Some(DialogKind::ExportSettings | DialogKind::ImportSettings) => {
                 let hint = match self.dialog {
@@ -11669,7 +12561,7 @@ mod tests {
 
     #[test]
     fn the_shortcut_table_lists_every_registered_binding() {
-        use super::{SHELL_SHORTCUTS, filtered_shortcuts};
+        use super::{SHELL_SHORTCUTS, filtered_shortcut_rows};
 
         // The table is the single source register_keybindings installs, so
         // every binding the platform sees is a row the mapper can show.
@@ -11679,19 +12571,37 @@ mod tests {
             SHELL_SHORTCUTS.len()
         );
         assert_eq!(
-            filtered_shortcuts("").len(),
+            filtered_shortcut_rows("").len(),
             SHELL_SHORTCUTS.len(),
             "an empty filter shows the whole table"
         );
 
-        // The filter matches labels case-insensitively and bindings raw.
-        let zoomed = filtered_shortcuts("ZOOM");
-        assert!(zoomed.iter().any(|entry| entry.label == "Zoom In"));
-        assert!(zoomed.iter().any(|entry| entry.label == "Zoom Out"));
-        assert!(zoomed.iter().all(|entry| entry.binding.starts_with("ctrl")));
+        // The filter matches labels case-insensitively and bindings raw,
+        // and the rows carry the table index the mapper's selection uses.
+        let zoomed = filtered_shortcut_rows("ZOOM");
+        assert!(zoomed.iter().any(|(_, entry)| entry.label == "Zoom In"));
+        assert!(zoomed.iter().any(|(_, entry)| entry.label == "Zoom Out"));
+        assert!(
+            zoomed
+                .iter()
+                .all(|(_, entry)| entry.binding.starts_with("ctrl"))
+        );
+        let zoom_index = zoomed
+            .iter()
+            .find(|(_, entry)| entry.label == "Zoom In")
+            .map(|(index, _)| *index)
+            .expect("Zoom In is bound");
+        assert_eq!(
+            SHELL_SHORTCUTS[zoom_index].label, "Zoom In",
+            "the row index points at the table entry"
+        );
 
-        let shifted = filtered_shortcuts("shift-f");
-        assert!(shifted.iter().any(|entry| entry.binding == "ctrl-shift-f"));
+        let shifted = filtered_shortcut_rows("shift-f");
+        assert!(
+            shifted
+                .iter()
+                .any(|(_, entry)| entry.binding == "ctrl-shift-f")
+        );
     }
 
     #[test]
@@ -11755,6 +12665,144 @@ mod tests {
             before,
             "two table rows would share one override key"
         );
+    }
+
+    #[test]
+    fn chords_compose_and_decompose_round_trip() {
+        use super::{compose_chord, decompose_chord};
+
+        // The none key clears, exactly the reference's disabled shortcut.
+        assert_eq!(compose_chord(true, false, false, ""), None);
+        assert_eq!(
+            compose_chord(false, true, false, "s").as_deref(),
+            Some("alt-s")
+        );
+        assert_eq!(
+            compose_chord(true, true, true, "p").as_deref(),
+            Some("ctrl-alt-shift-p")
+        );
+        assert_eq!(
+            compose_chord(false, false, false, "f5").as_deref(),
+            Some("f5"),
+            "function keys need no modifier"
+        );
+
+        let (ctrl, alt, shift, key) = decompose_chord("ctrl-alt-shift-p");
+        assert!((ctrl, alt, shift) == (true, true, true));
+        assert_eq!(key, "p");
+        let (ctrl, alt, shift, key) = decompose_chord("f9");
+        assert!((ctrl, alt, shift) == (false, false, false));
+        assert_eq!(key, "f9");
+        // Modifier order in a stored chord does not matter.
+        let (ctrl, alt, shift, key) = decompose_chord("shift-ctrl-a");
+        assert!((ctrl, alt, shift) == (true, false, true));
+        assert_eq!(key, "a");
+        // The minus key keeps its glyph, the zoom pair's chord.
+        let (ctrl, _, _, key) = decompose_chord("ctrl--");
+        assert!(ctrl);
+        assert_eq!(key, "-");
+    }
+
+    #[test]
+    fn text_typing_keys_need_ctrl_or_alt_like_the_reference() {
+        use super::edit_is_valid;
+
+        // The reference's isValid: letters, digits, space, backspace, and
+        // enter type text, so they need Ctrl or Alt.
+        assert!(!edit_is_valid("a", false, false));
+        assert!(!edit_is_valid("9", false, false), "no modifier at all");
+        assert!(edit_is_valid("a", true, false));
+        assert!(edit_is_valid("a", false, true));
+        assert!(!edit_is_valid("space", false, false));
+        assert!(!edit_is_valid("backspace", false, false));
+        assert!(!edit_is_valid("enter", false, false));
+        // Function and navigation keys stand alone, like the reference's
+        // remaining keys.
+        assert!(edit_is_valid("f5", false, false));
+        assert!(edit_is_valid("insert", false, false));
+        assert!(edit_is_valid("pageup", false, false));
+        // The None key clears the shortcut; always valid.
+        assert!(edit_is_valid("", false, false));
+    }
+
+    #[test]
+    fn every_named_key_chord_round_trips_through_the_table() {
+        use super::{NAMED_KEYS, compose_chord};
+
+        // A chord composed from any named key must parse for the settings
+        // validation shape: lowercase segments, nothing exotic.
+        for (name, segment) in NAMED_KEYS {
+            let Some(chord) = compose_chord(true, false, false, segment) else {
+                // The None entry.
+                assert_eq!(*name, "None");
+                continue;
+            };
+            npp_settings::validate_chord(&chord).unwrap_or_else(|error| {
+                panic!("the {name} chord {chord:?} must survive settings validation: {error}")
+            });
+        }
+    }
+
+    #[test]
+    fn conflicts_across_tabs_warn_and_own_chords_do_not() {
+        use super::{MapperRow, MapperTab, ShortcutPreferences, chord_conflict, row_chord};
+
+        // ctrl-s belongs to Save: assigning it elsewhere reports Save.
+        let save_row = MapperRow {
+            tab: MapperTab::Menu,
+            index: menu_index_of("Save"),
+        };
+        let default = ShortcutPreferences::default();
+        assert_eq!(
+            chord_conflict("ctrl-s", None, &default, &[], &[],).as_deref(),
+            Some("Save")
+        );
+        // The row being edited keeps its own chord without warning.
+        assert_eq!(
+            chord_conflict("ctrl-s", Some(save_row), &default, &[], &[]),
+            None,
+            "the owner's own chord is not a conflict"
+        );
+        assert_eq!(
+            row_chord(save_row, &default, &[], &[]).as_deref(),
+            Some("ctrl-s"),
+            "the table position resolves the row"
+        );
+
+        // Macro and user-command shortcuts join the conflict world.
+        let macros = [npp_settings::MacroEntry {
+            name: "trim".to_string(),
+            steps: Vec::new(),
+            shortcut: Some("ctrl-shift-9".to_string()),
+        }];
+        let commands = [npp_settings::RunCommandEntry {
+            name: "build".to_string(),
+            command: "make".to_string(),
+            shortcut: Some("ctrl-f6".to_string()),
+        }];
+        assert_eq!(
+            chord_conflict("ctrl-shift-9", None, &default, &macros, &commands).as_deref(),
+            Some("trim")
+        );
+        assert_eq!(
+            chord_conflict("ctrl-f6", None, &default, &macros, &commands).as_deref(),
+            Some("build")
+        );
+        // An unassigned chord conflicts with nothing.
+        assert_eq!(
+            chord_conflict("ctrl-alt-f7", None, &default, &macros, &commands),
+            None
+        );
+    }
+
+    /// The Shortcut Mapper's row for a menu command's label, for the
+    /// conflict tests.
+    fn menu_index_of(label: &str) -> usize {
+        use super::SHELL_SHORTCUTS;
+        SHELL_SHORTCUTS
+            .iter()
+            .position(|entry| entry.label == label)
+            .unwrap_or_else(|| panic!("{label} is bound"))
     }
 
     #[test]
