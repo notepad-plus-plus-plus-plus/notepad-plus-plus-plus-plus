@@ -1,144 +1,177 @@
-######## TextDetect — uchardet-compatible native library ########
+######## TextDetect — native character encoding detection ########
 #
-# Builds the Rust C ABI (cdylib + staticlib) via cargo and installs a
-# consumable package:
+# Builds the Rust native libraries via cargo and installs a consumable
+# package. Two shared objects are produced from one engine:
 #
-#   <prefix>/include/uchardet.h                  (#include <uchardet.h>)
-#   <prefix>/include/uchardet/uchardet.h         (#include <uchardet/uchardet.h>, upstream layout)
-#   <prefix>/lib/libuchardet.so.0.0.1 (+ .so.0, .so symlinks)   Linux
-#   <prefix>/bin/uchardet.dll + <prefix>/lib/uchardet.lib       Windows
-#   <prefix>/lib/libuchardet.a / uchardet_static.lib            static
-#   <prefix>/lib/cmake/TextDetect/TextDetectConfig.cmake              (TextDetect::TextDetect)
+#   libtextdetect  the PRIMARY native library: the textdetect_* C API
+#                  plus the uchardet_* compatibility symbols
+#                  (SONAME libtextdetect.so.0 / textdetect.dll)
+#
+#   libuchardet    the DROP-IN uchardet replacement: exactly upstream's
+#                  twelve uchardet_* symbols, upstream's SONAME
+#                  (libuchardet.so.0 / uchardet.dll)
+#
+# Installed layout:
+#
+#   <prefix>/include/textdetect.h               (#include <textdetect.h>)
+#   <prefix>/include/uchardet.h                 (#include <uchardet.h>)
+#   <prefix>/include/uchardet/uchardet.h        (upstream include layout)
+#   <prefix>/lib/libtextdetect.so.0.0.1 (+ .so.0, .so)      Linux
+#   <prefix>/lib/libuchardet.so.0.0.1  (+ .so.0, .so)       Linux
+#   <prefix>/lib/libtextdetect.a / libuchardet.a             static
+#   <prefix>/bin/textdetect.dll + <prefix>/lib/textdetect.lib   Windows
+#   <prefix>/bin/uchardet.dll   + <prefix>/lib/uchardet.lib     Windows
+#   <prefix>/lib/cmake/TextDetect/TextDetectConfig.cmake
+#       (TextDetect::TextDetect, TextDetect::TextDetectStatic,
+#        TextDetect::uchardet, TextDetect::uchardetStatic)
+#   <prefix>/lib/pkgconfig/textdetect.pc
 #   <prefix>/lib/pkgconfig/uchardet.pc
 #
 # Consumers only need find_package(TextDetect) — no Rust toolchain, no
 # knowledge of the workspace layout.
 #
 # Options:
-#   RUSTCED_BUILD_TESTS    build the C/C++ ABI test consumers (default ON)
-#   RUSTCED_BUILD_EXAMPLES build the example consumers (default OFF)
-#   RUSTCED_SHARED         link tests against the shared library (default ON)
+#   TEXTDETECT_BUILD_TESTS    build the C/C++ test consumers (default ON)
+#   TEXTDETECT_BUILD_EXAMPLES build the example consumers (default OFF)
+#   TEXTDETECT_SHARED         link tests against the shared libraries (default ON)
 #
 cmake_minimum_required(VERSION 3.16)
 
 project(TextDetect
     VERSION 0.1.0
-    DESCRIPTION "TextDetect — uchardet-compatible character encoding detection"
+    DESCRIPTION "TextDetect — character encoding detection with a uchardet-compatible C ABI"
     LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-set(RUSTCED_SOVERSION 0)   # matches upstream uchardet's SOVERSION
-set(RUSTCED_DRV_VERSION 0.0.1)  # real file version (project version)
+set(TEXTDETECT_SOVERSION 0)        # libtextdetect.so.0
+set(TEXTDETECT_UCHARDET_SOVERSION 0)  # matches upstream uchardet's SOVERSION
+set(TEXTDETECT_DRV_VERSION 0.0.1)  # real file version (project version)
 
-######## Find cargo and build the native library ########
+######## Find cargo and build the native libraries ########
 
 find_program(CARGO_EXECUTABLE NAMES cargo DOC "The cargo executable")
 if(NOT CARGO_EXECUTABLE)
     message(FATAL_ERROR
-        "cargo was not found. Building TextDetect's native library requires a \
-Rust toolchain; install one from https://rustup.rs or set CARGO_EXECUTABLE.")
+        "cargo was not found. Building TextDetect's native libraries \
+requires a Rust toolchain; install one from https://rustup.rs or set \
+CARGO_EXECUTABLE.")
 endif()
 
-set(RUSTCED_CARGO_TARGET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/target"
+set(TEXTDETECT_CARGO_TARGET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/target"
     CACHE PATH "Cargo target directory (must match CARGO_TARGET_DIR if you set that env var)")
 
-# One cargo invocation builds the cdylib and the staticlib.
-add_custom_target(rustced_native
-    COMMAND ${CARGO_EXECUTABLE} build --release -p ced-cabi
+# One cargo invocation builds both cdylibs and both staticlibs.
+add_custom_target(textdetect_native
+    COMMAND ${CARGO_EXECUTABLE} build --release
+        -p textdetect-capi -p uchardet-compat
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    COMMENT "Building TextDetect native library (cargo, release)"
+    COMMENT "Building TextDetect native libraries (cargo, release)"
     VERBATIM
     BYPRODUCTS
-        "${RUSTCED_CARGO_TARGET_DIR}/release/libuchardet.so"
-        "${RUSTCED_CARGO_TARGET_DIR}/release/libuchardet.a"
-        "${RUSTCED_CARGO_TARGET_DIR}/release/libuchardet.dylib"
-        "${RUSTCED_CARGO_TARGET_DIR}/release/uchardet.dll"
-        "${RUSTCED_CARGO_TARGET_DIR}/release/uchardet.dll.lib"
-        "${RUSTCED_CARGO_TARGET_DIR}/release/libuchardet.dll.a"
-        "${RUSTCED_CARGO_TARGET_DIR}/release/uchardet.lib"
-    VERBATIM)
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/libtextdetect.so"
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/libtextdetect.a"
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/textdetect.dll"
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/textdetect.dll.lib"
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/libtextdetect.dll.a"
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/textdetect.lib"
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/libuchardet.so"
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/libuchardet.a"
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/uchardet.dll"
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/uchardet.dll.lib"
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/libuchardet.dll.a"
+        "${TEXTDETECT_CARGO_TARGET_DIR}/release/uchardet.lib")
 
-# The cdylib's soname is libuchardet.so.0 (upstream-compatible); the
-# loader therefore looks for that name. Expose it in the cargo target
-# directory so in-tree test executables run without installation.
+# The cdylibs' sonames are libtextdetect.so.0 and libuchardet.so.0;
+# expose them in the cargo target directory so rpath-linked in-tree
+# test binaries resolve to OUR libraries (CI runners may carry a
+# system libuchardet that would otherwise satisfy the soname first).
 if(NOT WIN32)
-    add_custom_command(TARGET rustced_native POST_BUILD
+    add_custom_command(TARGET textdetect_native POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E create_symlink
+            "libtextdetect.so"
+            "${TEXTDETECT_CARGO_TARGET_DIR}/release/libtextdetect.so.0"
         COMMAND ${CMAKE_COMMAND} -E create_symlink
             "libuchardet.so"
-            "${RUSTCED_CARGO_TARGET_DIR}/release/libuchardet.so.0"
-        COMMENT "Exposing libuchardet.so.0 soname in the cargo target dir")
+            "${TEXTDETECT_CARGO_TARGET_DIR}/release/libuchardet.so.0"
+        COMMENT "Exposing sonames in the cargo target dir")
 endif()
 
-# Locate the artifacts produced by cargo for this platform.
-function(rustced_find_artifacts)
-    set(dir "${RUSTCED_CARGO_TARGET_DIR}/release")
-    set(RUSTCED_SHARED_LIB "" PARENT_SCOPE)
-    set(RUSTCED_IMPORT_LIB "" PARENT_SCOPE)
-    set(RUSTCED_STATIC_LIB "" PARENT_SCOPE)
-    set(RUSTCED_DLL "" PARENT_SCOPE)
-
+# Locate the artifacts produced by cargo for this platform, separately
+# for the primary (textdetect) and compatibility (uchardet) libraries.
+function(textdetect_find_artifacts prefix libname)
+    set(dir "${TEXTDETECT_CARGO_TARGET_DIR}/release")
+    set(shared "")
+    set(imp "")
+    set(static "")
+    set(dll "")
     if(WIN32)
-        if(EXISTS "${dir}/uchardet.dll")
-            set(RUSTCED_DLL "${dir}/uchardet.dll")
+        if(EXISTS "${dir}/${libname}.dll")
+            set(dll "${dir}/${libname}.dll")
         endif()
-        foreach(imp uchardet.dll.lib libuchardet.dll.a uchardet.lib)
-            if(EXISTS "${dir}/${imp}")
-                set(RUSTCED_IMPORT_LIB "${dir}/${imp}")
+        foreach(candidate ${libname}.dll.lib lib${libname}.dll.a ${libname}.lib)
+            if(EXISTS "${dir}/${candidate}")
+                set(imp "${dir}/${candidate}")
                 break()
             endif()
         endforeach()
-        # staticlib: uchardet.lib (MSVC) or libuchardet.a (GNU)
-        if(EXISTS "${dir}/uchardet.lib" AND NOT RUSTCED_IMPORT_LIB STREQUAL "${dir}/uchardet.lib")
-            set(RUSTCED_STATIC_LIB "${dir}/uchardet.lib")
-        elseif(EXISTS "${dir}/libuchardet.a")
-            set(RUSTCED_STATIC_LIB "${dir}/libuchardet.a")
+        # MSVC names the static library like the import library; a
+        # bare ${libname}.lib that is not the import library is the
+        # staticlib.
+        if(EXISTS "${dir}/${libname}.lib" AND NOT imp STREQUAL "${dir}/${libname}.lib")
+            set(static "${dir}/${libname}.lib")
+        elseif(EXISTS "${dir}/lib${libname}.a")
+            set(static "${dir}/lib${libname}.a")
         endif()
     else()
-        if(EXISTS "${dir}/libuchardet.so")
-            set(RUSTCED_SHARED_LIB "${dir}/libuchardet.so")
-        elseif(EXISTS "${dir}/libuchardet.dylib")
-            set(RUSTCED_SHARED_LIB "${dir}/libuchardet.dylib")
+        if(EXISTS "${dir}/lib${libname}.so")
+            set(shared "${dir}/lib${libname}.so")
+        elseif(EXISTS "${dir}/lib${libname}.dylib")
+            set(shared "${dir}/lib${libname}.dylib")
         endif()
-        if(EXISTS "${dir}/libuchardet.a")
-            set(RUSTCED_STATIC_LIB "${dir}/libuchardet.a")
+        if(EXISTS "${dir}/lib${libname}.a")
+            set(static "${dir}/lib${libname}.a")
         endif()
     endif()
-
-    set(RUSTCED_SHARED_LIB ${RUSTCED_SHARED_LIB} PARENT_SCOPE)
-    set(RUSTCED_IMPORT_LIB ${RUSTCED_IMPORT_LIB} PARENT_SCOPE)
-    set(RUSTCED_STATIC_LIB ${RUSTCED_STATIC_LIB} PARENT_SCOPE)
-    set(RUSTCED_DLL ${RUSTCED_DLL} PARENT_SCOPE)
+    set(${prefix}_SHARED_LIB "${shared}" PARENT_SCOPE)
+    set(${prefix}_IMPORT_LIB "${imp}" PARENT_SCOPE)
+    set(${prefix}_STATIC_LIB "${static}" PARENT_SCOPE)
+    set(${prefix}_DLL "${dll}" PARENT_SCOPE)
 endfunction()
 
-rustced_find_artifacts()
+textdetect_find_artifacts(TEXTDETECT textdetect)
+textdetect_find_artifacts(TEXTDETECT_UCHARDET uchardet)
 
-if(NOT RUSTCED_SHARED_LIB AND NOT RUSTCED_DLL AND NOT RUSTCED_STATIC_LIB)
+if(NOT TEXTDETECT_SHARED_LIB AND NOT TEXTDETECT_DLL AND NOT TEXTDETECT_STATIC_LIB
+    AND NOT TEXTDETECT_UCHARDET_SHARED_LIB AND NOT TEXTDETECT_UCHARDET_DLL
+    AND NOT TEXTDETECT_UCHARDET_STATIC_LIB)
     # Artifacts not built yet (fresh checkout): they appear after the
-    # rustced_native target builds. The install rules and test targets
-    # below use generator expressions / build-order dependencies, so a
-    # plain `cmake --build` followed by re-running this script works.
+    # textdetect_native target builds. The install rules and test
+    # targets below use build-order dependencies, so a plain
+    # `cmake --build` followed by a re-run of this script works.
     message(STATUS
-        "TextDetect native artifacts not present yet; they will be built by \
-the 'rustced_native' target. Re-run cmake after building if tests fail \
-to configure.")
+        "TextDetect native artifacts not present yet; they will be \
+built by the 'textdetect_native' target. Re-run cmake after building \
+if tests fail to configure.")
 endif()
 
 ######## Interface library for in-tree consumers ########
 
 # Header-only interface target; the library to link is chosen per
 # consumer below.
-add_library(rustced_headers INTERFACE)
-target_include_directories(rustced_headers INTERFACE
+add_library(textdetect_headers INTERFACE)
+target_include_directories(textdetect_headers INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 ######## Install rules ########
 
-# Headers: both the upstream-style <uchardet/uchardet.h> include path
-# (what an existing uchardet consumer uses) and the top-level
-# <uchardet.h> convenience path.
+# Headers: the primary <textdetect.h>, plus the uchardet
+# compatibility header at both the top-level <uchardet.h> path and the
+# upstream-style <uchardet/uchardet.h> path.
+install(FILES include/textdetect.h
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES include/uchardet.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES include/uchardet.h
@@ -147,51 +180,78 @@ install(FILES include/uchardet.h
 # Libraries. On Linux/macOS the versioned shared-library layout is
 # created here (real file + soname symlink + dev symlink); on Windows
 # the DLL goes to bin/ and the import library to lib/.
-if(RUSTCED_SHARED_LIB OR RUSTCED_DLL)
+function(textdetect_install_shared libname soversion drv_version
+                                   shared_lib import_lib dll)
+    if(NOT shared_lib AND NOT dll)
+        return()
+    endif()
     if(WIN32)
-        install(FILES ${RUSTCED_DLL} DESTINATION ${CMAKE_INSTALL_BINDIR})
-        install(FILES ${RUSTCED_IMPORT_LIB}
+        install(FILES ${dll} DESTINATION ${CMAKE_INSTALL_BINDIR})
+        install(FILES ${import_lib}
             DESTINATION ${CMAKE_INSTALL_LIBDIR}
-            RENAME uchardet.lib)   # upstream-compatible import library name
+            RENAME ${libname}.lib)
     else()
-        set(_real "${CMAKE_CURRENT_BINARY_DIR}/install-lib/libuchardet.so.${RUSTCED_DRV_VERSION}")
-        add_custom_command(TARGET rustced_native POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory
-                "${CMAKE_CURRENT_BINARY_DIR}/install-lib"
+        set(_dir "${CMAKE_CURRENT_BINARY_DIR}/install-lib/${libname}")
+        add_custom_command(TARGET textdetect_native POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${_dir}"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${RUSTCED_CARGO_TARGET_DIR}/release/libuchardet.so" "${_real}"
+                "${TEXTDETECT_CARGO_TARGET_DIR}/release/lib${libname}.so"
+                "${_dir}/lib${libname}.so.${drv_version}"
             COMMAND ${CMAKE_COMMAND} -E create_symlink
-                "libuchardet.so.${RUSTCED_DRV_VERSION}"
-                "${CMAKE_CURRENT_BINARY_DIR}/install-lib/libuchardet.so.${RUSTCED_SOVERSION}"
+                "lib${libname}.so.${drv_version}"
+                "${_dir}/lib${libname}.so.${soversion}"
             COMMAND ${CMAKE_COMMAND} -E create_symlink
-                "libuchardet.so.${RUSTCED_SOVERSION}"
-                "${CMAKE_CURRENT_BINARY_DIR}/install-lib/libuchardet.so"
-            COMMENT "Preparing versioned libuchardet.so install layout")
-        install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/install-lib/"
+                "lib${libname}.so.${soversion}"
+                "${_dir}/lib${libname}.so"
+            COMMENT "Preparing versioned lib${libname}.so install layout")
+        install(DIRECTORY "${_dir}/"
             DESTINATION ${CMAKE_INSTALL_LIBDIR}
-            FILES_MATCHING PATTERN "libuchardet.so*")
+            FILES_MATCHING PATTERN "lib${libname}.so*")
+    endif()
+endfunction()
+
+textdetect_install_shared(textdetect
+    ${TEXTDETECT_SOVERSION} ${TEXTDETECT_DRV_VERSION}
+    "${TEXTDETECT_SHARED_LIB}" "${TEXTDETECT_IMPORT_LIB}" "${TEXTDETECT_DLL}")
+
+textdetect_install_shared(uchardet
+    ${TEXTDETECT_UCHARDET_SOVERSION} ${TEXTDETECT_DRV_VERSION}
+    "${TEXTDETECT_UCHARDET_SHARED_LIB}" "${TEXTDETECT_UCHARDET_IMPORT_LIB}"
+    "${TEXTDETECT_UCHARDET_DLL}")
+
+# Static libraries. On MSVC renamed to avoid colliding with the shared
+# import libraries.
+if(TEXTDETECT_STATIC_LIB)
+    if(WIN32)
+        install(FILES ${TEXTDETECT_STATIC_LIB}
+            DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME textdetect_static.lib)
+    else()
+        install(FILES ${TEXTDETECT_STATIC_LIB}
+            DESTINATION ${CMAKE_INSTALL_LIBDIR})
     endif()
 endif()
-
-if(RUSTCED_STATIC_LIB)
+if(TEXTDETECT_UCHARDET_STATIC_LIB)
     if(WIN32)
-        # Renamed to avoid colliding with the shared import library.
-        install(FILES ${RUSTCED_STATIC_LIB}
+        install(FILES ${TEXTDETECT_UCHARDET_STATIC_LIB}
             DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME uchardet_static.lib)
     else()
-        install(FILES ${RUSTCED_STATIC_LIB} DESTINATION ${CMAKE_INSTALL_LIBDIR})
+        install(FILES ${TEXTDETECT_UCHARDET_STATIC_LIB}
+            DESTINATION ${CMAKE_INSTALL_LIBDIR})
     endif()
 endif()
 
-# pkg-config file, upstream compatible. Generated at INSTALL time so
-# that `cmake --install --prefix ...` produces correct absolute paths
-# (the configure-time prefix may differ from the install-time one).
+# pkg-config files, generated at INSTALL time so that
+# `cmake --install --prefix ...` produces correct absolute paths (the
+# configure-time prefix may differ from the install-time one).
 install(CODE "
-    set(RUSTCED_PC_VERSION \"${PROJECT_VERSION}\")
-    set(RUSTCED_PC_LIBDIR \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}\")
-    set(RUSTCED_PC_INCLUDEDIR \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_INCLUDEDIR}\")
+    set(TEXTDETECT_PC_VERSION \"${PROJECT_VERSION}\")
+    set(TEXTDETECT_PC_LIBDIR \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}\")
+    set(TEXTDETECT_PC_INCLUDEDIR \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_INCLUDEDIR}\")
     file(MAKE_DIRECTORY
         \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/pkgconfig\")
+    configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/textdetect.pc.in\"
+        \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/pkgconfig/textdetect.pc\"
+        @ONLY)
     configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/uchardet.pc.in\"
         \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/pkgconfig/uchardet.pc\"
         @ONLY)
@@ -213,47 +273,74 @@ install(FILES
 
 ######## In-tree C/C++ test consumers ########
 
-option(RUSTCED_BUILD_TESTS "Build the C/C++ ABI test consumers" ON)
-option(RUSTCED_BUILD_EXAMPLES "Build the example consumers" OFF)
-option(RUSTCED_SHARED "Link tests against the shared library" ON)
+option(TEXTDETECT_BUILD_TESTS "Build the C/C++ test consumers" ON)
+option(TEXTDETECT_BUILD_EXAMPLES "Build the example consumers" OFF)
+option(TEXTDETECT_SHARED "Link tests against the shared libraries" ON)
 
-function(rustced_add_consumer target)
+# textdetect_add_consumer(<target> PRIMARY|UCHARDET <sources>...)
+function(textdetect_add_consumer target api)
     add_executable(${target} ${ARGN})
-    add_dependencies(${target} rustced_native)
-    target_link_libraries(${target} PRIVATE rustced_headers)
-    if(RUSTCED_SHARED AND (RUSTCED_SHARED_LIB OR RUSTCED_DLL))
+    add_dependencies(${target} textdetect_native)
+    target_link_libraries(${target} PRIVATE textdetect_headers)
+    if(api STREQUAL "UCHARDET")
+        set(_shared "${TEXTDETECT_UCHARDET_SHARED_LIB}")
+        set(_imp "${TEXTDETECT_UCHARDET_IMPORT_LIB}")
+        set(_static "${TEXTDETECT_UCHARDET_STATIC_LIB}")
+        set(_dll "${TEXTDETECT_UCHARDET_DLL}")
+    else()
+        set(_shared "${TEXTDETECT_SHARED_LIB}")
+        set(_imp "${TEXTDETECT_IMPORT_LIB}")
+        set(_static "${TEXTDETECT_STATIC_LIB}")
+        set(_dll "${TEXTDETECT_DLL}")
+    endif()
+    if(TEXTDETECT_SHARED AND (_shared OR _dll))
         if(WIN32)
-            target_link_libraries(${target} PRIVATE ${RUSTCED_IMPORT_LIB})
+            target_link_libraries(${target} PRIVATE ${_imp})
             # Run-time DLL lookup: put the DLL next to the executable.
             add_custom_command(TARGET ${target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${RUSTCED_DLL}" "$<TARGET_FILE_DIR:${target}>")
+                    "${_dll}" "$<TARGET_FILE_DIR:${target}>")
         else()
-            target_link_libraries(${target} PRIVATE ${RUSTCED_SHARED_LIB})
+            target_link_libraries(${target} PRIVATE ${_shared})
             set_target_properties(${target} PROPERTIES
-                BUILD_RPATH "${RUSTCED_CARGO_TARGET_DIR}/release")
+                BUILD_RPATH "${TEXTDETECT_CARGO_TARGET_DIR}/release")
         endif()
-    elseif(RUSTCED_STATIC_LIB)
-        target_link_libraries(${target} PRIVATE ${RUSTCED_STATIC_LIB})
+    elseif(_static)
+        target_link_libraries(${target} PRIVATE ${_static})
     else()
-        message(FATAL_ERROR "No TextDetect native library found; build rustced_native first.")
+        message(FATAL_ERROR
+            "No TextDetect native library found; build textdetect_native first.")
     endif()
 endfunction()
 
-if(RUSTCED_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/c-tests)
-    rustced_add_consumer(test_abi
+if(TEXTDETECT_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/c-tests)
+    # Primary textdetect_* API consumers.
+    textdetect_add_consumer(test_td PRIMARY
+        c-tests/test_td.c c-tests/samples.c c-tests/samples_table.c)
+    target_include_directories(test_td PRIVATE c-tests)
+    add_test(NAME td_c COMMAND test_td)
+
+    textdetect_add_consumer(test_td_cpp PRIMARY
+        c-tests/test_td.cpp c-tests/samples.c c-tests/samples_table.c)
+    target_include_directories(test_td_cpp PRIVATE c-tests)
+    add_test(NAME td_cpp COMMAND test_td_cpp)
+
+    # uchardet_* compatibility API consumers.
+    textdetect_add_consumer(test_abi UCHARDET
         c-tests/test_abi.c c-tests/samples.c c-tests/samples_table.c)
     target_include_directories(test_abi PRIVATE c-tests)
     add_test(NAME abi_c COMMAND test_abi)
 
-    rustced_add_consumer(test_abi_cpp
+    textdetect_add_consumer(test_abi_cpp UCHARDET
         c-tests/test_abi.cpp c-tests/samples.c c-tests/samples_table.c)
     target_include_directories(test_abi_cpp PRIVATE c-tests)
     add_test(NAME abi_cpp COMMAND test_abi_cpp)
     enable_testing()
 endif()
 
-if(RUSTCED_BUILD_EXAMPLES)
-    rustced_add_consumer(rustced_example_c examples/c/minimal.c)
-    rustced_add_consumer(rustced_example_cpp examples/cpp/minimal.cpp)
+if(TEXTDETECT_BUILD_EXAMPLES)
+    textdetect_add_consumer(textdetect_example_c PRIMARY examples/c/minimal.c)
+    textdetect_add_consumer(textdetect_example_cpp PRIMARY examples/cpp/minimal.cpp)
+    textdetect_add_consumer(textdetect_example_uchardet UCHARDET
+        examples/c/uchardet_compat.c)
 endif()

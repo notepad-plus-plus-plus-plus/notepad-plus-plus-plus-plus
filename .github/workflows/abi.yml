@@ -1,9 +1,11 @@
-name: C ABI
+name: Native ABI
 
-# Native-library pipeline for the uchardet-compatible C ABI:
-#   - build the cdylib/staticlib (release)
-#   - verify the exported symbol set (exactly the 12 upstream symbols)
-#   - build & run the C and C++ consumers against the real shared library
+# Native-library pipeline for both C libraries:
+#   - build the cdylibs/staticlibs (release): libtextdetect (primary)
+#     and libuchardet (uchardet-compatible drop-in)
+#   - verify the exported symbol sets (24 + 12 symbols) and SONAMEs
+#   - build & run the C and C++ consumers against the real shared
+#     libraries, for both APIs
 #   - build upstream uchardet at the pinned revision and run the
 #     byte-exact ABI-level differential (synthetic + samples + corpus,
 #     all chunk schedules, weighting and lifecycle scenarios)
@@ -12,7 +14,7 @@ name: C ABI
 #   - package the release artifact
 #
 # The existing ci.yml (fmt/clippy/tests/release on Linux+Windows) is
-# unaffected; this workflow adds the C ABI surface on top.
+# unaffected; this workflow adds the native surface on top.
 
 on:
   push:
@@ -50,24 +52,34 @@ jobs:
           cargo --version
           cmake --version
 
-      - name: Rust workspace tests (engine + ABI crate)
+      - name: Rust workspace tests (engine + FFI + native wrappers)
         run: cargo test --workspace --all-targets
 
-      - name: Build the native library (release)
-        run: cargo build --release -p ced-cabi
+      - name: Build the native libraries (release)
+        run: cargo build --release -p textdetect-capi -p uchardet-compat
 
       # ----------------------------------------------------------------
-      # Exported symbol verification
+      # Exported symbol verification (Linux)
       # ----------------------------------------------------------------
       - name: Verify exported symbols (Linux)
         if: runner.os == 'Linux'
         run: |
-          nm -D --defined-only target/release/libuchardet.so | awk '{print $NF}' | sort > /tmp/exported.txt
-          grep -v '^#' crates/ced-cabi/symbols.txt | sed '/^$/d' | sort > /tmp/expected.txt
-          echo "Exported symbols:"
-          cat /tmp/exported.txt
-          diff /tmp/expected.txt /tmp/exported.txt
-          test "$(wc -l < /tmp/exported.txt)" -eq 12
+          # Primary library: textdetect_* (12) + uchardet_* compat (12).
+          nm -D --defined-only target/release/libtextdetect.so | awk '{print $NF}' | sort > /tmp/td_exported.txt
+          grep -v '^#' crates/textdetect-capi/symbols.txt | sed '/^$/d' | sort > /tmp/td_expected.txt
+          echo "libtextdetect.so exports:"
+          cat /tmp/td_exported.txt
+          diff /tmp/td_expected.txt /tmp/td_exported.txt
+          test "$(wc -l < /tmp/td_exported.txt)" -eq 24
+          readelf -d target/release/libtextdetect.so | grep -q 'SONAME.*libtextdetect.so.0' \
+            && echo "SONAME OK: libtextdetect.so.0"
+          # Compatibility library: exactly upstream's twelve symbols.
+          nm -D --defined-only target/release/libuchardet.so | awk '{print $NF}' | sort > /tmp/uc_exported.txt
+          grep -v '^#' crates/uchardet-compat/symbols.txt | sed '/^$/d' | sort > /tmp/uc_expected.txt
+          echo "libuchardet.so exports:"
+          cat /tmp/uc_exported.txt
+          diff /tmp/uc_expected.txt /tmp/uc_exported.txt
+          test "$(wc -l < /tmp/uc_exported.txt)" -eq 12
           readelf -d target/release/libuchardet.so | grep -q 'SONAME.*libuchardet.so.0' \
             && echo "SONAME OK: libuchardet.so.0"
 
@@ -94,16 +106,16 @@ jobs:
         shell: bash
         run: |
           cmake -S . -B build-package -DCMAKE_BUILD_TYPE=Release > /dev/null
-          cmake --build build-package --target rustced_native > /dev/null
-          cmake --install build-package --prefix staging/rustced > /dev/null
+          cmake --build build-package --target textdetect_native > /dev/null
+          cmake --install build-package --prefix staging/textdetect > /dev/null
           mkdir -p staging
-          cp README.md staging/rustced/README.md
+          cp README.md staging/textdetect/README.md
           echo "packaged $(find staging -type f -o -type l | wc -l) files"
 
       - name: Upload release artifact
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
-          name: rustced-native-${{ matrix.os }}
+          name: textdetect-native-${{ matrix.os }}
           path: staging/
           if-no-files-found: error

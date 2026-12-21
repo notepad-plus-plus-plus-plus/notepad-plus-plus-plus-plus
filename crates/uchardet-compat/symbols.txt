@@ -1,5 +1,5 @@
-# Exported symbols of the uchardet-compatible C ABI.
-# Keep in sync with crates/ced-cabi/src/lib.rs and upstream
+# Exported symbols of the uchardet-compatible C ABI (drop-in library).
+# Keep in sync with crates/uchardet-compat/src/lib.rs and upstream
 # uchardet's src/symbols.cmake (pinned revision
 # 06029ec3340cdf6bf9a6a537dafb3f39eda0560e).
 uchardet_new

@@ -1,30 +1,31 @@
 /* External C consumer of an installed TextDetect package.
  * Uses only the public header and the linked shared library. */
-#include <uchardet.h>
+#include <textdetect.h>
 #include <stdio.h>
 #include <string.h>
 
 int main(void)
 {
-    uchardet_t ud = uchardet_new();
+    textdetect_t td = textdetect_new();
     const char *text = "\xD0\xA3\xD1\x82\xD1\x80\xD0\xBE \xD0\xB2 \xD0\xBC\xD0\xB8\xD1\x80\xD0\xB5";
-    uchardet_handle_data(ud, text, strlen(text));
-    uchardet_data_end(ud);
+    textdetect_feed(td, text, strlen(text));
+    textdetect_finish(td);
 
-    if (strcmp(uchardet_get_charset(ud), "UTF-8") != 0) {
+    if (strcmp(textdetect_encoding(td, 0), "UTF-8") != 0) {
         fprintf(stderr, "consumer_c: expected UTF-8, got %s\n",
-                uchardet_get_charset(ud));
-        uchardet_delete(ud);
+                textdetect_encoding(td, 0));
+        textdetect_free(td);
         return 1;
     }
-    if (uchardet_get_n_candidates(ud) < 1 ||
-        uchardet_get_language(ud, 0) == NULL) {
+    if (textdetect_num_candidates(td) < 1 ||
+        textdetect_language(td, 0) == NULL) {
         fprintf(stderr, "consumer_c: expected a language candidate\n");
-        uchardet_delete(ud);
+        textdetect_free(td);
         return 1;
     }
-    printf("consumer_c OK: %s/%s %.4f\n", uchardet_get_encoding(ud, 0),
-           uchardet_get_language(ud, 0), uchardet_get_confidence(ud, 0));
-    uchardet_delete(ud);
+    printf("consumer_c OK: %s/%s %.4f (TextDetect %s)\n",
+           textdetect_encoding(td, 0), textdetect_language(td, 0),
+           textdetect_confidence(td, 0), textdetect_version());
+    textdetect_free(td);
     return 0;
 }

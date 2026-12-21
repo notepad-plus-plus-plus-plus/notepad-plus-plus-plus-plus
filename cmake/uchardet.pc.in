@@ -1,9 +1,9 @@
-libdir=@RUSTCED_PC_LIBDIR@
-includedir=@RUSTCED_PC_INCLUDEDIR@
+libdir=@TEXTDETECT_PC_LIBDIR@
+includedir=@TEXTDETECT_PC_INCLUDEDIR@
 
 Name: uchardet
-Description: TextDetect - uchardet-compatible character encoding detection (native C ABI)
-Version: @RUSTCED_PC_VERSION@
+Description: TextDetect - uchardet-compatible character encoding detection (drop-in native C ABI)
+Version: @TEXTDETECT_PC_VERSION@
 Requires:
 Libs: -L${libdir} -luchardet
 Cflags: -I${includedir}

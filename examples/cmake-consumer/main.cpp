@@ -1,19 +1,19 @@
 // External C++ consumer of an installed TextDetect package.
-#include <uchardet.h>
+#include <textdetect.h>
 #include <cstdio>
 #include <cstring>
 
 int main()
 {
-    uchardet_t ud = uchardet_new();
+    textdetect_t td = textdetect_new();
     const char *text = "\xEF\xBB\xBFstreaming via C++";
-    uchardet_handle_data(ud, text, 19);
-    uchardet_data_end(ud);
+    textdetect_feed(td, text, 19);
+    textdetect_finish(td);
 
-    const bool ok = std::strcmp(uchardet_get_charset(ud), "UTF-8") == 0
-        && uchardet_get_n_candidates(ud) == 1;
+    const bool ok = std::strcmp(textdetect_encoding(td, 0), "UTF-8") == 0
+        && textdetect_num_candidates(td) == 1;
     std::printf("consumer_cpp %s: %s\n", ok ? "OK" : "FAILED",
-                uchardet_get_charset(ud));
-    uchardet_delete(ud);
+                textdetect_encoding(td, 0));
+    textdetect_free(td);
     return ok ? 0 : 1;
 }

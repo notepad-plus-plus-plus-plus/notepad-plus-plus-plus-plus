@@ -1,15 +1,16 @@
-# Windows C-ABI pipeline (run by .github/workflows/abi.yml).
-# Requires: cargo (already built the release lib), cmake, git, MSVC.
+# Windows native-library pipeline (run by .github/workflows/abi.yml).
+# Requires: cargo (already built the release libs), cmake, git, MSVC.
 # Everything runs in this single pwsh process so that the MSVC
 # developer environment applies to all steps.
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
 $Pin = if ($env:UCHARDET_PIN) { $env:UCHARDET_PIN } else { '06029ec3340cdf6bf9a6a537dafb3f39eda0560e' }
-$Work = Join-Path ([System.IO.Path]::GetTempPath()) ("ced-abi-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
-$RcBin = Join-Path $Work 'rc'       # our library + binaries linked to it
+$Work = Join-Path ([System.IO.Path]::GetTempPath()) ("textdetect-abi-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$TcBin = Join-Path $Work 'tc'       # our primary library + binaries linked to it
+$UcBin = Join-Path $Work 'uc'       # our compat library + differential driver
 $UpBin = Join-Path $Work 'up'       # upstream oracle + its differential driver
-New-Item -ItemType Directory -Path $RcBin, $UpBin -Force | Out-Null
+New-Item -ItemType Directory -Path $TcBin, $UcBin, $UpBin -Force | Out-Null
 
 # ----------------------------------------------------------------------
 # MSVC developer environment (cl, link, dumpbin)
@@ -22,51 +23,88 @@ Enter-VsDevShell -VsInstallPath $vsPath -DevCmdArguments '-arch=x64' -SkipAutoma
 if (-not (Get-Command cl -ErrorAction SilentlyContinue)) { throw 'cl.exe not found' }
 
 # ----------------------------------------------------------------------
-# Exported symbols (dumpbin)
+# Exported symbols (dumpbin): both libraries
 # ----------------------------------------------------------------------
-Write-Host "== Verify exported symbols =="
-$dump = dumpbin /exports target\release\uchardet.dll | Out-String
-$exported = [regex]::Matches($dump, 'uchardet_\w+') | ForEach-Object { $_.Value } | Sort-Object -Unique
-$expected = (Get-Content crates\ced-cabi\symbols.txt) |
-    Where-Object { $_ -and -not $_.StartsWith('#') } | Sort-Object
-if (Compare-Object $expected $exported) {
-    throw "exported symbol mismatch`nexpected: $($expected -join ', ')`nexported: $($exported -join ', ')"
+function Assert-Exports($dll, $symbolsFile, $namePattern) {
+    $dump = dumpbin /exports $dll | Out-String
+    $exported = [regex]::Matches($dump, $namePattern) | ForEach-Object { $_.Value } | Sort-Object -Unique
+    $expected = (Get-Content $symbolsFile) |
+        Where-Object { $_ -and -not $_.StartsWith('#') } | Sort-Object
+    if (Compare-Object $expected $exported) {
+        throw "$dll exported symbol mismatch`nexpected: $($expected -join ', ')`nexported: $($exported -join ', ')"
+    }
+    Write-Host "$dll symbols OK ($($exported.Count))"
+    return $exported.Count
 }
-Write-Host "exported symbols OK ($($exported.Count)): $($exported -join ', ')"
 
-# Locate cargo's import library for the cdylib.
-$importLib = @('uchardet.dll.lib', 'libuchardet.dll.a') |
-    Where-Object { Test-Path (Join-Path 'target\release' $_) } |
-    ForEach-Object { Join-Path 'target\release' $_ } | Select-Object -First 1
-if (-not $importLib) { throw 'cdylib import library not found in target\release' }
-Write-Host "import library: $importLib"
+Write-Host "== Verify exported symbols =="
+# The primary DLL exports both symbol families; the compat DLL only
+# upstream's twelve.
+$tdCount = Assert-Exports 'target\release\textdetect.dll' 'crates\textdetect-capi\symbols.txt' '(?:textdetect|uchardet)_\w+'
+$ucCount = Assert-Exports 'target\release\uchardet.dll' 'crates\uchardet-compat\symbols.txt' 'uchardet_\w+'
+if ($tdCount -ne 24) { throw "textdetect.dll: expected 24 symbols, got $tdCount" }
+if ($ucCount -ne 12) { throw "uchardet.dll: expected 12 symbols, got $ucCount" }
 
-# Our DLL goes next to every binary linked against it.
-Copy-Item target\release\uchardet.dll $RcBin
+# Locate cargo's import libraries for the cdylibs.
+function Find-ImportLib($libname) {
+    $imp = @("$libname.dll.lib", "lib$libname.dll.a", "$libname.lib") |
+        Where-Object { Test-Path (Join-Path 'target\release' $_) } |
+        ForEach-Object { Join-Path 'target\release' $_ } | Select-Object -First 1
+    if (-not $imp) { throw "$libname import library not found in target\release" }
+    return $imp
+}
+$tdImport = Find-ImportLib 'textdetect'
+$ucImport = Find-ImportLib 'uchardet'
+Write-Host "import libraries: $tdImport , $ucImport"
+
+# Our DLLs go next to every binary linked against them.
+Copy-Item target\release\textdetect.dll $TcBin
+Copy-Item target\release\uchardet.dll $UcBin
 
 # Object-file directories (cl does not create them itself).
-New-Item -ItemType Directory -Path "$Work\c2", "$Work\d1", "$Work\d2" -Force | Out-Null
+New-Item -ItemType Directory -Path "$Work\c1", "$Work\c2", "$Work\c3", "$Work\c4", "$Work\d1", "$Work\d2" -Force | Out-Null
 
 # ----------------------------------------------------------------------
-# C and C++ consumers
+# C and C++ consumers: primary textdetect_* API
 # ----------------------------------------------------------------------
-Write-Host "== C consumer (cl) =="
+Write-Host "== Primary C consumer (cl, textdetect_* API) =="
+& cl /nologo /O2 /W3 `
+    /I include /I c-tests `
+    c-tests\test_td.c c-tests\samples.c c-tests\samples_table.c `
+    /Fe:"$TcBin\test_td.exe" /Fo:"$Work\c1\" /link /LIBPATH:target\release (Split-Path $tdImport -Leaf)
+if ($LASTEXITCODE) { throw 'primary C consumer build failed' }
+& "$TcBin\test_td.exe"
+if ($LASTEXITCODE) { throw 'primary C consumer tests failed' }
+
+Write-Host "== Primary C++ consumer (cl /EHsc) =="
+& cl /nologo /O2 /W3 /EHsc `
+    /I include /I c-tests `
+    c-tests\test_td.cpp c-tests\samples.c c-tests\samples_table.c `
+    /Fe:"$TcBin\test_td_cpp.exe" /Fo:"$Work\c2\" /link /LIBPATH:target\release (Split-Path $tdImport -Leaf)
+if ($LASTEXITCODE) { throw 'primary C++ consumer build failed' }
+& "$TcBin\test_td_cpp.exe"
+if ($LASTEXITCODE) { throw 'primary C++ consumer tests failed' }
+
+# ----------------------------------------------------------------------
+# C and C++ consumers: uchardet_* compatibility API
+# ----------------------------------------------------------------------
+Write-Host "== Compat C consumer (cl, uchardet_* API) =="
 & cl /nologo /O2 /W3 /wd4996 `
     /I include /I c-tests `
     c-tests\test_abi.c c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$RcBin\test_abi.exe" /Fo:"$Work\" /link /LIBPATH:target\release (Split-Path $importLib -Leaf)
-if ($LASTEXITCODE) { throw 'C consumer build failed' }
-& "$RcBin\test_abi.exe"
-if ($LASTEXITCODE) { throw 'C consumer tests failed' }
+    /Fe:"$UcBin\test_abi.exe" /Fo:"$Work\c3\" /link /LIBPATH:target\release (Split-Path $ucImport -Leaf)
+if ($LASTEXITCODE) { throw 'compat C consumer build failed' }
+& "$UcBin\test_abi.exe"
+if ($LASTEXITCODE) { throw 'compat C consumer tests failed' }
 
-Write-Host "== C++ consumer (cl /EHsc) =="
+Write-Host "== Compat C++ consumer (cl /EHsc) =="
 & cl /nologo /O2 /W3 /EHsc /wd4996 `
     /I include /I c-tests `
     c-tests\test_abi.cpp c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$RcBin\test_abi_cpp.exe" /Fo:"$Work\c2\" /link /LIBPATH:target\release (Split-Path $importLib -Leaf)
-if ($LASTEXITCODE) { throw 'C++ consumer build failed' }
-& "$RcBin\test_abi_cpp.exe"
-if ($LASTEXITCODE) { throw 'C++ consumer tests failed' }
+    /Fe:"$UcBin\test_abi_cpp.exe" /Fo:"$Work\c4\" /link /LIBPATH:target\release (Split-Path $ucImport -Leaf)
+if ($LASTEXITCODE) { throw 'compat C++ consumer build failed' }
+& "$UcBin\test_abi_cpp.exe"
+if ($LASTEXITCODE) { throw 'compat C++ consumer tests failed' }
 
 # ----------------------------------------------------------------------
 # Upstream oracle at the pinned revision
@@ -92,41 +130,41 @@ Copy-Item (Join-Path $oracleLib 'uchardet.dll') $UpBin
 Write-Host "== Differential: build both drivers =="
 & cl /nologo /O2 /w /I include /I c-tests `
     c-tests\differential_abi.c c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$RcBin\diff_rustced.exe" /Fo:"$Work\d1\" /link /LIBPATH:target\release (Split-Path $importLib -Leaf)
-if ($LASTEXITCODE) { throw 'differential (rustced) build failed' }
+    /Fe:"$UcBin\diff_textdetect.exe" /Fo:"$Work\d1\" /link /LIBPATH:target\release (Split-Path $ucImport -Leaf)
+if ($LASTEXITCODE) { throw 'differential (textdetect) build failed' }
 & cl /nologo /O2 /w /I "$Work\uchardet\src" /I c-tests `
     c-tests\differential_abi.c c-tests\samples.c c-tests\samples_table.c `
     /Fe:"$UpBin\diff_upstream.exe" /Fo:"$Work\d2\" /link /LIBPATH:"$oracleLib" uchardet.lib
 if ($LASTEXITCODE) { throw 'differential (upstream) build failed' }
 
-function Assert-DiffIdentical($name, [string[]]$rustcedOut, [string[]]$upstreamOut) {
-    if ($rustcedOut.Count -ne $upstreamOut.Count) {
-        throw "$name`: line count differs ($($rustcedOut.Count) vs $($upstreamOut.Count))"
+function Assert-DiffIdentical($name, [string[]]$tdOut, [string[]]$upstreamOut) {
+    if ($tdOut.Count -ne $upstreamOut.Count) {
+        throw "$name`: line count differs ($($tdOut.Count) vs $($upstreamOut.Count))"
     }
-    for ($i = 0; $i -lt $rustcedOut.Count; $i++) {
-        if ($rustcedOut[$i] -cne $upstreamOut[$i]) {
-            throw "$name`: line $($i+1) differs:`n  rustced : $($rustcedOut[$i])`n  upstream: $($upstreamOut[$i])"
+    for ($i = 0; $i -lt $tdOut.Count; $i++) {
+        if ($tdOut[$i] -cne $upstreamOut[$i]) {
+            throw "$name`: line $($i+1) differs:`n  textdetect: $($tdOut[$i])`n  upstream: $($upstreamOut[$i])"
         }
     }
-    Write-Host "$name`: IDENTICAL ($($rustcedOut.Count) lines)"
+    Write-Host "$name`: IDENTICAL ($($tdOut.Count) lines)"
 }
 
 Write-Host "== Differential: synthetic battery =="
-$synR = & "$RcBin\diff_rustced.exe" --synthetic
+$synT = & "$UcBin\diff_textdetect.exe" --synthetic
 $synU = & "$UpBin\diff_upstream.exe" --synthetic
-Assert-DiffIdentical 'synthetic' $synR $synU
+Assert-DiffIdentical 'synthetic' $synT $synU
 
 Write-Host "== Differential: encoding samples =="
-$smpR = & "$RcBin\diff_rustced.exe" --samples
+$smpT = & "$UcBin\diff_textdetect.exe" --samples
 $smpU = & "$UpBin\diff_upstream.exe" --samples
-Assert-DiffIdentical 'samples' $smpR $smpU
+Assert-DiffIdentical 'samples' $smpT $smpU
 
 Write-Host "== Differential: corpus (all chunk schedules) =="
 $files = Get-ChildItem crates\textdetect\tests\corpus -Recurse -File |
     Sort-Object FullName | ForEach-Object { $_.FullName }
-$corR = & "$RcBin\diff_rustced.exe" --files @files
+$corT = & "$UcBin\diff_textdetect.exe" --files @files
 $corU = & "$UpBin\diff_upstream.exe" --files @files
-Assert-DiffIdentical 'corpus' $corR $corU
+Assert-DiffIdentical 'corpus' $corT $corU
 
 # ----------------------------------------------------------------------
 # CMake install + external consumer
@@ -147,13 +185,16 @@ if ($LASTEXITCODE) { throw 'cmake install failed' }
 if ($LASTEXITCODE) { throw 'consumer configure failed' }
 & cmake --build "$Work\build-consumer" --config Release | Out-Null
 if ($LASTEXITCODE) { throw 'consumer build failed' }
-# Runtime DLL lookup: place the installed DLL next to the executables.
+# Runtime DLL lookup: place the installed DLLs next to the executables.
+Copy-Item (Join-Path $prefix 'bin\textdetect.dll') "$Work\build-consumer\Release\textdetect.dll"
 Copy-Item (Join-Path $prefix 'bin\uchardet.dll') "$Work\build-consumer\Release\uchardet.dll"
-& "$Work\build-consumer\Release\rustced_consumer_c.exe"
-if ($LASTEXITCODE) { throw 'C consumer failed' }
-& "$Work\build-consumer\Release\rustced_consumer_cpp.exe"
-if ($LASTEXITCODE) { throw 'C++ consumer failed' }
+& "$Work\build-consumer\Release\textdetect_consumer_c.exe"
+if ($LASTEXITCODE) { throw 'primary C consumer failed' }
+& "$Work\build-consumer\Release\textdetect_consumer_cpp.exe"
+if ($LASTEXITCODE) { throw 'primary C++ consumer failed' }
+& "$Work\build-consumer\Release\textdetect_consumer_uchardet.exe"
+if ($LASTEXITCODE) { throw 'compat C consumer failed' }
 & ctest --test-dir "$Work\build-consumer" -C Release --output-on-failure
 if ($LASTEXITCODE) { throw 'consumer ctest failed' }
 
-Write-Host 'ALL WINDOWS ABI CHECKS PASSED'
+Write-Host 'ALL WINDOWS NATIVE CHECKS PASSED'

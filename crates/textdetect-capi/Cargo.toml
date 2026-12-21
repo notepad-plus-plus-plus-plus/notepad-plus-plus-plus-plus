@@ -1,0 +1,30 @@
+[package]
+name = "textdetect-capi"
+description = "Primary native C library of TextDetect (libtextdetect.so / textdetect.dll): the textdetect_* C API plus the uchardet_* compatibility symbols over the same engine"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["ffi", "encoding", "charsets", "textdetect", "cdylib"]
+categories = ["text-processing", "external-ffi-bindings"]
+# Thin `#[no_mangle]` wrapper layer: all logic lives in `textdetect-ffi`
+# (and ultimately in the safe `textdetect` engine). This crate and the
+# FFI layer are the only places in the workspace with `unsafe` code.
+
+[lib]
+# The primary native library: consumers link with `-ltextdetect`
+# (libtextdetect.so.0 / textdetect.dll + textdetect.lib).
+name = "textdetect"
+crate-type = ["cdylib", "staticlib"]
+
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+textdetect = { path = "../textdetect", version = "0.1.0" }
+textdetect-ffi = { path = "../textdetect-ffi", version = "0.1.0" }

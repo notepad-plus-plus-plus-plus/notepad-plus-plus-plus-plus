@@ -1,39 +1,42 @@
-// Minimal C++ consumer of TextDetect's uchardet-compatible C ABI.
+// Minimal C++ consumer of TextDetect's primary C API.
 //
 // Compile & link against the installed library, e.g.:
-//   c++ -I/usr/local/include examples/cpp/minimal.cpp -luchardet -o minimal
-#include <uchardet.h>
+//   c++ -I/usr/local/include examples/cpp/minimal.cpp -ltextdetect \
+//       -o minimal
+#include <textdetect.h>
 
 #include <cstdio>
 #include <memory>
 #include <string>
 
-struct UchardetDelete {
-    void operator()(uchardet_t ud) const noexcept { uchardet_delete(ud); }
+struct TextDetectFree {
+    void operator()(textdetect_t td) const noexcept { textdetect_free(td); }
 };
-using Uchardet = std::unique_ptr<uchardet, UchardetDelete>;
+using Detector = std::unique_ptr<textdetect, TextDetectFree>;
 
 int main()
 {
-    Uchardet ud(uchardet_new());
+    Detector td(textdetect_new());
 
     const std::string bytes =
         "\xEF\xBB\xBF"          // UTF-8 BOM
         "Hello, \xD0\xBC\xD0\xB8\xD1\x80!"; // мир
 
-    uchardet_handle_data(ud.get(), bytes.data(), bytes.size());
-    uchardet_data_end(ud.get());
+    textdetect_feed(td.get(), bytes.data(), bytes.size());
+    textdetect_finish(td.get());
 
     // Copy the strings out immediately: returned pointers stay valid
-    // only until the next mutating call (see docs/c-abi.md).
-    const std::string encoding(uchardet_get_charset(ud.get()));
-    const size_t n = uchardet_get_n_candidates(ud.get());
+    // only until the next mutating call (see the header docs).
+    const std::string encoding(textdetect_encoding(td.get(), 0));
+    const size_t n = textdetect_num_candidates(td.get());
 
-    std::printf("detected %s (%zu candidates)\n", encoding.c_str(), n);
+    std::printf("detected %s (%zu candidates, TextDetect %s)\n",
+                encoding.c_str(), n, textdetect_version());
     for (size_t i = 0; i < n; ++i) {
-        const char *lang = uchardet_get_language(ud.get(), i);
-        std::printf("  %zu: %s %s %.2f\n", i, uchardet_get_encoding(ud.get(), i),
-                    lang ? lang : "-", uchardet_get_confidence(ud.get(), i));
+        const char *lang = textdetect_language(td.get(), i);
+        std::printf("  %zu: %s %s %.2f\n", i,
+                    textdetect_encoding(td.get(), i),
+                    lang ? lang : "-", textdetect_confidence(td.get(), i));
     }
     return encoding == "UTF-8" ? 0 : 1;
 }

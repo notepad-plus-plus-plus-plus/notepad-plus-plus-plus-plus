@@ -1,7 +1,17 @@
 [workspace]
 resolver = "2"
-members = ["crates/textdetect", "crates/ced-cabi"]
-default-members = ["crates/textdetect", "crates/ced-cabi"]
+members = [
+    "crates/textdetect",
+    "crates/textdetect-ffi",
+    "crates/textdetect-capi",
+    "crates/uchardet-compat",
+]
+default-members = [
+    "crates/textdetect",
+    "crates/textdetect-ffi",
+    "crates/textdetect-capi",
+    "crates/uchardet-compat",
+]
 
 # The Rust example consumer is a standalone project (it must show how an
 # external crate depends on textdetect), so it is excluded from the

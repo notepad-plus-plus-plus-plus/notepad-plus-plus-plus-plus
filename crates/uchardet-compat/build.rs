@@ -1,4 +1,4 @@
-//! Build script for the `uchardet` C ABI cdylib.
+//! Build script for the `uchardet` compatibility cdylib.
 //!
 //! Mirrors upstream uchardet's `src/symbols.cmake`: the shared library
 //! exports *exactly* the twelve public `uchardet_*` symbols and nothing
