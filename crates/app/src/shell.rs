@@ -2447,6 +2447,20 @@ impl AppShell {
         tab.census = census_for(tab.editor.read(cx).text());
         tab.stats = document_stats(tab.editor.read(cx).text());
 
+        // A file the operating system marks read-only loads as a read-only
+        // buffer, the reference's `isSysReadOnly` handling: the in-app
+        // Edit → Read-Only toggle can still be changed, but the disk
+        // attribute keeps refusing the save until it is cleared.
+        tab.read_only = tab
+            .document
+            .as_ref()
+            .is_some_and(|document| file_is_read_only(&document.path));
+        let editor = tab.editor.clone();
+        let read_only = tab.read_only;
+        editor.update(cx, |state, cx| {
+            state.set_readonly(read_only, cx);
+        });
+
         // The bookmarks the session remembered for this file come back with
         // the document; lines the file no longer has are dropped.
         self.restore_session_bookmarks(index, cx);
@@ -4972,6 +4986,24 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The reference's doSave refuses a read-only buffer before anything
+        // else, with the read-only flag seeded from the file's attribute at
+        // load time. The disk is checked again here so a file made read-only
+        // after it was opened fails the same way instead of deeper in the
+        // write.
+        if self.tabs[index].read_only || file_is_read_only(path) {
+            report_problem(
+                "Save Failed - File is Read-Only",
+                &format!(
+                    "\"{}\"\nThe file is read-only and cannot be saved.\n\
+                     Please remove read-only then save your file.",
+                    path.display()
+                ),
+                window,
+                cx,
+            );
+            return;
+        }
         let tab = &self.tabs[index];
         let (encoding, detection, selected, was_untitled) = match &tab.document {
             Some(document) => (
@@ -8694,6 +8726,15 @@ fn file_name_of(path: &Path) -> String {
 /// Name, Reveal in File Manager, Find in Files…, and Remove Root for root
 /// rows. The shell handle is downgraded per item; a released shell turns
 /// every entry into a no-op, like every weak listener in the shell.
+/// Whether the operating system marks `path` read-only: the Windows
+/// read-only attribute, or a file with no write permission. Missing files
+/// are writable, matching the save flow that creates them.
+fn file_is_read_only(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .map(|metadata| metadata.permissions().readonly())
+        .unwrap_or(false)
+}
+
 /// One history entry's single-line preview, cut at the first line break
 /// like the reference's fixed-width list view labels.
 fn clipboard_preview(entry: &str) -> String {
@@ -9263,7 +9304,7 @@ mod tests {
     // Explicit imports instead of `use super::*`: the glob would
     // transitively re-export `gpui_kit::*`, and combining that with the
     // test harness's own expansion blows past rustc's recursion limit.
-    use super::{CaseKind, LineEnding, Rope, TextOperation, parse_filter_globs};
+    use super::{CaseKind, LineEnding, Rope, TextOperation, file_is_read_only, parse_filter_globs};
 
     #[test]
     fn filter_globs_split_on_spaces_and_commas() {
@@ -9531,5 +9572,37 @@ mod tests {
             } => assert_eq!(columns, 42),
             other => panic!("unexpected macro command: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_write_protected_file_is_detected_from_its_attributes() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let path = dir.path().join("locked.txt");
+        std::fs::write(&path, "contents").expect("write");
+
+        assert!(
+            !file_is_read_only(&path),
+            "a normal writable file is not read-only"
+        );
+        assert!(
+            !file_is_read_only(&dir.path().join("missing.txt")),
+            "a missing file is writable, the save flow creates it"
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444))
+                .expect("strip the write bits");
+        }
+        #[cfg(windows)]
+        {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_readonly(true))
+                .expect("set the read-only attribute");
+        }
+        assert!(
+            file_is_read_only(&path),
+            "the operating system's read-only attribute is detected"
+        );
     }
 }

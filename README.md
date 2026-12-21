@@ -59,7 +59,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Read-only mode (Edit → Read-Only, per document, session-only)
 - [ ] Print and print preview (color printing, line numbers, header/footer options)
 - [ ] File association configuration
-- [ ] Document write-protection warnings on save
+- [x] Document write-protection on save (a file the operating system marks read-only loads as a read-only buffer like the reference's `isSysReadOnly` handling, and saving it refuses with the reference's message; the disk attribute is checked again at save time so a file made read-only while open fails the same way)
 
 ### Editing
 
