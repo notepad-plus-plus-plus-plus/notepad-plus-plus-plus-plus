@@ -66,8 +66,8 @@ use npp_settings::{
     BackupOnSave, BackupPreferences, BackupStore, CaseOp, DecimalSeparatorKind, LineEndingKind,
     LineEndingPreference, LineOp, LoadedSession, MACRO_STEPS_MAX, MACROS_MAX, MacroCommand,
     MacroEntry, MacroStep, Preferences, PreferencesStore, RUN_COMMANDS_MAX, RunCommandEntry,
-    SessionState, SessionStore, SnapshotDocument, SortModeKind, SortOrderKind, TabSpaceOp, TextOp,
-    ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
+    SessionState, SessionStore, SnapshotDocument, SortModeKind, SortOrderKind, StoredWindowBounds,
+    TabSpaceOp, TextOp, WindowMode, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
 
 use crate::char_panel;
@@ -1263,6 +1263,63 @@ fn launch_cursor_offset(cursor: LaunchCursor, rope: &Rope) -> usize {
             offset
         }
     }
+}
+
+/// Rounds a logical pixel to the nearest whole number, the precision the
+/// session's rectangle keeps. Pixels are `f32`s under the hood; the round
+/// trip through whole pixels cannot drift, only quantize, and a non-finite
+/// pixel falls back to zero.
+fn whole_pixel(value: Pixels) -> i32 {
+    let value = f64::from(value);
+    if value.is_finite() {
+        value.round() as i32
+    } else {
+        0
+    }
+}
+
+/// Converts the window's current placement into the session's whole-pixel
+/// copy, the reference's remembered window position. A degenerate
+/// rectangle — a zero-sized window, or dimensions that do not survive the
+/// whole-pixel rounding — is remembered as absent so the next start falls
+/// back to the centered default instead of opening a zero-sized window.
+fn stored_window_bounds(bounds: WindowBounds) -> Option<StoredWindowBounds> {
+    let mode = match bounds {
+        WindowBounds::Windowed(_) => WindowMode::Windowed,
+        WindowBounds::Maximized(_) => WindowMode::Maximized,
+        WindowBounds::Fullscreen(_) => WindowMode::Fullscreen,
+    };
+    let bounds = bounds.get_bounds();
+    let width = whole_pixel(bounds.size.width);
+    let height = whole_pixel(bounds.size.height);
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    Some(StoredWindowBounds {
+        mode,
+        origin_x: whole_pixel(bounds.origin.x),
+        origin_y: whole_pixel(bounds.origin.y),
+        width: width.unsigned_abs(),
+        height: height.unsigned_abs(),
+    })
+}
+
+/// The remembered placement as the window options the platform opens with:
+/// `None` means the session held nothing usable and the caller falls back
+/// to the centered default.
+pub fn restored_window_bounds(bounds: StoredWindowBounds) -> Option<WindowBounds> {
+    if !bounds.is_usable() {
+        return None;
+    }
+    let rectangle = Bounds {
+        origin: point(px(bounds.origin_x as f32), px(bounds.origin_y as f32)),
+        size: size(px(bounds.width as f32), px(bounds.height as f32)),
+    };
+    Some(match bounds.mode {
+        WindowMode::Windowed => WindowBounds::Windowed(rectangle),
+        WindowMode::Maximized => WindowBounds::Maximized(rectangle),
+        WindowMode::Fullscreen => WindowBounds::Fullscreen(rectangle),
+    })
 }
 
 /// The parsed state of the Function List panel for the tab it was
@@ -3578,8 +3635,13 @@ impl AppShell {
 
     /// Saves the final snapshot state and ends the application: buffers
     /// with unsaved work keep (or gain) a snapshot, so the next start
-    /// offers them back; saved work drops its snapshot.
-    fn handle_quit(&mut self, cx: &mut Context<Self>) {
+    /// offers them back; saved work drops its snapshot. The window's
+    /// placement is remembered in the session first, like the reference's
+    /// exit-time geometry save.
+    fn handle_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The window's placement is only readable while the window is still
+        // open, so it is captured here, before the session store is written.
+        self.session.window_bounds = stored_window_bounds(window.window_bounds());
         // The session store holds the open-tab list the next start
         // restores; refresh it from the current tabs before exiting so a
         // quit is never more stale than the last open or close.
@@ -7465,6 +7527,7 @@ impl AppShell {
             workspace_selected: self.session.workspace_selected.clone(),
             function_list_visible: self.function_list_visible,
             function_list_sort: self.function_list_sort,
+            window_bounds: self.session.window_bounds,
         };
         let limit = self.preferences.general.recent_files_limit;
         match SessionStore::at(&path).save(&session, limit) {
@@ -8870,7 +8933,7 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, action: &ConvertToEncoding, _, cx| {
                 this.convert_to_encoding(action.choice, cx)
             }))
-            .on_action(cx.listener(|this, _: &Quit, _, cx| this.handle_quit(cx)))
+            .on_action(cx.listener(|this, _: &Quit, window, cx| this.handle_quit(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleLineNumbers, window, cx| {
                 this.toggle_line_numbers(window, cx)
             }))
@@ -10050,6 +10113,98 @@ mod tests {
         let euro = Rope::from_str("a\u{20ac}b");
         assert_eq!(launch_cursor_offset(LaunchCursor::Position(2), &euro), 4);
         assert_eq!(launch_cursor_offset(LaunchCursor::Position(1), &euro), 1);
+    }
+
+    #[test]
+    fn window_placements_round_trip_through_the_session_copy() {
+        use gpui_kit::{Bounds, WindowBounds, point, px, size};
+
+        use super::{StoredWindowBounds, WindowMode, restored_window_bounds, stored_window_bounds};
+
+        let windowed = WindowBounds::Windowed(Bounds {
+            origin: point(px(10.), px(20.)),
+            size: size(px(800.), px(600.)),
+        });
+        let stored = stored_window_bounds(windowed).expect("a normal rectangle is remembered");
+        assert_eq!(
+            stored,
+            StoredWindowBounds {
+                mode: WindowMode::Windowed,
+                origin_x: 10,
+                origin_y: 20,
+                width: 800,
+                height: 600
+            }
+        );
+        assert_eq!(restored_window_bounds(stored), Some(windowed));
+
+        // Fractional pixels round to the nearest whole pixel (half away from
+        // zero, like f64::round); the session keeps the reference's
+        // integer-rectangle precision.
+        let fractional = WindowBounds::Windowed(Bounds {
+            origin: point(px(10.5), px(20.4)),
+            size: size(px(800.), px(600.)),
+        });
+        assert_eq!(
+            stored_window_bounds(fractional),
+            Some(StoredWindowBounds {
+                mode: WindowMode::Windowed,
+                origin_x: 11,
+                origin_y: 20,
+                width: 800,
+                height: 600
+            })
+        );
+
+        for (mode, bounds) in [
+            (
+                WindowMode::Maximized,
+                WindowBounds::Maximized(Bounds {
+                    origin: point(px(0.), px(0.)),
+                    size: size(px(1920.), px(1040.)),
+                }),
+            ),
+            (
+                WindowMode::Fullscreen,
+                WindowBounds::Fullscreen(Bounds {
+                    origin: point(px(-4.), px(-4.)),
+                    size: size(px(1366.), px(768.)),
+                }),
+            ),
+        ] {
+            let stored = stored_window_bounds(bounds).expect("the placement is remembered");
+            assert_eq!(stored.mode, mode);
+            assert_eq!(restored_window_bounds(stored), Some(bounds));
+        }
+    }
+
+    #[test]
+    fn degenerate_window_placements_are_forgotten() {
+        use gpui_kit::{Bounds, WindowBounds, point, px, size};
+
+        use super::{StoredWindowBounds, WindowMode, restored_window_bounds, stored_window_bounds};
+
+        // A zero-sized window is remembered as absent, so the next start
+        // centers the default window instead of opening nothing.
+        assert_eq!(
+            stored_window_bounds(WindowBounds::Windowed(Bounds {
+                origin: point(px(0.), px(0.)),
+                size: size(px(0.), px(600.)),
+            })),
+            None
+        );
+        // A rectangle that is all edge and no area is equally unusable
+        // coming back from the session file.
+        assert_eq!(
+            restored_window_bounds(StoredWindowBounds {
+                mode: WindowMode::Windowed,
+                origin_x: 0,
+                origin_y: 0,
+                width: 0,
+                height: 800
+            }),
+            None
+        );
     }
 
     #[test]
