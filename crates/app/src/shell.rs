@@ -10164,8 +10164,14 @@ mod tests {
         }
         #[cfg(windows)]
         {
-            std::fs::set_permissions(&path, std::fs::Permissions::from_readonly(true))
-                .expect("set the read-only attribute");
+            // `Permissions::from_readonly` is nightly-only; reading the
+            // current attributes and flipping the stable `set_readonly`
+            // switch works on every toolchain the CI can run.
+            let mut permissions = std::fs::metadata(&path)
+                .expect("read the attributes")
+                .permissions();
+            permissions.set_readonly(true);
+            std::fs::set_permissions(&path, permissions).expect("set the read-only attribute");
         }
         assert!(
             file_is_read_only(&path),
