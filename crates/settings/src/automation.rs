@@ -18,6 +18,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::SettingsError;
+use crate::shortcuts::validate_chord;
 
 /// The largest number of saved macros. Beyond this the record/save commands
 /// refuse instead of letting the settings file grow without bound.
@@ -85,11 +86,17 @@ impl AutomationPreferences {
                     macro_entry.steps.len(),
                 ));
             }
+            check_shortcut("automation.macros", index, macro_entry.shortcut.as_deref())?;
         }
 
         for (index, command) in self.run_commands.iter().enumerate() {
             check_name("automation.run_commands", index, &command.name)?;
             check_command("automation.run_commands", index, &command.command)?;
+            check_shortcut(
+                "automation.run_commands",
+                index,
+                command.shortcut.as_deref(),
+            )?;
         }
 
         for (index, entry) in self.run_history.iter().enumerate() {
@@ -148,6 +155,26 @@ fn check_command(field: &'static str, index: usize, command: &str) -> Result<(),
     Ok(())
 }
 
+/// A macro or run-command shortcut must be a well-formed chord: the same
+/// shape check the Shortcut Mapper's overrides use, reported against the
+/// owning list.
+fn check_shortcut(
+    field: &'static str,
+    index: usize,
+    shortcut: Option<&str>,
+) -> Result<(), SettingsError> {
+    let Some(chord) = shortcut else {
+        return Ok(());
+    };
+    if let Err(SettingsError::InvalidValue { problem, .. }) = validate_chord(chord) {
+        return Err(SettingsError::InvalidValue {
+            field,
+            problem: format!("entry {index}: {problem}"),
+        });
+    }
+    Ok(())
+}
+
 /// One saved macro: a display name and the steps it replays.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MacroEntry {
@@ -155,6 +182,11 @@ pub struct MacroEntry {
     pub name: String,
     /// The steps playback runs, in recording order.
     pub steps: Vec<MacroStep>,
+    /// The shortcut the Shortcut Mapper assigned this macro, like
+    /// `"ctrl-shift-9"` — the reference's macro list in `shortcuts.xml`
+    /// carries its accelerator. None means no shortcut is assigned.
+    #[serde(default)]
+    pub shortcut: Option<String>,
 }
 
 /// One command saved by name from the Run dialog.
@@ -165,6 +197,11 @@ pub struct RunCommandEntry {
     /// The command line, with `$(...)` variables unexpanded: expansion
     /// happens at execution time so the command tracks the active document.
     pub command: String,
+    /// The shortcut the Shortcut Mapper assigned this command, like the
+    /// reference's `UserCommand` list in `shortcuts.xml`. None means no
+    /// shortcut is assigned.
+    #[serde(default)]
+    pub shortcut: Option<String>,
 }
 
 /// One recorded macro step.
@@ -461,6 +498,7 @@ mod tests {
                     },
                 },
             ],
+            shortcut: None,
         };
 
         let document = toml::to_string(&entry).expect("serializes");
@@ -474,6 +512,7 @@ mod tests {
             macros: vec![MacroEntry {
                 name: "   ".to_string(),
                 steps: Vec::new(),
+                shortcut: None,
             }],
             ..AutomationPreferences::default()
         };
@@ -488,6 +527,7 @@ mod tests {
             run_commands: vec![RunCommandEntry {
                 name: "build".to_string(),
                 command: String::new(),
+                shortcut: None,
             }],
             ..AutomationPreferences::default()
         };
@@ -502,6 +542,7 @@ mod tests {
             .map(|index| MacroEntry {
                 name: format!("m{index}"),
                 steps: Vec::new(),
+                shortcut: None,
             })
             .collect();
         let automation = AutomationPreferences {
@@ -559,5 +600,62 @@ mod tests {
             document.contains("name = \"convert-endings\""),
             "{document}"
         );
+    }
+
+    #[test]
+    fn a_macro_shortcut_must_be_a_well_formed_chord() {
+        let automation = AutomationPreferences {
+            macros: vec![MacroEntry {
+                name: "trim".to_string(),
+                steps: Vec::new(),
+                shortcut: Some("Ctrl-S".to_string()),
+            }],
+            ..AutomationPreferences::default()
+        };
+        let error = automation.validate().expect_err("malformed chord rejected");
+        assert!(error.to_string().contains("automation.macros"));
+        assert!(error.to_string().contains("entry 0"), "{error}");
+
+        let automation = AutomationPreferences {
+            macros: vec![MacroEntry {
+                name: "trim".to_string(),
+                steps: Vec::new(),
+                shortcut: Some("ctrl-shift-9".to_string()),
+            }],
+            ..AutomationPreferences::default()
+        };
+        automation.validate().expect("a shaped chord is accepted");
+    }
+
+    #[test]
+    fn a_run_command_shortcut_must_be_a_well_formed_chord() {
+        let automation = AutomationPreferences {
+            run_commands: vec![RunCommandEntry {
+                name: "build".to_string(),
+                command: "make".to_string(),
+                shortcut: Some("ctrl alt x".to_string()),
+            }],
+            ..AutomationPreferences::default()
+        };
+        let error = automation.validate().expect_err("malformed chord rejected");
+        assert!(
+            error.to_string().contains("automation.run_commands"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn an_older_settings_file_without_shortcuts_still_loads() {
+        // The `shortcut` field is #[serde(default)]: an older file that
+        // predates Shortcut Mapper editing must load with None.
+        let document = r#"
+            name = "sort"
+            [[steps]]
+            kind = "replace-selection"
+            text = "x"
+        "#;
+        let entry: MacroEntry = toml::from_str(document).expect("older file loads");
+        assert_eq!(entry.name, "sort");
+        assert_eq!(entry.shortcut, None);
     }
 }

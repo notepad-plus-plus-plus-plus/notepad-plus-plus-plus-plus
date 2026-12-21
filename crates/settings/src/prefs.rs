@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationPreferences;
+use crate::completion::CompletionPreferences;
 use crate::error::SettingsError;
+use crate::shortcuts::ShortcutPreferences;
 
 /// Allowed inclusive range for [`EditorPreferences::font_size`], in points.
 pub const FONT_SIZE_MIN: f64 = 5.0;
@@ -54,6 +56,10 @@ pub struct Preferences {
     pub automation: AutomationPreferences,
     /// The Backup-on-save behaviour.
     pub backup: BackupPreferences,
+    /// The Shortcut Mapper's persisted overrides.
+    pub shortcuts: ShortcutPreferences,
+    /// Word-completion behaviour, the reference's Auto-Completion tab.
+    pub completion: CompletionPreferences,
 }
 
 impl Preferences {
@@ -68,6 +74,8 @@ impl Preferences {
         self.search.validate()?;
         self.automation.validate()?;
         self.backup.validate()?;
+        self.shortcuts.validate()?;
+        self.completion.validate()?;
         Ok(())
     }
 }
@@ -478,6 +486,8 @@ mod tests {
         assert_eq!(prefs.search.max_results, 10_000);
         assert!(prefs.automation.macros.is_empty());
         assert!(prefs.automation.run_commands.is_empty());
+        assert!(prefs.shortcuts.overrides.is_empty());
+        assert!(prefs.completion.auto_enabled);
     }
 
     #[test]

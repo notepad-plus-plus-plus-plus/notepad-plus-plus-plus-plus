@@ -82,6 +82,7 @@ pub use automation::{
     SortOrderKind, TabSpaceOp, TextOp,
 };
 pub use backup::{BackupStore, SNAPSHOT_TEXT_MAX, SnapshotDocument};
+pub use completion::{AUTOC_FROM_CHAR_MAX, AUTOC_FROM_CHAR_MIN, CompletionPreferences};
 pub use error::SettingsError;
 pub use paths::{user_backup_dir, user_config_dir, user_session_file, user_settings_file};
 pub use prefs::{
@@ -90,13 +91,16 @@ pub use prefs::{
     SNAPSHOT_INTERVAL_MIN, SearchMode, SearchPreferences, Theme, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
 pub use session::{LoadedSession, SessionState, SessionStore, StoredWindowBounds, WindowMode};
+pub use shortcuts::{SHORTCUT_CHORD_MAX, ShortcutPreferences, validate_chord};
 pub use store::{LoadedPreferences, PreferencesStore};
 
 mod automation;
 mod backup;
+mod completion;
 mod error;
 mod migrate;
 mod paths;
 mod prefs;
 mod session;
+mod shortcuts;
 mod store;
