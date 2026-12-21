@@ -96,6 +96,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Find dialog in the editor UI (current document, editor search panel: find, replace, whole word, match case; the panel is reachable through the Search and Replace actions)
 - [x] Find in Files in the editor UI (Search → Find in Files, with directory, filters, and match flags)
 - [x] Find Next / Find Previous (F3 / Shift+F3 with wrap-around; a selection seeds the search, and a miss reports transiently)
+- [x] Find All in Current Document (Search → Find All in Current Document: every match of the active search term — seeded from the selection or the caret's word like Find Next — lands in the bottom Find Result panel with its line; a click selects the match, capped like the Find in Files results)
 - [x] Incremental search (Ctrl+F opens the editor's search panel; matches update as the query is typed, with whole-word and match-case toggles)
 - [x] Replace and Replace All in the current document
 - [x] Count All in the current document (literal, case-insensitive term)
@@ -109,6 +110,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Go to line (Ctrl+G prompt)
 - [x] Go to matching brace (plus select both braces)
 - [x] Bookmarks: toggle, next/previous (wrapping), clear all, gutter marks
+- [x] Marked-line commands (Search → Bookmark: Cut Marked Lines and Copy Marked Lines put the bookmarked lines on the clipboard in document order, Remove Marked Lines deletes them, Remove Unmarked Lines keeps only them — survivors keep their marks, shifted up by the deletions in front — and Inverse Bookmark flips the mark on every line; the reference's Paste Overwrite-Marked-Lines pairing is pending clipboard line plumbing)
 - [x] Per-file bookmark persistence (bookmarked lines return with the file across sessions)
 
 ### Views and interface

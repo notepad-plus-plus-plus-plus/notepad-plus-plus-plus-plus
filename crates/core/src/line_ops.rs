@@ -639,3 +639,102 @@ mod tests {
         assert_eq!(move_lines_up(&text, 1, 1).to_string(), "b\na\r\nc\n");
     }
 }
+
+/// The marked lines' text, in document order, each with its own terminator,
+/// like the reference's Copy Marked Lines and Cut Marked Lines: what lands
+/// on the clipboard reads back line-per-line. `rows` are 0-based; out-of-
+/// range rows are skipped, and an empty or all-out-of-range set yields an
+/// empty string.
+pub fn collect_marked_lines_text(text: &Rope, rows: &[usize]) -> String {
+    let lines = collect_lines(text);
+    let last = lines.len().saturating_sub(1);
+    // Document order, not the caller's: a bookmark list stays sorted, and
+    // the copy must read back line-per-line either way.
+    let mut sorted: Vec<usize> = rows.iter().copied().filter(|row| *row <= last).collect();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut out = SegBuffer::new();
+    for row in sorted {
+        let (content, terminator) = &lines[row];
+        out.push_str(content);
+        if let Some(style) = terminator {
+            out.push_str(style.as_str());
+        } else {
+            // The final line without a terminator still copies as a line:
+            // the reference's cut of the unterminated last line puts the
+            // document's remaining ending on it.
+            out.push_str(fallback_style(&lines).as_str());
+        }
+    }
+    out.finish().to_string()
+}
+
+/// Deletes the named lines (0-based rows, any order, duplicates harmless),
+/// the reference's Remove Marked Lines and Remove Unmarked Lines: the
+/// survivors keep their order, and a document that ended with a terminator
+/// still ends with one unless every terminated line went away.
+pub fn delete_marked_lines(text: &Rope, rows: &[usize]) -> Rope {
+    reorder(text, |lines| {
+        let keep: std::collections::BTreeSet<usize> = rows
+            .iter()
+            .copied()
+            .filter(|row| *row < lines.len())
+            .collect();
+        Some(
+            (0..lines.len())
+                .filter(|index| !keep.contains(index))
+                .collect(),
+        )
+    })
+}
+
+#[cfg(test)]
+mod marked_tests {
+    use super::*;
+
+    fn rope(text: &str) -> Rope {
+        Rope::from_str(text)
+    }
+
+    #[test]
+    fn marked_lines_collect_in_document_order_with_their_endings() {
+        let text = rope("a\nb\nc\r\nd\n");
+        let collected = collect_marked_lines_text(&text, &[2, 3, 1]);
+        assert_eq!(
+            collected, "b\nc\r\nd\n",
+            "document order beats the row list's order"
+        );
+        assert_eq!(collect_marked_lines_text(&text, &[]), "");
+    }
+
+    #[test]
+    fn the_unterminated_last_line_collects_with_the_document_fallback() {
+        let text = rope("a\nb\nc");
+        assert_eq!(collect_marked_lines_text(&text, &[2]), "c\n");
+    }
+
+    #[test]
+    fn deleting_marked_rows_keeps_the_survivors_and_the_ending() {
+        let text = rope("a\nb\nc\nd\n");
+        let removed = delete_marked_lines(&text, &[0, 2]).to_string();
+        assert_eq!(removed, "b\nd\n");
+        // Removing every terminated row but the unterminated tail leaves
+        // the tail without inventing an ending for it.
+        let tail = rope("x\ny");
+        assert_eq!(delete_marked_lines(&tail, &[0]).to_string(), "y");
+    }
+
+    #[test]
+    fn removing_unmarked_rows_keeps_only_the_marked_ones() {
+        let text = rope("keep\nlose\nkeep too\nlose\n");
+        let kept = delete_marked_lines(&text, &[1, 3]).to_string();
+        assert_eq!(kept, "keep\nkeep too\n");
+    }
+
+    #[test]
+    fn out_of_range_rows_are_skipped_or_ignored() {
+        let text = rope("a\nb\n");
+        assert_eq!(collect_marked_lines_text(&text, &[9]), "");
+        assert_eq!(delete_marked_lines(&text, &[9]).to_string(), "a\nb\n");
+    }
+}

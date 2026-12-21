@@ -70,8 +70,9 @@ pub use error::DocumentError;
 pub use indent::{IndentUnit, decrease_indent, increase_indent, spaces_to_tabs, tabs_to_spaces};
 pub use line_ending::{LineEnding, LineEndingCensus};
 pub use line_ops::{
-    delete_lines, duplicate_lines, insert_blank_line_above, insert_blank_line_below, join_lines,
-    line_count, move_lines_down, move_lines_up, split_lines,
+    collect_marked_lines_text, delete_lines, delete_marked_lines, duplicate_lines,
+    insert_blank_line_above, insert_blank_line_below, join_lines, line_count, move_lines_down,
+    move_lines_up, split_lines,
 };
 pub use netcolor::{
     dec_to_ipv4, hex_color_to_rgb, hex_to_ipv4, hex_to_ipv6, hsl_color_to_rgb, ipv4_to_dec,
