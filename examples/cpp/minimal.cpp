@@ -1,4 +1,4 @@
-// Minimal C++ consumer of TextDetect's primary C API.
+// Minimal C++ consumer of EncodeDetect's primary C API.
 //
 // Compile & link against the installed library, e.g.:
 //   c++ -I/usr/local/include examples/cpp/minimal.cpp -ltextdetect \
@@ -9,10 +9,10 @@
 #include <memory>
 #include <string>
 
-struct TextDetectFree {
+struct EncodeDetectFree {
     void operator()(textdetect_t td) const noexcept { textdetect_free(td); }
 };
-using Detector = std::unique_ptr<textdetect, TextDetectFree>;
+using Detector = std::unique_ptr<textdetect, EncodeDetectFree>;
 
 int main()
 {
@@ -30,7 +30,7 @@ int main()
     const std::string encoding(textdetect_encoding(td.get(), 0));
     const size_t n = textdetect_num_candidates(td.get());
 
-    std::printf("detected %s (%zu candidates, TextDetect %s)\n",
+    std::printf("detected %s (%zu candidates, EncodeDetect %s)\n",
                 encoding.c_str(), n, textdetect_version());
     for (size_t i = 0; i < n; ++i) {
         const char *lang = textdetect_language(td.get(), i);

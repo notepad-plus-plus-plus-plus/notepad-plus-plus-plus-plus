@@ -2,7 +2,7 @@ libdir=@TEXTDETECT_PC_LIBDIR@
 includedir=@TEXTDETECT_PC_INCLUDEDIR@
 
 Name: textdetect
-Description: TextDetect - character encoding detection library (primary C ABI)
+Description: EncodeDetect - character encoding detection library (primary C ABI)
 Version: @TEXTDETECT_PC_VERSION@
 Requires:
 Libs: -L${libdir} -ltextdetect

@@ -1,4 +1,4 @@
-######## TextDetect — native character encoding detection ########
+######## EncodeDetect — native character encoding detection ########
 #
 # Builds the Rust native libraries via cargo and installs a consumable
 # package. Two shared objects are produced from one engine:
@@ -21,13 +21,13 @@
 #   <prefix>/lib/libtextdetect.a / libuchardet.a             static
 #   <prefix>/bin/textdetect.dll + <prefix>/lib/textdetect.lib   Windows
 #   <prefix>/bin/uchardet.dll   + <prefix>/lib/uchardet.lib     Windows
-#   <prefix>/lib/cmake/TextDetect/TextDetectConfig.cmake
-#       (TextDetect::TextDetect, TextDetect::TextDetectStatic,
-#        TextDetect::uchardet, TextDetect::uchardetStatic)
+#   <prefix>/lib/cmake/EncodeDetect/EncodeDetectConfig.cmake
+#       (EncodeDetect::EncodeDetect, EncodeDetect::EncodeDetectStatic,
+#        EncodeDetect::uchardet, EncodeDetect::uchardetStatic)
 #   <prefix>/lib/pkgconfig/textdetect.pc
 #   <prefix>/lib/pkgconfig/uchardet.pc
 #
-# Consumers only need find_package(TextDetect) — no Rust toolchain, no
+# Consumers only need find_package(EncodeDetect) — no Rust toolchain, no
 # knowledge of the workspace layout.
 #
 # Options:
@@ -37,9 +37,9 @@
 #
 cmake_minimum_required(VERSION 3.16)
 
-project(TextDetect
+project(EncodeDetect
     VERSION 0.1.0
-    DESCRIPTION "TextDetect — character encoding detection with a uchardet-compatible C ABI"
+    DESCRIPTION "EncodeDetect — character encoding detection with a uchardet-compatible C ABI"
     LANGUAGES C CXX)
 
 include(GNUInstallDirs)
@@ -54,7 +54,7 @@ set(TEXTDETECT_DRV_VERSION 0.0.1)  # real file version (project version)
 find_program(CARGO_EXECUTABLE NAMES cargo DOC "The cargo executable")
 if(NOT CARGO_EXECUTABLE)
     message(FATAL_ERROR
-        "cargo was not found. Building TextDetect's native libraries \
+        "cargo was not found. Building EncodeDetect's native libraries \
 requires a Rust toolchain; install one from https://rustup.rs or set \
 CARGO_EXECUTABLE.")
 endif()
@@ -67,7 +67,7 @@ add_custom_target(textdetect_native
     COMMAND ${CARGO_EXECUTABLE} build --release
         -p textdetect-capi -p uchardet-compat
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    COMMENT "Building TextDetect native libraries (cargo, release)"
+    COMMENT "Building EncodeDetect native libraries (cargo, release)"
     VERBATIM
     BYPRODUCTS
         "${TEXTDETECT_CARGO_TARGET_DIR}/release/libtextdetect.so"
@@ -151,7 +151,7 @@ if(NOT TEXTDETECT_SHARED_LIB AND NOT TEXTDETECT_DLL AND NOT TEXTDETECT_STATIC_LI
     # targets below use build-order dependencies, so a plain
     # `cmake --build` followed by a re-run of this script works.
     message(STATUS
-        "TextDetect native artifacts not present yet; they will be \
+        "EncodeDetect native artifacts not present yet; they will be \
 built by the 'textdetect_native' target. Re-run cmake after building \
 if tests fail to configure.")
 endif()
@@ -268,17 +268,17 @@ install(FILES
 
 # CMake package config.
 configure_package_config_file(
-    cmake/TextDetectConfig.cmake.in
-    "${CMAKE_CURRENT_BINARY_DIR}/TextDetectConfig.cmake"
-    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/TextDetect)
+    cmake/EncodeDetectConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/EncodeDetectConfig.cmake"
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/EncodeDetect)
 write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/TextDetectConfigVersion.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/EncodeDetectConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
     COMPATIBILITY AnyNewerVersion)
 install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/TextDetectConfig.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/TextDetectConfigVersion.cmake"
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/TextDetect)
+    "${CMAKE_CURRENT_BINARY_DIR}/EncodeDetectConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/EncodeDetectConfigVersion.cmake"
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/EncodeDetect)
 
 ######## In-tree C/C++ test consumers ########
 
@@ -318,7 +318,7 @@ function(textdetect_add_consumer target api)
         target_link_libraries(${target} PRIVATE ${_static})
     else()
         message(FATAL_ERROR
-            "No TextDetect native library found; build textdetect_native first.")
+            "No EncodeDetect native library found; build textdetect_native first.")
     endif()
 endfunction()
 

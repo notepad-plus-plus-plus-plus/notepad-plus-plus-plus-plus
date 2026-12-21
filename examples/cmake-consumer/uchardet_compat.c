@@ -1,5 +1,5 @@
 /* External C consumer using the uchardet compatibility library of an
- * installed TextDetect package — exactly how an existing uchardet
+ * installed EncodeDetect package — exactly how an existing uchardet
  * application links, unchanged. */
 #include <uchardet.h>
 #include <stdio.h>

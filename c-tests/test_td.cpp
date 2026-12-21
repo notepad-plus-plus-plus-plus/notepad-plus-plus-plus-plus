@@ -1,5 +1,5 @@
 /*
- * test_td.cpp — C++ consumer test for TextDetect's primary
+ * test_td.cpp — C++ consumer test for EncodeDetect's primary
  * textdetect_* C API.
  *
  * Verifies that the published header works unchanged from C++

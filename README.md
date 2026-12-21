@@ -1,16 +1,16 @@
 <div align="center">
 
-# TextDetect
+# EncodeDetect
 
 **Character encoding detection for byte streams — written in Rust.**
 
-[![CI](https://github.com/notepad-plus-plus-plus-plus/TextDetect/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/notepad-plus-plus-plus-plus/TextDetect/actions/workflows/ci.yml)
-[![Native ABI](https://github.com/notepad-plus-plus-plus-plus/TextDetect/actions/workflows/abi.yml/badge.svg?branch=develop)](https://github.com/notepad-plus-plus-plus-plus/TextDetect/actions/workflows/abi.yml)
+[![CI](https://github.com/notepadrust/EncodeDetect/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/notepadrust/EncodeDetect/actions/workflows/ci.yml)
+[![Native ABI](https://github.com/notepadrust/EncodeDetect/actions/workflows/abi.yml/badge.svg?branch=develop)](https://github.com/notepadrust/EncodeDetect/actions/workflows/abi.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-blue.svg)](#license)
 
 </div>
 
-TextDetect reads bytes and tells you what character encoding they are in.
+EncodeDetect reads bytes and tells you what character encoding they are in.
 Give it a file, a buffer or a stream, and it returns a ranked list of
 candidate encodings with a confidence and, where possible, a language.
 
@@ -29,7 +29,7 @@ any input, and the same bytes always produce the same answer.
 - **Ranked candidates.** Not just one guess: every detection returns
   candidates with confidences, so you can decide yourself when the
   answer is ambiguous.
-- **Language identification.** On UTF-8 input, TextDetect also reports
+- **Language identification.** On UTF-8 input, EncodeDetect also reports
   the language (38 models, plus CJK classification).
 - **Language weighting.** Know the text is probably Russian? Weight the
   language and the ranking follows.
@@ -68,7 +68,7 @@ fn main() {
 
 ## C and C++
 
-TextDetect builds `libtextdetect`, with the `textdetect_*` API declared
+EncodeDetect builds `libtextdetect`, with the `textdetect_*` API declared
 in [`include/textdetect.h`](include/textdetect.h):
 
 ```c
@@ -88,7 +88,7 @@ Applications that already use uchardet can keep their code unchanged:
 `libtextdetect` also exports the twelve `uchardet_*` symbols, and the
 repository ships a drop-in `libuchardet` with the compatibility
 header. See the
-[wiki](https://github.com/notepad-plus-plus-plus-plus/TextDetect/wiki)
+[wiki](https://github.com/notepadrust/EncodeDetect/wiki)
 for details.
 
 ## Installation and building
@@ -102,7 +102,7 @@ cmake --install build --prefix /your/prefix
 ```
 
 This installs the shared and static libraries, headers, the CMake
-package (`find_package(TextDetect)`) and pkg-config files for both
+package (`find_package(EncodeDetect)`) and pkg-config files for both
 `textdetect` and the compatibility interface. Details and linking
 recipes: [docs/integration.md](docs/integration.md).
 
@@ -117,7 +117,7 @@ bash ci/abi-linux.sh        # C/C++ consumers, differential suite, install check
 
 ## Documentation
 
-- [Wiki](https://github.com/notepad-plus-plus-plus-plus/TextDetect/wiki) —
+- [Wiki](https://github.com/notepadrust/EncodeDetect/wiki) —
   getting started, API references, how detection works, integration.
 - `cargo doc --open` for the Rust API.
 - [docs/integration.md](docs/integration.md) — CMake, pkg-config,
@@ -147,5 +147,5 @@ cargo test --workspace --all-targets
 bash ci/abi-linux.sh
 ```
 
-See the [Contributing page](https://github.com/notepad-plus-plus-plus-plus/TextDetect/wiki/Contributing)
+See the [Contributing page](https://github.com/notepadrust/EncodeDetect/wiki/Contributing)
 of the wiki for details.

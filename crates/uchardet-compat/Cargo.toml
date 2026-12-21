@@ -1,6 +1,6 @@
 [package]
 name = "uchardet-compat"
-description = "Drop-in uchardet-compatible native library (libuchardet.so.0 / uchardet.dll) exporting exactly upstream uchardet's twelve public symbols, powered by the TextDetect engine"
+description = "Drop-in uchardet-compatible native library (libuchardet.so.0 / uchardet.dll) exporting exactly upstream uchardet's twelve public symbols, powered by the EncodeDetect engine"
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
@@ -31,5 +31,5 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 
 [dependencies]
-textdetect = { path = "../textdetect", version = "0.1.0" }
-textdetect-ffi = { path = "../textdetect-ffi", version = "0.1.0" }
+encode-detect = { path = "../encode-detect", version = "0.1.0" }
+encode-detect-ffi = { path = "../encode-detect-ffi", version = "0.1.0" }

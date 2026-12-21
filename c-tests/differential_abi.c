@@ -2,7 +2,7 @@
  * differential_abi.c — ABI-level differential driver.
  *
  * The same source is compiled twice: once against upstream uchardet
- * (the pinned reference oracle) and once against TextDetect's
+ * (the pinned reference oracle) and once against EncodeDetect's
  * uchardet-compatible ABI. The two binaries must produce
  * byte-identical output for every scenario, wherever upstream
  * behaviour is defined.

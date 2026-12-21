@@ -1,4 +1,4 @@
-/* External C consumer of an installed TextDetect package.
+/* External C consumer of an installed EncodeDetect package.
  * Uses only the public header and the linked shared library. */
 #include <textdetect.h>
 #include <stdio.h>
@@ -23,7 +23,7 @@ int main(void)
         textdetect_free(td);
         return 1;
     }
-    printf("consumer_c OK: %s/%s %.4f (TextDetect %s)\n",
+    printf("consumer_c OK: %s/%s %.4f (EncodeDetect %s)\n",
            textdetect_encoding(td, 0), textdetect_language(td, 0),
            textdetect_confidence(td, 0), textdetect_version());
     textdetect_free(td);

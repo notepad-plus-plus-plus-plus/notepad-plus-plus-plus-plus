@@ -1,6 +1,6 @@
 # Third-party notices
 
-TextDetect is an independent character encoding detection library.
+EncodeDetect is an independent character encoding detection library.
 Its original code — the detection engine, the FFI layer, the CLI, the
 build system, the examples and this documentation — is licensed under
 your choice of **MIT** or **Apache-2.0**
@@ -15,7 +15,7 @@ whole.
 
 | Material | Files | License |
 | --- | --- | --- |
-| Original TextDetect code | everything except the rows below | MIT OR Apache-2.0 |
+| Original EncodeDetect code | everything except the rows below | MIT OR Apache-2.0 |
 | Detection data tables (numeric ports) | `crates/textdetect/src/data/**` | MPL-1.1 |
 | Verbatim compatibility header | `include/uchardet.h` | Mozilla tri-license, upstream notice preserved in the file |
 | Test corpus | `crates/textdetect/tests/corpus/**` | MPL-1.1 |
@@ -39,7 +39,7 @@ following attribution:
 > All Rights Reserved.
 > Contributor(s): BYVoid, Jehan, and other uchardet contributors.
 
-Where material was taken from upstream, TextDetect elects the
+Where material was taken from upstream, EncodeDetect elects the
 **MPL 1.1** branch of the tri-license (expressly permitted by the
 license headers' "Alternatively" clause). MPL 1.1 §3.7 keeps the rest
 of the project distributable under MIT OR Apache-2.0 as a Larger
@@ -51,7 +51,7 @@ The generated Rust data tables are numeric ports of upstream's
 generated tables (the numbers are identical; no upstream code is
 linked or executed):
 
-| TextDetect file | Upstream source |
+| EncodeDetect file | Upstream source |
 | --- | --- |
 | `src/data/sm.rs` | `src/nsMBCSSM.cpp`, `src/nsEscSM.cpp` |
 | `src/data/freq.rs` | `src/JISFreq.tab`, `src/EUCKRFreq.tab`, `src/GB2312Freq.tab`, `src/EUCTWFreq.tab`, `src/JohabFreq.tab` |
@@ -61,7 +61,7 @@ linked or executed):
 Each file carries the required MPL 1.1 notice in its header. See also
 [`crates/textdetect/src/data/README.md`](crates/textdetect/src/data/README.md).
 
-These tables are what make TextDetect's detection results match the
+These tables are what make EncodeDetect's detection results match the
 established behaviour of this detector family (and its C ABI
 compatibility interface) exactly. They are data, not program logic.
 
@@ -82,7 +82,7 @@ of upstream's tri-license with the attribution above. See
 ## About the engine
 
 The detection engine (`crates/textdetect/src/**` except `src/data/`)
-is original Rust code written for TextDetect. It implements the
+is original Rust code written for EncodeDetect. It implements the
 published statistical detection methodology of the Mozilla/uchardet
 detector family (coding state machines, character-frequency and
 sequence-precedence models, language models), and its output was

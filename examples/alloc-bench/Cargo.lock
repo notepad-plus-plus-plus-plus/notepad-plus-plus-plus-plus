@@ -10,5 +10,5 @@ dependencies = [
 ]
 
 [[package]]
-name = "textdetect"
+name = "encode-detect"
 version = "0.1.0"

@@ -1,4 +1,4 @@
-// External C++ consumer of an installed TextDetect package.
+// External C++ consumer of an installed EncodeDetect package.
 #include <textdetect.h>
 #include <cstdio>
 #include <cstring>

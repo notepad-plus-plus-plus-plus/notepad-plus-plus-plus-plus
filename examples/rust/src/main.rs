@@ -1,12 +1,12 @@
-//! Minimal Rust consumer of TextDetect (the safe `textdetect` crate).
+//! Minimal Rust consumer of EncodeDetect (the safe `encode-detect` crate).
 //!
 //! Run from this directory: `cargo run`
 
-use textdetect::Detector;
+use encode_detect::Detector;
 
 fn main() {
     // One-shot detection.
-    let candidates = textdetect::detect("Утро в маленьком портовом городе".as_bytes());
+    let candidates = encode_detect::detect("Утро в маленьком портовом городе".as_bytes());
     println!("one-shot: {} ({} candidates)", candidates[0].encoding, candidates.len());
 
     // Streaming detection with an explicit end of input.

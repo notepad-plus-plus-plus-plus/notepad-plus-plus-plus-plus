@@ -11,16 +11,16 @@
 //!
 //! It is a *replacement*, not a fork: every symbol is a thin wrapper
 //! over the shared [`textdetect-ffi`] implementation and the safe
-//! [`textdetect`] engine — the same detector the primary
+//! [`encode-detect`] engine — the same detector the primary
 //! `libtextdetect` library exposes through the `textdetect_*` API.
 //!
 //! Ownership rules, string lifetimes, defensive null handling and
-//! threading guarantees are documented in [`textdetect-ffi`] and in
+//! threading guarantees are documented in [`encode-detect-ffi`] and in
 //! `include/uchardet.h` (upstream's own header, kept verbatim).
 
 use std::ffi::{c_char, c_float, c_int};
 
-use textdetect_ffi as ffi;
+use encode_detect_ffi as ffi;
 
 /// Opaque detector handle (`uchardet_t` in the public header is
 /// `struct uchardet *`). Never construct or inspect this from Rust;

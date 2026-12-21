@@ -3,12 +3,12 @@
 version = 4
 
 [[package]]
-name = "textdetect"
+name = "encode-detect"
 version = "0.1.0"
 
 [[package]]
-name = "textdetect-example"
+name = "encode-detect-example"
 version = "0.1.0"
 dependencies = [
- "textdetect",
+ "encode-detect",
 ]

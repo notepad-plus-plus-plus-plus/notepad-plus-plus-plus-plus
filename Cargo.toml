@@ -1,28 +1,28 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/textdetect",
-    "crates/textdetect-ffi",
-    "crates/textdetect-capi",
+    "crates/encode-detect",
+    "crates/encode-detect-ffi",
+    "crates/encode-detect-capi",
     "crates/uchardet-compat",
 ]
 default-members = [
-    "crates/textdetect",
-    "crates/textdetect-ffi",
-    "crates/textdetect-capi",
+    "crates/encode-detect",
+    "crates/encode-detect-ffi",
+    "crates/encode-detect-capi",
     "crates/uchardet-compat",
 ]
 
 # The Rust example consumer is a standalone project (it must show how an
-# external crate depends on textdetect), so it is excluded from the
+# external crate depends on encode-detect), so it is excluded from the
 # workspace.
 exclude = ["examples/rust", "examples/alloc-bench"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-authors = ["Notepad++++ contributors"]
-repository = "https://github.com/notepad-plus-plus-plus-plus/TextDetect"
+authors = ["notepadrust contributors"]
+repository = "https://github.com/notepadrust/EncodeDetect"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -3,7 +3,7 @@
  *
  * Existing uchardet applications keep compiling and linking unchanged:
  * same header, same symbols, same link names. This is the drop-in
- * compatibility surface of TextDetect — see docs/compatibility.md.
+ * compatibility surface of EncodeDetect — see docs/compatibility.md.
  *
  * Compile & link against the installed library, e.g.:
  *   cc -I/usr/local/include examples/c/uchardet_compat.c -luchardet \

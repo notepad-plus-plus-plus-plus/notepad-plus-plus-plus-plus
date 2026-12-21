@@ -1,6 +1,6 @@
 # The C API and the uchardet compatibility interface
 
-TextDetect ships **two native libraries from one engine**:
+EncodeDetect ships **two native libraries from one engine**:
 
 * **`libtextdetect`** — the primary native library (SONAME
   `libtextdetect.so.0`, `textdetect.dll` on Windows, link with
@@ -37,7 +37,7 @@ Rust engine ([`crates/textdetect`](../crates/textdetect)).
    is defined, both libraries produce identical results — verified
    byte-for-byte at the ABI level (see *Differential verification*).
 4. **Not a re-export of upstream**: no upstream code is linked or
-   executed; the engine is TextDetect's own Rust implementation.
+   executed; the engine is EncodeDetect's own Rust implementation.
 
 ## Public symbols
 
@@ -97,7 +97,7 @@ for the getters.
   `reset`, either weighting call) or destruction. Copy them if you
   need them longer.
 * **Errors**: the feed functions return non-zero on failure. The only
-  upstream failure is out-of-memory (which aborts here); TextDetect
+  upstream failure is out-of-memory (which aborts here); EncodeDetect
   additionally returns `1` for the rejected null-argument cases below.
   All other functions return values, not errors.
 * **Memory**: no allocation happens per submitted byte; string
@@ -110,10 +110,10 @@ for the getters.
 
 Upstream dereferences handles and, for `uchardet_weigh_language`,
 constructs a `std::string` from the pointer — passing `NULL` is
-undefined behaviour there. TextDetect *defines* these cases safely
+undefined behaviour there. EncodeDetect *defines* these cases safely
 without changing any well-formed program's behaviour:
 
-| Call | Upstream | TextDetect |
+| Call | Upstream | EncodeDetect |
 | --- | --- | --- |
 | `*_delete(NULL)` / `*_free(NULL)` | no-op | no-op (identical) |
 | `*_handle_data(ud, data, 0)` / `*_feed(td, data, 0)` | returns 0, touches nothing | identical |
@@ -131,7 +131,7 @@ usage):
   stores the raw bytes (which equally never match). Both activate
   weighed mode; observable behaviour is identical.
 * **Reading candidates after a reset with weights active**: upstream
-  returns pointers into freed memory (a use-after-free); TextDetect
+  returns pointers into freed memory (a use-after-free); EncodeDetect
   safely returns the pre-reset weighed values. There is no defined
   upstream behaviour to match here.
 * **Panics never cross the ABI**: every entry point is wrapped in
@@ -142,11 +142,11 @@ usage):
 ## Reference defects handled safely
 
 Two memory-safety defects exist in the reference implementation's
-regimes that have no defined behaviour; TextDetect defines safe
+regimes that have no defined behaviour; EncodeDetect defines safe
 behaviour for them instead:
 
 * A heap-buffer overflow in the reference's MBCS group tail handling
-  (`nsUTF8Prober.cpp`, ~1024 code points boundary). TextDetect is
+  (`nsUTF8Prober.cpp`, ~1024 code points boundary). EncodeDetect is
   memory-safe here by construction; inputs around the
   1023/1024/1025 boundary are exercised in the ABI differential
   battery and produce reference-identical results.
@@ -157,7 +157,7 @@ behaviour for them instead:
 
 The same C driver, [`c-tests/differential_abi.c`](../c-tests/differential_abi.c),
 is compiled twice — once against the reference oracle built at the
-pinned revision, once against TextDetect's compatibility library —
+pinned revision, once against EncodeDetect's compatibility library —
 and run with identical arguments. Outputs are compared byte-for-byte.
 
 Each input runs through a battery of **~120 scenarios**: whole input;
@@ -221,9 +221,9 @@ synchronization.
   static libraries as `textdetect_static.lib` and
   `uchardet_static.lib`.
 
-Do not link upstream `libuchardet` and TextDetect's compatibility
+Do not link upstream `libuchardet` and EncodeDetect's compatibility
 library into the same binary — the symbols would collide.
-`libtextdetect` and `libuchardet` from one TextDetect install may be
+`libtextdetect` and `libuchardet` from one EncodeDetect install may be
 linked into the same process, though one of the two suffices (they
 are the same engine).
 

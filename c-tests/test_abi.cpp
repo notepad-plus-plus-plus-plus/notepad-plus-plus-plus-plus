@@ -1,5 +1,5 @@
 /*
- * test_abi.cpp — C++ consumer test for TextDetect's uchardet-compatible
+ * test_abi.cpp — C++ consumer test for EncodeDetect's uchardet-compatible
  * C ABI.
  *
  * Verifies that the published header works unchanged from C++

@@ -9,3 +9,6 @@ Cargo.lock.bak
 
 # Rust example build output
 examples/rust/target/
+
+# Rust example build output
+examples/alloc-bench/target/

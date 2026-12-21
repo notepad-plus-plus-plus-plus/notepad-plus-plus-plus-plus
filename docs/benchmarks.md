@@ -11,7 +11,7 @@ the committed harnesses:
   examples/alloc-bench/Cargo.toml` — a counting global allocator
   reports allocations per lifecycle stage.
 - **C ABI vs upstream**: `c-tests/bench_abi.c` — the same driver is
-  linked against upstream uchardet and TextDetect's compatibility
+  linked against upstream uchardet and EncodeDetect's compatibility
   library and run with identical inputs; `ci/abi-linux.sh` builds the
   upstream oracle at the pinned revision.
 
@@ -139,19 +139,19 @@ allocation-free after the first chunk.
 Same driver, same inputs, same machine (corpus = 158 files,
 ~460 bytes average, so fixed costs dominate):
 
-| Benchmark | upstream uchardet | TextDetect |
+| Benchmark | upstream uchardet | EncodeDetect |
 | --- | --- | --- |
 | Corpus one-shot | 1.0 MB/s | 1.3 MB/s |
 | Corpus byte-by-byte | 0.9 MB/s | 1.3 MB/s |
 | Candidate enumeration | 18.8 ns/call | 14.9 ns/call |
 | Create/feed/destroy cycle | 64 ns | 237 ns |
 
-Interpretation: TextDetect is faster on corpus throughput and getter
+Interpretation: EncodeDetect is faster on corpus throughput and getter
 calls, slower on detector creation (Rust object graph, 122-prober
 group init). Both are sub-microsecond per cycle — negligible next to
 any real detection. Whole-buffer large-input throughput comparison is
 moot: the reference walks every byte (≈870 MB/s on 2 MB UTF-8) while
-TextDetect's classification shortcut and early exits make the same
+EncodeDetect's classification shortcut and early exits make the same
 detection cost a fixed ~120 µs (see above).
 
 ## Reading the numbers honestly
@@ -159,7 +159,7 @@ detection cost a fixed ~120 µs (see above).
 - Throughput figures for encodings that stop early (UTF-8, ISO-2022,
   EUC-JP) reflect the early exit: the detector is *done* and the rest
   of the buffer is skipped, by design (the reference does the same;
-  TextDetect just skips sooner because its classification phase is
+  EncodeDetect just skips sooner because its classification phase is
   cheaper).
 - The single-byte corpus throughput (1–5 MB/s) is bounded by the
   122-model scan. Beating it meaningfully requires algorithmic

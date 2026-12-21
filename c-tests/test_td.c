@@ -1,5 +1,5 @@
 /*
- * test_td.c — comprehensive C consumer test for TextDetect's primary
+ * test_td.c — comprehensive C consumer test for EncodeDetect's primary
  * textdetect_* C API.
  *
  * Includes ONLY the published public header (<textdetect.h>) and links

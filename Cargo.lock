@@ -3,28 +3,28 @@
 version = 4
 
 [[package]]
-name = "textdetect"
+name = "encode-detect"
 version = "0.1.0"
 
 [[package]]
-name = "textdetect-capi"
+name = "encode-detect-capi"
 version = "0.1.0"
 dependencies = [
- "textdetect",
- "textdetect-ffi",
+ "encode-detect",
+ "encode-detect-ffi",
 ]
 
 [[package]]
-name = "textdetect-ffi"
+name = "encode-detect-ffi"
 version = "0.1.0"
 dependencies = [
- "textdetect",
+ "encode-detect",
 ]
 
 [[package]]
 name = "uchardet-compat"
 version = "0.1.0"
 dependencies = [
- "textdetect",
- "textdetect-ffi",
+ "encode-detect",
+ "encode-detect-ffi",
 ]

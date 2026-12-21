@@ -2,7 +2,7 @@
  * bench_abi.c — performance driver for the uchardet-compatible C ABI.
  *
  * The same source is linked against upstream uchardet and against
- * TextDetect's ABI and run with identical inputs and schedules:
+ * EncodeDetect's ABI and run with identical inputs and schedules:
  *
  *   bench_abi <corpus-dir> <repetitions>
  *

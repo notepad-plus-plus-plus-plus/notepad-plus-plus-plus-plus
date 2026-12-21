@@ -1,0 +1,539 @@
+//! EncodeDetect — character encoding detection for byte streams.
+//!
+//! EncodeDetect identifies the character encoding of arbitrary bytes:
+//! the Unicode formats, ISO-2022 escape charsets, multi-byte CJK
+//! encodings and 35 single-byte legacy charsets across 40+ languages,
+//! with per-candidate confidence and language identification.
+//!
+//! The engine is safe Rust (`#![forbid(unsafe_code)]`) with zero
+//! runtime dependencies. It never panics on any input and is fully
+//! deterministic. For native consumers, the crate also builds C
+//! libraries with a `textdetect_*` C API — and a compatibility
+//! interface that matches the established `uchardet_*` ABI exactly
+//! (see `docs/compatibility.md`).
+//!
+//! # Example
+//!
+//! ```
+//! use encode_detect::{detect, detect_encoding, Detector};
+//!
+//! // One-shot detection: candidates sorted by descending confidence.
+//! let candidates = detect("Утро в маленьком портовом городе".as_bytes());
+//! assert_eq!(candidates[0].encoding, "UTF-8");
+//! // Short samples can be ambiguous between related languages (here
+//! // Ukrainian narrowly beats Russian — exactly like the reference);
+//! // longer samples separate them.
+//! let long = "Утро в маленьком портовом городе начиналось тихо. \
+//!             Рыбаки проверяли сети, чинили лодки и спорили.";
+//! assert_eq!(detect_encoding(long.as_bytes()), Some("UTF-8"));
+//! let candidates = detect(long.as_bytes());
+//! assert_eq!(candidates[0].language, Some("ru"));
+//!
+//! // Incremental detection with an explicit end of input.
+//! let mut d = Detector::new();
+//! d.feed(&[0xEF, 0xBB, 0xBF]);
+//! d.feed(b"hello");
+//! d.finish();
+//! assert_eq!(d.best().unwrap().encoding, "UTF-8");
+//! assert!((d.best().unwrap().confidence - 0.99).abs() < 1e-6);
+//!
+//! // Pure ASCII is reported as ASCII.
+//! assert_eq!(detect_encoding(b"plain text"), Some("ASCII"));
+//! ```
+//!
+//! # API model
+//!
+//! * [`Detector::feed`] feeds bytes; empty slices are no-ops.
+//! * [`Detector::finish`] finalizes the result (the ASCII /
+//!   ISO-8859-1 decision is taken here, not per chunk, so results do
+//!   not depend on how input is chunked).
+//! * [`Detector::candidates`] returns the ranked candidate list;
+//!   [`Detector::best`] the top answer. Candidates below the
+//!   reporting threshold are not included; empty input reports none.
+//! * [`Detector::reset`] makes the detector reusable; language
+//!   weights survive a reset.
+//! * [`Detector::weigh_language`] and [`Detector::set_default_weight`]
+//!   re-rank candidates by language.
+//!
+//! # Encoding names
+//!
+//! Names are iconv-compatible and match the established behaviour of
+//! this detector family exactly, including its long-standing quirks:
+//! UTF-16 and UTF-32 BOM results do not state endianness, the EUC-KR
+//! prober reports `UHC`, Big5 is `BIG5`, Shift-JIS is `SHIFT_JIS`,
+//! and BOM-less UTF-16/UTF-32 detection is not attempted beyond the
+//! high-byte heuristics (BOM-less UTF-16 Japanese text, for
+//! instance, legitimately detects as UTF-8 — a documented behaviour
+//! EncodeDetect preserves).
+//!
+//! # Guarantees
+//!
+//! * **Determinism**: the same bytes fed in the same chunks produce
+//!   the same candidates, confidences (bit-exact `f32`) and order.
+//! * **Thread-safety**: [`Detector`] is `Send` and `Sync` (plain
+//!   owned data, no interior mutability); the borrow checker prevents
+//!   concurrent mutation, and independent detectors never share
+//!   state.
+//! * **Panics**: the engine does not panic on any input (fuzz
+//!   verified); feeding arbitrary bytes is always safe.
+//! * **Memory**: bounded, input-independent state; no per-fed-byte
+//!   allocation beyond the prober state.
+//!
+//! # Provenance
+//!
+//! The detection engine is original Rust code. The numeric language
+//! and frequency tables are ports of third-party generated tables
+//! (Mozilla tri-license; see `src/data/README.md` and
+//! `THIRD-PARTY-NOTICES.md`). No third-party code is linked or
+//! executed at runtime.
+
+#![forbid(unsafe_code)]
+
+mod chardist;
+mod data;
+mod esc;
+mod jpcntx;
+mod lang_detect;
+// Ported for completeness but disabled exactly like the reference
+// (upstream commit d6c5c26); not part of the default pipeline.
+#[allow(dead_code)]
+mod latin1;
+mod mbcs;
+mod prober;
+mod sbcs;
+mod sm;
+mod universal;
+
+use std::collections::HashMap;
+
+use prober::Candidate as InternalCandidate;
+use universal::UniversalDetector;
+
+/// The EncodeDetect version this crate was built from
+/// (`"0.1.0"`-style semver).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// One detection result: an encoding, an optional language and a
+/// confidence in `0.0..=1.0`.
+///
+/// Confidence is a relative score for ranking the candidates of one
+/// detection — not a calibrated probability.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Candidate {
+    /// Iconv-compatible encoding name (e.g. `UTF-8`, `KOI8-R`, `SHIFT_JIS`).
+    pub encoding: &'static str,
+    /// ISO language code when the encoding implies one (`ru`, `zh`, ...).
+    pub language: Option<&'static str>,
+    /// Confidence between 0.0 and 1.0.
+    pub confidence: f32,
+}
+
+/// An encoding detector. Feed bytes with [`feed`](Detector::feed),
+/// finalize with [`finish`](Detector::finish), read the ranked
+/// candidates, then [`reset`](Detector::reset) to reuse the detector
+/// on new input.
+///
+/// A `Detector` is a self-contained value with no global state;
+/// independent instances can be used concurrently. It is `Send` and
+/// `Sync`, so it can be moved to or shared between threads (feeding
+/// requires `&mut`, enforced by the borrow checker).
+///
+/// Instances start with the default configuration: all languages, all
+/// probers, no language weights.
+pub struct Detector {
+    inner: UniversalDetector,
+    candidates: Vec<Candidate>,
+    weighed: Vec<Candidate>,
+    weights: HashMap<String, f32>,
+    default_weight: f32,
+}
+
+impl Default for Detector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Debug for Detector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Detector")
+            .field("n_candidates", &self.candidates.len())
+            .field("weights", &self.weights)
+            .field("default_weight", &self.default_weight)
+            .finish()
+    }
+}
+
+impl Detector {
+    /// Creates a new detector.
+    pub fn new() -> Self {
+        Detector {
+            inner: UniversalDetector::new(),
+            candidates: Vec::new(),
+            weighed: Vec::new(),
+            weights: HashMap::new(),
+            default_weight: 1.0,
+        }
+    }
+
+    /// Feeds data to the detector. Empty slices are no-ops (the
+    /// reference treats zero-length calls as no-ops: upstream issue
+    /// #10).
+    ///
+    /// Returns `&mut self` so feeds can be chained:
+    ///
+    /// ```
+    /// # use encode_detect::Detector;
+    /// let mut d = Detector::new();
+    /// d.feed(b"hello ").feed(b"world");
+    /// d.finish();
+    /// # assert_eq!(d.best().unwrap().encoding, "ASCII");
+    /// ```
+    ///
+    /// Note: the byte order mark is only recognized when the **first
+    /// non-empty** buffer is at least 3 bytes long (4 bytes for the
+    /// UTF-32 forms) — a reference behaviour preserved here.
+    pub fn feed(&mut self, data: &[u8]) -> &mut Self {
+        if data.is_empty() {
+            return self;
+        }
+        self.inner.handle_data(data);
+        self
+    }
+
+    /// Notifies the detector that all data has been fed. Afterwards
+    /// the results are available through
+    /// [`candidates`](Self::candidates) and [`best`](Self::best).
+    ///
+    /// Calling `finish` again without new data is idempotent for the
+    /// reported results.
+    pub fn finish(&mut self) {
+        for c in self.inner.data_end() {
+            self.report(c);
+        }
+    }
+
+    /// Resets the detector for reuse on new input: the next
+    /// [`feed`](Self::feed) starts a fresh detection and the current
+    /// results are cleared.
+    ///
+    /// Language weights set with
+    /// [`weigh_language`](Self::weigh_language) survive a reset.
+    /// While weights are active, [`candidates`](Self::candidates) —
+    /// like the reference — keeps returning the previously weighed
+    /// list until new results replace it (the reference hands out
+    /// pointers into freed memory there; EncodeDetect returns the same
+    /// logical values safely). [`n_candidates`](Self::n_candidates)
+    /// always counts the current detection and reads `0` right after
+    /// a reset.
+    pub fn reset(&mut self) {
+        self.inner.reset();
+        self.candidates.clear();
+    }
+
+    /// The ranked candidate list of the finished detection: sorted by
+    /// descending confidence, best answer first. Empty when nothing
+    /// was detected (in particular before the first
+    /// [`finish`](Self::finish)).
+    ///
+    /// While language weights are active this is the *weighed*
+    /// ranking (see [`weigh_language`](Self::weigh_language)).
+    pub fn candidates(&self) -> &[Candidate] {
+        if self.weights.is_empty() {
+            &self.candidates
+        } else {
+            &self.weighed
+        }
+    }
+
+    /// The best candidate, or `None` when nothing was detected.
+    pub fn best(&self) -> Option<&Candidate> {
+        self.candidates().first()
+    }
+
+    /// The number of candidates of the **current** detection. This is
+    /// always equal to [`candidates()`](Self::candidates)`.len()`
+    /// except in one documented case: right after a
+    /// [`reset()`](Self::reset) with weights active, a stale weighed
+    /// list may still be observable through `candidates()` while
+    /// `n_candidates()` already reports `0` (reference behaviour,
+    /// see [`reset`](Self::reset)).
+    pub fn n_candidates(&self) -> usize {
+        self.candidates.len()
+    }
+
+    /// Weighs a language: candidates in that language get their
+    /// confidence multiplied by `weight` for ranking.
+    ///
+    /// Calling this switches [`candidates()`](Self::candidates) to
+    /// the weighed ranking — even when the language matches nothing
+    /// (a reference behaviour). Weights survive
+    /// [`reset()`](Self::reset).
+    pub fn weigh_language(&mut self, language: &str, weight: f32) {
+        self.weights.insert(language.to_string(), weight);
+        self.weigh_candidates();
+    }
+
+    /// Sets the default weight applied to candidates whose language
+    /// has no explicit weight and to language-less candidates.
+    ///
+    /// Note (reference behaviour): this alone does **not** activate
+    /// the weighed ranking; only [`weigh_language`](Self::weigh_language)
+    /// does.
+    pub fn set_default_weight(&mut self, weight: f32) {
+        self.default_weight = weight;
+        self.weigh_candidates();
+    }
+
+    /// Report/dedup step: a new candidate replaces an existing
+    /// `(encoding, language)` entry only when its confidence is
+    /// strictly higher, and is dropped otherwise; new entries are
+    /// inserted after equal confidences (port of the reference's
+    /// `HandleUniversalDetector::Report`).
+    fn report(&mut self, cand: InternalCandidate) {
+        for i in 0..self.candidates.len() {
+            let c = &self.candidates[i];
+            if c.encoding == cand.encoding
+                && c.language.is_some()
+                && cand.language.is_some()
+                && c.language == cand.language
+            {
+                if cand.confidence > c.confidence {
+                    self.candidates.remove(i);
+                    break;
+                }
+                return;
+            }
+        }
+        let pos = self
+            .candidates
+            .iter()
+            .position(|c| c.confidence < cand.confidence);
+        let new = Candidate {
+            encoding: cand.encoding,
+            language: cand.language,
+            confidence: cand.confidence,
+        };
+        match pos {
+            Some(p) => self.candidates.insert(p, new),
+            None => self.candidates.push(new),
+        }
+        if !self.weights.is_empty() {
+            self.weigh_candidates();
+        }
+    }
+
+    /// Re-rank with language weights (port of the reference's
+    /// `WeighCandidates`).
+    fn weigh_candidates(&mut self) {
+        self.weighed.clear();
+        for c in &self.candidates {
+            let mut confidence = c.confidence * self.default_weight;
+            if let Some(lang) = c.language
+                && let Some(w) = self.weights.get(lang)
+            {
+                confidence = *w * c.confidence;
+            }
+            let new = Candidate {
+                encoding: c.encoding,
+                language: c.language,
+                confidence,
+            };
+            let pos = self.weighed.iter().position(|w| w.confidence < confidence);
+            match pos {
+                Some(p) => self.weighed.insert(p, new),
+                None => self.weighed.push(new),
+            }
+        }
+    }
+}
+
+/// One-shot detection over a complete byte buffer.
+///
+/// Returns the candidate list sorted by descending confidence; an
+/// empty list means "unknown".
+pub fn detect(data: &[u8]) -> Vec<Candidate> {
+    let mut d = Detector::new();
+    d.feed(data);
+    d.finish();
+    d.candidates
+}
+
+/// One-shot convenience: the encoding of the best candidate, or
+/// `None` when nothing was detected.
+pub fn detect_encoding(data: &[u8]) -> Option<&'static str> {
+    detect(data).first().map(|c| c.encoding)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bom_shortcuts() {
+        assert_eq!(detect(b"\xEF\xBB\xBFhello")[0].encoding, "UTF-8");
+        assert_eq!(detect(b"\xFF\xFEh\x00i\x00")[0].encoding, "UTF-16");
+        assert_eq!(detect(b"\xFE\xFF\x00h\x00i")[0].encoding, "UTF-16");
+        assert_eq!(
+            detect(b"\xFF\xFE\x00\x00h\x00\x00\x00")[0].encoding,
+            "UTF-32"
+        );
+        assert_eq!(
+            detect(b"\x00\x00\xFE\xFF\x00\x00\x00h")[0].encoding,
+            "UTF-32"
+        );
+        // Confidence for BOM results is 0.99.
+        assert!((detect(b"\xEF\xBB\xBFhello")[0].confidence - 0.99).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ascii_and_nbsp() {
+        assert_eq!(detect(b"plain ascii text")[0].encoding, "ASCII");
+        // ASCII + NBSP is ISO-8859-1.
+        assert_eq!(
+            detect(b"text with nbsp\xA0inside")[0].encoding,
+            "ISO-8859-1"
+        );
+    }
+
+    #[test]
+    fn empty_input_reports_nothing() {
+        assert!(detect(&[]).is_empty());
+        let mut d = Detector::new();
+        d.finish();
+        assert_eq!(d.n_candidates(), 0);
+        assert!(d.best().is_none());
+        assert_eq!(detect_encoding(&[]), None);
+    }
+
+    #[test]
+    fn zero_length_feed_is_noop() {
+        let mut d = Detector::new();
+        d.feed(b"");
+        d.feed(b"\xEF\xBB\xBF"); // BOM still recognized
+        d.feed(b"x");
+        d.finish();
+        assert_eq!(d.best().unwrap().encoding, "UTF-8");
+    }
+
+    #[test]
+    fn feeds_chain() {
+        let mut d = Detector::new();
+        d.feed(b"hello ").feed(b"world");
+        d.finish();
+        assert_eq!(d.best().unwrap().encoding, "ASCII");
+    }
+
+    #[test]
+    fn reset_reuses_detector() {
+        let mut d = Detector::new();
+        d.feed(b"\xEF\xBB\xBFx");
+        d.finish();
+        assert_eq!(d.best().unwrap().encoding, "UTF-8");
+        d.reset();
+        assert_eq!(d.n_candidates(), 0);
+        assert!(d.best().is_none());
+        d.feed(b"plain");
+        d.finish();
+        assert_eq!(d.best().unwrap().encoding, "ASCII");
+    }
+
+    #[test]
+    fn chunking_keeps_ascii_decision_stable() {
+        // The ASCII / ISO-8859-1 decision is taken in finish, not per
+        // chunk, so it must not depend on chunking. (The single-byte
+        // confidence values themselves legitimately vary with chunk
+        // size — matching the reference — because the group probers
+        // see different segmentations.)
+        let data = b"plain ascii text without any high bytes at all";
+        let oneshot = detect(data);
+        let mut d = Detector::new();
+        for b in data.iter() {
+            d.feed(std::slice::from_ref(b));
+        }
+        d.finish();
+        assert_eq!(oneshot[0].encoding, "ASCII");
+        assert_eq!(d.best().unwrap().encoding, "ASCII");
+
+        // Reference BOM quirk: the BOM is only recognized when the
+        // first non-empty chunk is at least 3 bytes long. With a
+        // 1-byte first chunk the BOM window is consumed; the reference
+        // then reaches UTF-8 only through the low-confidence language
+        // path (verified against the reference library: UTF-8/mt at
+        // 0.413, not the 0.99 shortcut).
+        let mut d = Detector::new();
+        d.feed(&[0xEF]);
+        d.feed(&[0xBB, 0xBF, b'h']);
+        d.feed(b"ello");
+        d.finish();
+        assert_eq!(d.best().unwrap().encoding, "UTF-8");
+        assert!((d.best().unwrap().confidence - 0.413274).abs() < 1e-5);
+
+        let mut d = Detector::new();
+        d.feed(&[0xEF, 0xBB, 0xBF]);
+        d.feed(b"hello");
+        d.finish();
+        assert_eq!(d.best().unwrap().encoding, "UTF-8");
+        assert!((d.best().unwrap().confidence - 0.99).abs() < 1e-6);
+    }
+
+    #[test]
+    fn language_weighting_survives_reset() {
+        let mut d = Detector::new();
+        d.weigh_language("ru", 0.1);
+        d.feed(
+            "Утро в маленьком портовом городе начиналось тихо. \
+                       Рыбаки проверяли сети, чинили лодки и спорили."
+                .as_bytes(),
+        );
+        d.finish();
+        d.reset();
+        // Weights survive: the stale weighed list stays observable
+        // (reference behaviour) and the next detection is still
+        // down-weighted.
+        assert_eq!(d.n_candidates(), 0);
+        assert!(!d.candidates().is_empty());
+        d.feed(
+            "Утро в маленьком портовом городе начиналось тихо. \
+                       Рыбаки проверяли сети, чинили лодки и спорили."
+                .as_bytes(),
+        );
+        d.finish();
+        assert!(d.n_candidates() >= 1);
+        let top = d.best().unwrap();
+        assert!(top.confidence > 0.0 && top.confidence < 0.99);
+    }
+
+    #[test]
+    fn default_weight_alone_does_not_weigh() {
+        // Reference quirk: set_default_weight alone never activates
+        // the weighed ranking.
+        let mut d = Detector::new();
+        d.set_default_weight(0.5);
+        d.feed(b"\xEF\xBB\xBFhello");
+        d.finish();
+        assert!((d.best().unwrap().confidence - 0.99).abs() < 1e-6);
+    }
+
+    #[test]
+    fn candidates_sorted_descending() {
+        let candidates = detect(
+            "Утро в маленьком портовом городе начиналось тихо. \
+             Рыбаки проверяли сети, чинили лодки и спорили."
+                .as_bytes(),
+        );
+        assert!(candidates.len() >= 2);
+        let mut prev = f32::INFINITY;
+        for c in &candidates {
+            assert!(c.confidence <= prev);
+            assert!((0.0..=1.0).contains(&c.confidence));
+            assert!(!c.encoding.is_empty());
+            prev = c.confidence;
+        }
+    }
+
+    #[test]
+    fn version_matches_cargo() {
+        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
+    }
+}

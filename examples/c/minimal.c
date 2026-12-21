@@ -1,5 +1,5 @@
 /*
- * Minimal C consumer of TextDetect's primary C API.
+ * Minimal C consumer of EncodeDetect's primary C API.
  *
  * Compile & link against the installed library, e.g.:
  *   cc -I/usr/local/include examples/c/minimal.c -ltextdetect -o minimal
@@ -30,7 +30,7 @@ int main(void)
     {
         size_t n = textdetect_num_candidates(td);
         size_t k;
-        printf("TextDetect %s: %zu candidates:\n", textdetect_version(), n);
+        printf("EncodeDetect %s: %zu candidates:\n", textdetect_version(), n);
         for (k = 0; k < n; k++) {
             const char *enc = textdetect_encoding(td, k);
             const char *lang = textdetect_language(td, k);

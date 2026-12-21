@@ -1,6 +1,6 @@
-# Integrating TextDetect
+# Integrating EncodeDetect
 
-TextDetect can be consumed from **Rust** (safe `textdetect` crate),
+EncodeDetect can be consumed from **Rust** (safe `textdetect` crate),
 from **C** and from **C++** through either native interface — the
 primary `textdetect_*` API or the uchardet-compatible one. This guide
 covers the native paths; for the precise ABI semantics (ownership,
@@ -18,7 +18,7 @@ consumers need no changes at all.
 | Consumer | What you need | One-liner |
 | --- | --- | --- |
 | Rust | `textdetect` crate | `use textdetect::{detect, Detector};` |
-| C / C++ (CMake) | installed TextDetect package | `find_package(TextDetect REQUIRED)` + `TextDetect::TextDetect` or `TextDetect::uchardet` |
+| C / C++ (CMake) | installed EncodeDetect package | `find_package(EncodeDetect REQUIRED)` + `EncodeDetect::EncodeDetect` or `EncodeDetect::uchardet` |
 | C / C++ (pkg-config) | installed package | `$(pkg-config --cflags --libs textdetect)` or `uchardet` |
 | C / C++ (manual) | header + library | `-I<prefix>/include -ltextdetect` |
 
@@ -63,9 +63,9 @@ const char *cs = uchardet_get_encoding(ud, 0);
 uchardet_delete(ud);
 ```
 
-Link with `-luchardet` (`TextDetect::uchardet` in CMake, `uchardet`
+Link with `-luchardet` (`EncodeDetect::uchardet` in CMake, `uchardet`
 in pkg-config). The soname `libuchardet.so.0` matches upstream, so
-already-compiled binaries resolve to TextDetect at runtime.
+already-compiled binaries resolve to EncodeDetect at runtime.
 
 ## From C++
 
@@ -101,7 +101,7 @@ shows how an external crate depends on `textdetect`.
 
 ## CMake integration
 
-Build and install TextDetect once (requires a Rust toolchain *at build
+Build and install EncodeDetect once (requires a Rust toolchain *at build
 time only*):
 
 ```sh
@@ -122,7 +122,7 @@ This installs:
 <prefix>/bin/uchardet.dll   + <prefix>/lib/uchardet.lib       Windows
 <prefix>/lib/libtextdetect.a / textdetect_static.lib          static
 <prefix>/lib/libuchardet.a   / uchardet_static.lib            static
-<prefix>/lib/cmake/TextDetect/TextDetectConfig.cmake
+<prefix>/lib/cmake/EncodeDetect/EncodeDetectConfig.cmake
 <prefix>/lib/pkgconfig/textdetect.pc
 <prefix>/lib/pkgconfig/uchardet.pc
 <prefix>/share/licenses/textdetect/         license texts
@@ -132,12 +132,12 @@ Consumers then use the package — no Rust toolchain, no knowledge of
 the workspace layout:
 
 ```cmake
-find_package(TextDetect REQUIRED)
+find_package(EncodeDetect REQUIRED)
 
 add_executable(app main.c)
-target_link_libraries(app PRIVATE TextDetect::TextDetect)   # primary
-# or: TextDetect::uchardet          for the compatibility library
-# or: TextDetect::TextDetectStatic / TextDetect::uchardetStatic
+target_link_libraries(app PRIVATE EncodeDetect::EncodeDetect)   # primary
+# or: EncodeDetect::uchardet          for the compatibility library
+# or: EncodeDetect::EncodeDetectStatic / EncodeDetect::uchardetStatic
 ```
 
 A complete external consumer project lives at

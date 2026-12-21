@@ -1,8 +1,8 @@
 /*
- * textdetect.h — public C API of the TextDetect character encoding
+ * textdetect.h — public C API of the EncodeDetect character encoding
  * detection library.
  *
- * TextDetect detects the character encoding of byte streams: Unicode
+ * EncodeDetect detects the character encoding of byte streams: Unicode
  * formats, ISO-2022 escape charsets, multi-byte CJK encodings and 35
  * single-byte legacy charsets across 40+ languages, with per-candidate
  * confidence and language identification.
@@ -16,7 +16,7 @@
  * compatibility with existing uchardet consumers; a drop-in
  * libuchardet replacement file is shipped separately.
  *
- * Copyright (c) 2025 The TextDetect contributors.
+ * Copyright (c) 2025 The EncodeDetect contributors.
  * Dual-licensed under the MIT or Apache-2.0 licenses (see the LICENSE
  * files in the distribution). The uchardet compatibility header and
  * the detection data tables carry additional notices; see
@@ -42,7 +42,7 @@ extern "C" {
 #endif
 
 /**
- * A handle for a TextDetect encoding detector.
+ * A handle for an EncodeDetect encoding detector.
  *
  * A handle owns one detector and its result cache. Handles are fully
  * independent: distinct handles may be used from different threads at
