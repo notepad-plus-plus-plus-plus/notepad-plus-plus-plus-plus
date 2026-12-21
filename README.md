@@ -54,7 +54,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Session snapshot & periodic backup (buffers with unsaved work snapshot to the per-user backup directory; the next start offers them back after a crash)
 - [x] Open Containing Folder (reveals the saved file in Explorer, Finder, or the desktop file manager)
 - [x] Drag & drop files onto the window (each dropped file opens in its own tab; directories are skipped)
-- [ ] Folder as Workspace panel
+- [x] Folder as Workspace (File → Open Folder as Workspace…: tree panel with multiple roots, add/remove/remove-all, click to open, copy path/file name, reveal in file manager, Find in Files pre-seed; the panel refreshes roots changed outside the editor and restores roots, expansion, and selection across sessions)
 - [ ] Workspace and project panels
 - [x] Read-only mode (Edit → Read-Only, per document, session-only)
 - [ ] Print and print preview (color printing, line numbers, header/footer options)

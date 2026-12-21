@@ -161,6 +161,174 @@ impl WatchRegistry {
 /// Shared registry handle for the application and watcher threads.
 pub type SharedWatchRegistry = Arc<Mutex<WatchRegistry>>;
 
+/// What the workspace watcher observed about one watched directory tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DirWatchEvent {
+    /// The directory tree's content signature changed: a file or folder
+    /// was added, removed, renamed, or rewritten inside it.
+    Changed(PathBuf),
+    /// The root directory itself is gone (renamed or deleted); the caller
+    /// retires the workspace root.
+    Gone(PathBuf),
+}
+
+impl DirWatchEvent {
+    /// The watched root the event concerns.
+    pub fn root(&self) -> &Path {
+        match self {
+            DirWatchEvent::Changed(root) | DirWatchEvent::Gone(root) => root,
+        }
+    }
+}
+
+/// Hard cap on the entries one signature walk visits, bounding the poll
+/// cost for a workspace rooted inside an enormous tree. Beyond the cap the
+/// signature changes to a sentinel so the panel still refreshes.
+const DIR_SIGNATURE_ENTRY_CAP: usize = 50_000;
+
+/// A content signature of a directory tree: a stable hash over every entry
+/// name, kind, and modification time, so any structural or content change
+/// inside the tree changes the signature.
+///
+/// `None` means the path does not exist (or cannot be listed).
+fn directory_signature(root: &Path) -> Option<u64> {
+    fn mix(state: &mut u64, bytes: &[u8]) {
+        // FNV-1a mixing; cheap, stable across runs, and good enough to
+        // detect differences, not to be cryptographically strong.
+        for &byte in bytes {
+            *state ^= u64::from(byte);
+            *state = (*state).wrapping_mul(0x1000_0000_01b3);
+        }
+    }
+
+    fn walk(dir: &Path, state: &mut u64, budget: &mut usize) {
+        if *budget == 0 {
+            // Out of budget: fold a sentinel in so the signature differs
+            // from any complete walk, and stop.
+            mix(state, b"\x01over-cap\x02");
+            return;
+        }
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(_) => {
+                mix(state, b"\x01unreadable\x02");
+                return;
+            }
+        };
+        let mut names: Vec<(String, bool, Option<SystemTime>)> = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            let modified = entry.metadata().ok().and_then(|meta| meta.modified().ok());
+            names.push((name, is_dir, modified));
+        }
+        // Order-independent: hash children in sorted order.
+        names.sort();
+        for (name, is_dir, modified) in names {
+            if *budget == 0 {
+                // Out of budget: fold a sentinel in so the signature differs
+                // from any complete walk, and stop walking.
+                mix(state, b"\x01over-cap\x02");
+                return;
+            }
+            *budget -= 1;
+            mix(state, name.as_bytes());
+            mix(state, if is_dir { b"d" } else { b"f" });
+            if let Some(modified) = modified
+                && let Ok(stamp) = modified.duration_since(SystemTime::UNIX_EPOCH)
+            {
+                // Nanosecond precision: writes inside the same second are
+                // the common case, and the reference's directory watcher
+                // reports them immediately.
+                mix(state, &stamp.as_nanos().to_le_bytes());
+            }
+            if is_dir {
+                walk(&dir.join(name), state, budget);
+            }
+        }
+    }
+
+    let mut state = 0xcbf2_9ce4_8422_2325u64;
+    let mut budget = DIR_SIGNATURE_ENTRY_CAP;
+    walk(root, &mut state, &mut budget);
+    // A missing root reads as Err on read_dir; distinguish it by mixing the
+    // error kind into the state, which walk does with the sentinel.
+    if !root.is_dir() {
+        return None;
+    }
+    Some(state)
+}
+
+/// The workspace roots being watched and their last-known content
+/// signatures.
+///
+/// Same protocol as [`WatchRegistry`]: the application thread writes (add,
+/// remove, and after a refresh it accepted the new state), the watcher
+/// thread scans and adopts changed signatures as it reports them.
+#[derive(Debug, Default)]
+pub struct DirWatchRegistry {
+    known: BTreeMap<PathBuf, Option<u64>>,
+}
+
+impl DirWatchRegistry {
+    /// An empty registry.
+    pub fn new() -> Self {
+        DirWatchRegistry::default()
+    }
+
+    /// Starts watching `root` from its current content signature.
+    pub fn insert(&mut self, root: impl Into<PathBuf>) {
+        let root = root.into();
+        let signature = directory_signature(&root);
+        self.known.insert(root, signature);
+    }
+
+    /// Stops watching `root`.
+    pub fn remove(&mut self, root: &Path) {
+        self.known.remove(root);
+    }
+
+    /// Replaces the watched set with `roots` in order, keeping the known
+    /// signatures of roots that survive.
+    pub fn set_roots(&mut self, roots: &[PathBuf]) {
+        self.known.retain(|root, _| roots.contains(root));
+        for root in roots {
+            self.known
+                .entry(root.clone())
+                .or_insert_with(|| directory_signature(root));
+        }
+    }
+
+    /// Compares every watched root against the disk and returns one event
+    /// per real change, adopting the new signature as the baseline.
+    pub fn scan(&mut self) -> Vec<DirWatchEvent> {
+        let mut events = Vec::new();
+        for (root, signature) in &self.known {
+            let current = directory_signature(root);
+            if current == *signature {
+                continue;
+            }
+            if current.is_none() {
+                events.push(DirWatchEvent::Gone(root.clone()));
+            } else {
+                events.push(DirWatchEvent::Changed(root.clone()));
+            }
+        }
+        for event in &events {
+            let root = event.root();
+            let signature = directory_signature(root);
+            if let Some(entry) = self.known.get_mut(root) {
+                *entry = signature;
+            }
+        }
+        events
+    }
+}
+
+/// Shared workspace-registry handle for the application and watcher
+/// threads.
+pub type SharedDirWatchRegistry = Arc<Mutex<DirWatchRegistry>>;
+
 /// Runs the polling loop on the calling thread until the registry handle
 /// and the sender are both dropped.
 ///
@@ -171,6 +339,30 @@ pub type SharedWatchRegistry = Arc<Mutex<WatchRegistry>>;
 pub fn run_watcher(
     registry: SharedWatchRegistry,
     sender: Sender<FileWatchEvent>,
+    interval: Duration,
+) {
+    loop {
+        std::thread::sleep(interval);
+        let events = {
+            let Ok(mut registry) = registry.lock() else {
+                return;
+            };
+            registry.scan()
+        };
+        for event in events {
+            if sender.send(event).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// The workspace-directory counterpart of [`run_watcher`]: wakes every
+/// `interval`, scans each watched root's content signature, and sends one
+/// [`DirWatchEvent`] per real change until the receiver drops.
+pub fn run_dir_watcher(
+    registry: SharedDirWatchRegistry,
+    sender: Sender<DirWatchEvent>,
     interval: Duration,
 ) {
     loop {
@@ -297,6 +489,135 @@ mod tests {
         assert_eq!(event, FileWatchEvent::Modified(path));
 
         // Dropping the receiver ends the loop instead of leaking it.
+        drop(receiver);
+        std::thread::sleep(Duration::from_millis(60));
+    }
+
+    #[test]
+    fn directory_signature_is_stable_and_detects_changes() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        write(&dir.path().join("a.txt"), "one");
+        std::fs::create_dir(dir.path().join("sub")).expect("make subdir");
+        write(&dir.path().join("sub").join("b.txt"), "two");
+
+        let before = directory_signature(dir.path());
+        assert_eq!(
+            before,
+            directory_signature(dir.path()),
+            "an untouched tree is stable"
+        );
+
+        // A content change inside a subfolder changes the signature.
+        std::thread::sleep(Duration::from_millis(20));
+        write(&dir.path().join("sub").join("b.txt"), "three");
+        let after_edit = directory_signature(dir.path());
+        assert_ne!(before, after_edit, "an edit is detected");
+        assert_eq!(
+            after_edit,
+            directory_signature(dir.path()),
+            "and stays stable"
+        );
+
+        // A structural change is detected too.
+        std::fs::create_dir(dir.path().join("new")).expect("add a folder");
+        assert_ne!(
+            after_edit,
+            directory_signature(dir.path()),
+            "an added folder is detected"
+        );
+    }
+
+    #[test]
+    fn directory_signature_of_a_missing_root_is_none() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let missing = dir.path().join("does-not-exist");
+        assert_eq!(directory_signature(&missing), None);
+        assert_eq!(directory_signature(&dir.path().join("a-file.txt")), None);
+    }
+
+    #[test]
+    fn dir_registry_reports_each_change_once_and_adopts_it() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        write(&dir.path().join("doc.txt"), "first");
+        let root = dir.path().to_path_buf();
+
+        let mut registry = DirWatchRegistry::new();
+        registry.insert(&root);
+        assert!(registry.scan().is_empty(), "an untouched root is silent");
+
+        std::thread::sleep(Duration::from_millis(20));
+        write(&root.join("doc.txt"), "second");
+        assert_eq!(
+            registry.scan(),
+            vec![DirWatchEvent::Changed(root.clone())],
+            "the change is reported once"
+        );
+        assert!(registry.scan().is_empty(), "and not re-reported");
+
+        // Removing the whole root reports Gone, not Changed.
+        std::fs::remove_dir_all(&root).expect("remove the workspace root");
+        assert_eq!(registry.scan(), vec![DirWatchEvent::Gone(root.clone())]);
+    }
+
+    #[test]
+    fn dir_registry_set_roots_adds_and_retires() {
+        let one = tempfile::TempDir::new().expect("temp dir");
+        let two = tempfile::TempDir::new().expect("temp dir");
+        write(&one.path().join("a.txt"), "a");
+        write(&two.path().join("b.txt"), "b");
+
+        let mut registry = DirWatchRegistry::new();
+
+        // A surviving root keeps its baseline and a new root adopts the
+        // current signature, so a re-baseline alone reports nothing.
+        registry.set_roots(&[one.path().to_path_buf()]);
+        assert!(registry.scan().is_empty());
+        registry.set_roots(&[two.path().to_path_buf(), one.path().to_path_buf()]);
+        assert!(
+            registry.scan().is_empty(),
+            "no event for re-baselined roots"
+        );
+
+        // Retiring `one` removes it: a later change inside it reports
+        // nothing, while the retained root still reports its changes.
+        registry.set_roots(&[two.path().to_path_buf()]);
+        std::thread::sleep(Duration::from_millis(20));
+        write(&one.path().join("a.txt"), "changed after retire");
+        assert!(
+            registry.scan().is_empty(),
+            "a retired root no longer reports"
+        );
+
+        std::thread::sleep(Duration::from_millis(20));
+        write(&two.path().join("b.txt"), "changed and still watched");
+        assert_eq!(
+            registry.scan(),
+            vec![DirWatchEvent::Changed(two.path().to_path_buf())],
+            "the surviving root still reports"
+        );
+    }
+
+    #[test]
+    fn dir_watcher_thread_sends_events_until_the_receiver_drops() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        write(&dir.path().join("doc.txt"), "hello");
+        let root = dir.path().to_path_buf();
+
+        let registry: SharedDirWatchRegistry = Arc::new(Mutex::new(DirWatchRegistry::new()));
+        registry.lock().expect("lock").insert(&root);
+
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || run_dir_watcher(registry, sender, Duration::from_millis(10)));
+
+        std::thread::sleep(Duration::from_millis(30));
+        write(&root.join("new.txt"), "appeared");
+        std::thread::sleep(Duration::from_millis(60));
+
+        let event = receiver
+            .try_recv()
+            .expect("the workspace watcher reports the change");
+        assert_eq!(event, DirWatchEvent::Changed(root));
+
         drop(receiver);
         std::thread::sleep(Duration::from_millis(60));
     }

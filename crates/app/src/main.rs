@@ -3,6 +3,7 @@
 
 mod shell;
 mod watch;
+mod workspace;
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -306,6 +307,16 @@ fn main() {
     let session_override = open_session
         .and_then(|path| load_session_override(&path))
         .or_else(|| nosession.then(SessionState::new));
+    // The Folder as Workspace panel follows the effective session, like the
+    // reference: a named session restores its own workspace roots, and
+    // `-nosession` starts with none, while the recent-files history stays
+    // with the saved session either way.
+    let mut session = session;
+    if let Some(effective) = &session_override {
+        session.workspace_roots = effective.workspace_roots.clone();
+        session.workspace_expanded = effective.workspace_expanded.clone();
+        session.workspace_selected = effective.workspace_selected.clone();
+    }
     let startup = resolve_startup_documents(
         &arguments,
         &preferences,

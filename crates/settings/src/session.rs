@@ -44,6 +44,16 @@ const BOOKMARKED_FILES_MAX: usize = 256;
 /// Hard cap on the bookmark lines remembered for one file.
 const BOOKMARKS_PER_FILE_MAX: usize = 1024;
 
+/// Hard cap on the Folder as Workspace roots a session restores. A stray
+/// session file cannot wedge the startup behind hundreds of directory
+/// scans; the reference's panel is practical with a handful of roots.
+const WORKSPACE_ROOTS_MAX: usize = 64;
+
+/// Hard cap on the workspace folders remembered as expanded. The panel can
+/// legally hold thousands of expanded folders in a large tree; the session
+/// keeps a bound so the file stays small.
+const WORKSPACE_EXPANDED_MAX: usize = 1024;
+
 /// Recent-file history and the last-session snapshot.
 ///
 /// `recent_files` is most-recent-first with no duplicates;
@@ -59,6 +69,17 @@ pub struct SessionState {
     /// Bookmarked lines per file, keyed by path, as 0-based line numbers in
     /// ascending order. Files without bookmarks are absent.
     pub bookmarks: BTreeMap<PathBuf, Vec<u64>>,
+    /// The Folder as Workspace panel's root folders, in panel order. Empty
+    /// when the previous run had no workspace open. The panel reopens with
+    /// exactly these roots at startup, like the reference's session
+    /// `<FileBrowser>` element.
+    pub workspace_roots: Vec<PathBuf>,
+    /// Workspace folders the user left expanded, as full paths. The panel
+    /// restores the tree's expansion state from this list.
+    pub workspace_expanded: Vec<PathBuf>,
+    /// The panel item selected when the application last exited, like the
+    /// reference's `latestSelectedItem` attribute.
+    pub workspace_selected: Option<PathBuf>,
 }
 
 impl SessionState {
@@ -113,9 +134,43 @@ impl SessionState {
             .unwrap_or_default()
     }
 
+    /// Replaces the remembered workspace roots. Duplicates are dropped and
+    /// the list is clamped to the internal bound.
+    pub fn set_workspace_roots(&mut self, roots: &[PathBuf]) {
+        let mut unique: Vec<PathBuf> = Vec::with_capacity(roots.len());
+        for path in roots {
+            if !unique.contains(path) {
+                unique.push(path.clone());
+            }
+        }
+        unique.truncate(WORKSPACE_ROOTS_MAX);
+        self.workspace_roots = unique;
+    }
+
+    /// Replaces the remembered expanded workspace folders. Duplicates are
+    /// dropped and the list is clamped to the internal bound.
+    pub fn set_workspace_expanded(&mut self, paths: &[PathBuf]) {
+        let mut unique: Vec<PathBuf> = Vec::with_capacity(paths.len());
+        for path in paths {
+            if !unique.contains(path) {
+                unique.push(path.clone());
+            }
+        }
+        unique.truncate(WORKSPACE_EXPANDED_MAX);
+        self.workspace_expanded = unique;
+    }
+
+    /// Replaces the remembered workspace selection. `None` clears it.
+    pub fn set_workspace_selected(&mut self, path: Option<&Path>) {
+        self.workspace_selected = path.map(Path::to_path_buf);
+    }
+
     /// `true` when there is nothing to persist or restore.
     pub fn is_empty(&self) -> bool {
-        self.recent_files.is_empty() && self.last_open_files.is_empty() && self.bookmarks.is_empty()
+        self.recent_files.is_empty()
+            && self.last_open_files.is_empty()
+            && self.bookmarks.is_empty()
+            && self.workspace_roots.is_empty()
     }
 }
 
@@ -285,6 +340,12 @@ struct SessionDocument {
     /// 0-based bookmarked lines, ascending. Absent for files without
     /// bookmarks.
     bookmarks: BTreeMap<String, Vec<u64>>,
+    /// The Folder as Workspace panel's root folders, in panel order.
+    workspace_roots: Vec<String>,
+    /// Workspace folders the user left expanded, as full paths.
+    workspace_expanded: Vec<String>,
+    /// The panel item selected when the application last exited.
+    workspace_selected: Option<String>,
 }
 
 impl SessionDocument {
@@ -319,10 +380,31 @@ impl SessionDocument {
             })
             .take(BOOKMARKED_FILES_MAX)
             .collect();
+        let workspace_roots = self
+            .workspace_roots
+            .into_iter()
+            .filter(|entry| !entry.is_empty())
+            .map(PathBuf::from)
+            .take(WORKSPACE_ROOTS_MAX)
+            .collect();
+        let workspace_expanded = self
+            .workspace_expanded
+            .into_iter()
+            .filter(|entry| !entry.is_empty())
+            .map(PathBuf::from)
+            .take(WORKSPACE_EXPANDED_MAX)
+            .collect();
+        let workspace_selected = self
+            .workspace_selected
+            .filter(|entry| !entry.is_empty())
+            .map(PathBuf::from);
         SessionState {
             recent_files,
             last_open_files,
             bookmarks,
+            workspace_roots,
+            workspace_expanded,
+            workspace_selected,
         }
     }
 
@@ -354,6 +436,22 @@ impl SessionDocument {
                     )
                 })
                 .collect(),
+            workspace_roots: session
+                .workspace_roots
+                .iter()
+                .take(WORKSPACE_ROOTS_MAX)
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+            workspace_expanded: session
+                .workspace_expanded
+                .iter()
+                .take(WORKSPACE_EXPANDED_MAX)
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+            workspace_selected: session
+                .workspace_selected
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
         }
     }
 }
@@ -398,6 +496,9 @@ mod tests {
             recent_files: recent.iter().map(PathBuf::from).collect(),
             last_open_files: last.iter().map(PathBuf::from).collect(),
             bookmarks: BTreeMap::new(),
+            workspace_roots: Vec::new(),
+            workspace_expanded: Vec::new(),
+            workspace_selected: None,
         }
     }
 
@@ -490,6 +591,7 @@ mod tests {
                 ]
                 .into_iter()
                 .collect(),
+                ..SessionDocument::default()
             },
         };
         std::fs::write(
@@ -539,6 +641,7 @@ mod tests {
             recent_files: paths.clone(),
             last_open_files: vec![],
             bookmarks: BTreeMap::new(),
+            ..SessionDocument::default()
         };
         // Write in the current schema so `load` exercises its own clamping.
         let body = toml::to_string_pretty(&StoredSchemaProbe {
@@ -656,6 +759,7 @@ mod tests {
                 recent_files: vec!["/real.txt".to_string(), String::new()],
                 last_open_files: vec![String::new(), "/last.txt".to_string()],
                 bookmarks: BTreeMap::new(),
+                ..SessionDocument::default()
             },
         };
         std::fs::write(
@@ -680,5 +784,64 @@ mod tests {
             .save(&state(&["/x.txt"], &[]), 10)
             .expect("save creates the directory on demand");
         assert!(store.path().exists());
+    }
+
+    #[test]
+    fn workspace_state_round_trips() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+
+        let mut original = state(&["/src/main.rs"], &["/src/main.rs"]);
+        original.set_workspace_roots(&[
+            PathBuf::from("/home/user/project"),
+            PathBuf::from("/home/user/notes"),
+        ]);
+        // Duplicates are dropped; the caller may report the same folder in
+        // the expanded set as a root.
+        original.set_workspace_expanded(&[
+            PathBuf::from("/home/user/project"),
+            PathBuf::from("/home/user/project/src"),
+            PathBuf::from("/home/user/project/src"),
+        ]);
+        original.set_workspace_selected(Some(Path::new("/home/user/project/src/main.rs")));
+
+        store.save(&original, 10).expect("save the workspace state");
+        let restored = store
+            .load(10)
+            .expect("reload the workspace state")
+            .into_session();
+
+        assert_eq!(restored.workspace_roots, original.workspace_roots);
+        assert_eq!(restored.workspace_expanded, original.workspace_expanded);
+        assert_eq!(restored.workspace_selected, original.workspace_selected);
+    }
+
+    #[test]
+    fn workspace_session_is_not_empty_state() {
+        // A session that only remembers a workspace root must still save: the
+        // reference's session file keeps the FileBrowser element even when
+        // no document was left open.
+        let mut session = SessionState::new();
+        assert!(session.is_empty());
+        session.set_workspace_roots(&[PathBuf::from("/home/user/project")]);
+        assert!(!session.is_empty());
+    }
+
+    #[test]
+    fn older_session_files_without_workspace_fields_load() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        // A file from before the workspace feature: no workspace keys at all.
+        std::fs::write(
+            store.path(),
+            "[session]\nrecent_files = [\"/old.txt\"]\nlast_open_files = []\nbookmarks = {}\n",
+        )
+        .expect("write the legacy file");
+
+        let session = store.load(10).expect("legacy file loads").into_session();
+        assert_eq!(session.recent_files, vec![PathBuf::from("/old.txt")]);
+        assert!(session.workspace_roots.is_empty());
+        assert!(session.workspace_expanded.is_empty());
+        assert_eq!(session.workspace_selected, None);
     }
 }

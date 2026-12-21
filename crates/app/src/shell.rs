@@ -6,6 +6,7 @@
 //! accepts an absolute or relative path and reports filesystem errors
 //! through a dialog.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,10 +25,12 @@ use gpui_kit::{
         RangeDecorationCollection, RangeDecorationStyle, Redo, Replace, RopeExt, Search, SelectAll,
         TabSize, Undo,
     },
-    component::menu::AppMenuBar,
+    component::list::ListItem,
+    component::menu::{AppMenuBar, PopupMenu, PopupMenuItem},
     component::notification::Notification,
     component::status_bar::StatusBar,
     component::tab::{Tab, TabBar},
+    component::tree::{TreeEntry, TreeEvent, TreeState, tree},
     component::{ActiveTheme, GlobalState, Selectable, TitleBar, WindowExt},
     *,
 };
@@ -59,7 +62,11 @@ use npp_settings::{
     ZOOM_LEVEL_MIN,
 };
 
-use crate::watch::{FileStamp, FileWatchEvent, SharedWatchRegistry, WatchRegistry, run_watcher};
+use crate::watch::{
+    DirWatchEvent, DirWatchRegistry, FileStamp, FileWatchEvent, SharedDirWatchRegistry,
+    SharedWatchRegistry, WatchRegistry, run_dir_watcher, run_watcher,
+};
+use crate::workspace::{RootAdd, WorkspaceRoot, evaluate_new_root, tree_items};
 
 // Actions dispatched by the menu bar and keyboard shortcuts.
 actions!(
@@ -240,7 +247,12 @@ actions!(
         ClearRecordedMacros,
         // Run menu: the F5 command prompt and the commands saved from it.
         OpenRunDialog,
-        ClearRunCommands
+        ClearRunCommands,
+        // Folder as Workspace: add the first root (or one more), close the
+        // panel, or toggle its visibility while roots stay.
+        OpenWorkspaceFolder,
+        CloseWorkspace,
+        ToggleWorkspacePanel
     ]
 );
 
@@ -633,6 +645,9 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
         MenuItem::action("Save Session…", SaveSession),
         MenuItem::action("Load Session…", LoadSession),
         MenuItem::separator(),
+        MenuItem::action("Open Folder as Workspace…", OpenWorkspaceFolder),
+        MenuItem::action("Close Folder as Workspace", CloseWorkspace),
+        MenuItem::separator(),
         MenuItem::action("Exit", Quit),
     ]);
 
@@ -866,6 +881,8 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Dark Mode", ToggleDarkMode),
                 MenuItem::action("Summary…", ShowSummary),
+                MenuItem::separator(),
+                MenuItem::action("Folder as Workspace", ToggleWorkspacePanel),
             ],
         },
         Menu {
@@ -1450,6 +1467,8 @@ enum DialogKind {
     SaveSession,
     /// Open every file a named session file lists.
     LoadSession,
+    /// Add a folder as a workspace root in the Folder as Workspace panel.
+    OpenWorkspaceRoot,
 }
 
 impl DialogKind {
@@ -1475,6 +1494,7 @@ impl DialogKind {
             DialogKind::SaveRunCommand => "Save Command",
             DialogKind::SaveSession => "Save Session",
             DialogKind::LoadSession => "Load Session",
+            DialogKind::OpenWorkspaceRoot => "Open Folder as Workspace",
         }
     }
 
@@ -1500,6 +1520,7 @@ impl DialogKind {
             DialogKind::SaveRunCommand => "Save",
             DialogKind::SaveSession => "Save",
             DialogKind::LoadSession => "Load",
+            DialogKind::OpenWorkspaceRoot => "Open",
         }
     }
 }
@@ -1686,6 +1707,19 @@ pub struct AppShell {
     restoring: bool,
     /// Window zoom level; 1.0 is 100%, applied to the window's rem size.
     zoom_level: f32,
+    /// Folder as Workspace panel: the scanned roots. Empty when no
+    /// workspace is open.
+    workspace_roots: Vec<WorkspaceRoot>,
+    /// The component tree state rendering the workspace panel's rows.
+    workspace_tree: Entity<TreeState>,
+    /// The workspace folders the user left expanded, remembered in the
+    /// session like the reference's expanded-path list.
+    workspace_expanded: BTreeSet<PathBuf>,
+    /// Whether the panel shows; roots can stay loaded while hidden.
+    workspace_visible: bool,
+    /// Watches the workspace roots' content signatures from a background
+    /// thread, like the file registry does for open documents.
+    dir_watch_registry: SharedDirWatchRegistry,
 }
 
 impl AppShell {
@@ -1748,6 +1782,20 @@ impl AppShell {
             std::thread::spawn(move || run_watcher(registry, watch_tx, WATCH_POLL_INTERVAL));
         }
 
+        // The Folder as Workspace panel's tree state, and the signature
+        // watcher that refreshes roots changed outside the editor, the
+        // same polling pattern as the open-file watcher above.
+        let (dir_watch_tx, dir_watch_rx) = std::sync::mpsc::channel();
+        let dir_watch_registry: SharedDirWatchRegistry =
+            Arc::new(Mutex::new(DirWatchRegistry::new()));
+        {
+            let registry = dir_watch_registry.clone();
+            std::thread::spawn(move || {
+                run_dir_watcher(registry, dir_watch_tx, WATCH_POLL_INTERVAL)
+            });
+        }
+        let workspace_tree = cx.new(|cx| TreeState::new(cx));
+
         // The saved zoom applies to the whole window from the first frame.
         let zoom_level = preferences
             .editor
@@ -1799,6 +1847,11 @@ impl AppShell {
             backup,
             restoring: false,
             zoom_level,
+            workspace_roots: Vec::new(),
+            workspace_tree: workspace_tree.clone(),
+            workspace_expanded: BTreeSet::new(),
+            workspace_visible: false,
+            dir_watch_registry,
         };
         window.set_rem_size(px(BASE_REM * zoom_level));
 
@@ -1807,6 +1860,92 @@ impl AppShell {
         for editor in editors {
             shell.watch_editor(editor, cx);
         }
+
+        // Restores the Folder as Workspace panel: roots that still exist
+        // rescan now, the remembered expansion set re-derives each folder's
+        // state, and the panel opens when at least one root survived, like
+        // the reference's session restore.
+        {
+            shell.workspace_expanded = shell
+                .session
+                .workspace_expanded
+                .iter()
+                .filter(|path| path.is_dir())
+                .cloned()
+                .collect();
+            let roots: Vec<PathBuf> = shell
+                .session
+                .workspace_roots
+                .iter()
+                .filter(|root| root.is_dir())
+                .cloned()
+                .collect();
+            for root in &roots {
+                shell
+                    .workspace_roots
+                    .push(WorkspaceRoot::scan(root.clone()));
+            }
+            shell.workspace_visible = !shell.workspace_roots.is_empty();
+            shell.rebuild_workspace_tree(cx);
+            shell.sync_dir_watch_roots();
+            if let Some(selected) = shell.session.workspace_selected.clone()
+                && selected.is_file()
+            {
+                let id: SharedString = selected.to_string_lossy().into_owned().into();
+                shell.workspace_tree.update(cx, |state, cx| {
+                    if state.index_of(&id).is_some() {
+                        state.reveal_item(&id, ScrollStrategy::Top, cx);
+                    }
+                });
+            }
+        }
+
+        // Expansion events keep the remembered set in step with the tree;
+        // the panel rebuilds from the set, so the state survives rescans
+        // and restarts. The path is the item id, and the event fires from
+        // the tree's own click and keyboard handling.
+        cx.subscribe(&workspace_tree, |shell, _tree, event: &TreeEvent, cx| {
+            let path = match event {
+                TreeEvent::Expanded(id) => {
+                    let path = PathBuf::from(id.as_ref());
+                    shell.workspace_expanded.insert(path);
+                    true
+                }
+                TreeEvent::Collapsed(id) => {
+                    let path = PathBuf::from(id.as_ref());
+                    shell.workspace_expanded.remove(&path);
+                    false
+                }
+            };
+            if path {
+                shell.session.set_workspace_expanded(
+                    &shell.workspace_expanded.iter().cloned().collect::<Vec<_>>(),
+                );
+            }
+            cx.notify();
+        })
+        .detach();
+
+        // Forwards workspace watcher events: a changed root rescans, a
+        // vanished root retires, each reported once like the file watcher.
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                match dir_watch_rx.try_recv() {
+                    Ok(event) => {
+                        this.update_in(cx, |shell, window, cx| {
+                            shell.handle_dir_watch_event(event, window, cx);
+                        })
+                        .ok();
+                    }
+                    Err(TryRecvError::Empty) => {}
+                    Err(TryRecvError::Disconnected) => return,
+                }
+                cx.background_executor()
+                    .timer(WATCH_POLL_INTERVAL / 4)
+                    .await;
+            }
+        })
+        .detach();
 
         // Restores the bookmarks the previous session saved for these files.
         for index in 0..shell.tabs.len() {
@@ -2285,7 +2424,7 @@ impl AppShell {
                 if count == 1 {
                     shell.reset_tab(0, window, cx);
                     shell.active = 0;
-                    shell.sync_session();
+                    shell.sync_session(cx);
                     cx.notify();
                     return;
                 }
@@ -2293,7 +2432,7 @@ impl AppShell {
                 shell.remove_tab_snapshot(index);
                 shell.tabs.remove(index);
                 shell.active = index.min(shell.tabs.len() - 1);
-                shell.sync_session();
+                shell.sync_session(cx);
                 cx.notify();
             },
             window,
@@ -2313,7 +2452,7 @@ impl AppShell {
                 shell.tabs.clear();
                 shell.reset_tab(0, window, cx);
                 shell.active = 0;
-                shell.sync_session();
+                shell.sync_session(cx);
                 cx.notify();
             },
             window,
@@ -2337,7 +2476,7 @@ impl AppShell {
                     }
                 }
                 shell.active = keep.min(shell.tabs.len() - 1);
-                shell.sync_session();
+                shell.sync_session(cx);
                 cx.notify();
             },
             window,
@@ -2381,14 +2520,29 @@ impl AppShell {
                 cx,
             );
         }
-        self.sync_session();
+        self.sync_session(cx);
         cx.notify();
     }
 
     /// Persists the session's open-file list to match the current tabs.
-    fn sync_session(&mut self) {
+    fn sync_session(&mut self, cx: &mut Context<Self>) {
         let paths = self.open_paths();
         self.session.set_last_open_files(paths);
+        self.session.set_workspace_roots(
+            &self
+                .workspace_roots
+                .iter()
+                .map(|root| root.path.clone())
+                .collect::<Vec<_>>(),
+        );
+        self.session
+            .set_workspace_expanded(&self.workspace_expanded.iter().cloned().collect::<Vec<_>>());
+        let selected = self
+            .workspace_tree
+            .read(cx)
+            .selected_entry()
+            .map(|entry| PathBuf::from(entry.item().id.as_ref()));
+        self.session.set_workspace_selected(selected.as_deref());
         if let Some(store) = &self.session_store
             && let Err(error) =
                 store.save(&self.session, self.preferences.general.recent_files_limit)
@@ -2396,6 +2550,411 @@ impl AppShell {
             eprintln!("could not save session state: {error}");
         }
         self.sync_watch_registry();
+    }
+
+    /// Opens the Open Folder as Workspace prompt with the field cleared,
+    /// like the reference's folder picker starts from a blank selection.
+    fn open_workspace_root_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.path_input.update(cx, |state, cx| {
+            state.set_value(String::new(), window, cx);
+        });
+        self.dialog = Some(DialogKind::OpenWorkspaceRoot);
+        cx.notify();
+    }
+
+    /// Adds one workspace root the way the reference's `addRootFolder`
+    /// does: a duplicate no-ops, a sub-folder of a root is revealed in the
+    /// tree, a folder containing a root is refused with the reference's
+    /// message, and anything else scans and joins the panel.
+    fn add_workspace_root(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        // Canonicalize when possible so the containment checks compare
+        // like-for-like paths even when the path came through a symlink or
+        // a redundant component.
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        if !path.is_dir() {
+            report_problem(
+                "Folder as Workspace",
+                &format!("the folder {} does not exist", path.display()),
+                window,
+                cx,
+            );
+            return;
+        }
+        let existing: Vec<PathBuf> = self
+            .workspace_roots
+            .iter()
+            .map(|root| root.path.clone())
+            .collect();
+        match evaluate_new_root(&existing, &path) {
+            RootAdd::Duplicate => {}
+            RootAdd::InsideExisting(_) => {
+                // The folder belongs to a root already: reveal it in the
+                // tree instead of adding a second root, exactly like the
+                // reference's `isRelatedRootFolder` path.
+                self.workspace_visible = true;
+                self.reveal_workspace_path(&path, cx);
+                report_info(
+                    "Folder as Workspace",
+                    &format!(
+                        "{} is already part of the workspace; it was revealed in the panel",
+                        path.display()
+                    ),
+                    window,
+                    cx,
+                );
+            }
+            RootAdd::ContainsExisting(contained) => {
+                report_problem(
+                    "Folder as Workspace",
+                    &format!(
+                        "a sub-folder of the folder you want to add exists ({})\n\
+                         please remove its root from the panel before adding {}",
+                        contained.display(),
+                        path.display()
+                    ),
+                    window,
+                    cx,
+                );
+            }
+            RootAdd::Ready => {
+                self.workspace_roots.push(WorkspaceRoot::scan(path.clone()));
+                self.workspace_visible = true;
+                self.rebuild_workspace_tree(cx);
+                if let Ok(mut registry) = self.dir_watch_registry.lock() {
+                    registry.insert(path.clone());
+                }
+                self.reveal_workspace_path(&path, cx);
+                self.sync_session(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Reveals the item for `path` in the workspace tree, keeping the
+    /// selection on the folder the user just added.
+    fn reveal_workspace_path(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let id: SharedString = path.to_string_lossy().into_owned().into();
+        self.workspace_tree.update(cx, |state, cx| {
+            if state.index_of(&id).is_some() {
+                state.reveal_item(&id, ScrollStrategy::Center, cx);
+            }
+        });
+    }
+
+    /// Removes every workspace root and hides the panel (File → Close
+    /// Folder as Workspace; the reference panel's Remove All button).
+    fn close_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.workspace_roots.is_empty() {
+            return;
+        }
+        self.workspace_roots.clear();
+        self.workspace_visible = false;
+        self.workspace_expanded.clear();
+        self.rebuild_workspace_tree(cx);
+        self.sync_dir_watch_roots();
+        self.sync_session(cx);
+        report_info(
+            "Folder as Workspace",
+            "all root folders were removed from the panel",
+            window,
+            cx,
+        );
+        cx.notify();
+    }
+
+    /// Shows or hides the panel without dropping the roots (View → Folder
+    /// as Workspace toggle).
+    fn toggle_workspace_panel(&mut self, cx: &mut Context<Self>) {
+        if self.workspace_roots.is_empty() {
+            return;
+        }
+        self.workspace_visible = !self.workspace_visible;
+        cx.notify();
+    }
+
+    /// Rescans every root from disk and rebuilds the tree, keeping the
+    /// remembered expansion and selection (the panel's Refresh).
+    fn refresh_workspace(&mut self, cx: &mut Context<Self>) {
+        for root in &mut self.workspace_roots {
+            *root = WorkspaceRoot::scan(root.path.clone());
+        }
+        self.rebuild_workspace_tree(cx);
+        self.sync_dir_watch_roots();
+        cx.notify();
+    }
+
+    /// Removes the workspace root at `index` (the reference panel's Remove
+    /// button, which removes the root the selected item belongs to).
+    fn remove_workspace_root(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(removed) = self.workspace_roots.get(index).cloned() {
+            self.workspace_roots.remove(index);
+            self.rebuild_workspace_tree(cx);
+            if let Ok(mut registry) = self.dir_watch_registry.lock() {
+                registry.remove(&removed.path);
+            }
+            if self.workspace_roots.is_empty() {
+                self.workspace_visible = false;
+            }
+            self.sync_session(cx);
+            cx.notify();
+        }
+    }
+
+    /// Removes the workspace root whose path is `root_path` (the panel's
+    /// right-click Remove entry for a root row).
+    fn remove_workspace_root_at_path(&mut self, root_path: &Path, cx: &mut Context<Self>) {
+        if let Some(index) = self
+            .workspace_roots
+            .iter()
+            .position(|root| root.path == root_path)
+        {
+            self.remove_workspace_root(index, cx);
+        }
+    }
+
+    /// Reveals `path` in the platform file manager: Explorer selects a
+    /// file path, Finder's `open -R` reveals, xdg-open has no selection
+    /// concept and opens the folder. Shared by File → Open Containing
+    /// Folder and the workspace panel's context menu.
+    fn reveal_path_in_file_manager(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let folder = path
+            .parent()
+            .map(|parent| parent.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from("."));
+        let spawned = match std::env::consts::OS {
+            "windows" => std::process::Command::new("explorer").arg(path).spawn(),
+            "macos" => std::process::Command::new("open")
+                .arg("-R")
+                .arg(path)
+                .spawn(),
+            _ => std::process::Command::new("xdg-open").arg(&folder).spawn(),
+        };
+        if let Err(error) = spawned {
+            report_problem(
+                "Open Containing Folder",
+                &format!("could not open {}: {error}", folder.display()),
+                window,
+                cx,
+            );
+        }
+    }
+
+    /// Rebuilds the component tree from the scanned roots, re-applying the
+    /// remembered expansion and keeping the selected row across rescans.
+    fn rebuild_workspace_tree(&mut self, cx: &mut Context<Self>) {
+        let items = tree_items(&self.workspace_roots, &self.workspace_expanded);
+        let selected_id: Option<SharedString> = self
+            .workspace_tree
+            .read(cx)
+            .selected_entry()
+            .map(|entry| entry.item().id.clone());
+        self.workspace_tree.update(cx, |state, cx| {
+            state.set_items(items, cx);
+            if let Some(id) = &selected_id
+                && let Some(index) = state.index_of(id)
+            {
+                state.set_selected_index(Some(index), cx);
+            }
+        });
+    }
+
+    /// Points the signature watcher at exactly the current roots.
+    fn sync_dir_watch_roots(&mut self) {
+        let roots: Vec<PathBuf> = self
+            .workspace_roots
+            .iter()
+            .map(|root| root.path.clone())
+            .collect();
+        if let Ok(mut registry) = self.dir_watch_registry.lock() {
+            registry.set_roots(&roots);
+        }
+    }
+
+    /// One reported workspace change: a changed root rescans, a vanished
+    /// root retires with a report, each exactly once.
+    fn handle_dir_watch_event(
+        &mut self,
+        event: DirWatchEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root_path = event.root().to_path_buf();
+        match event {
+            DirWatchEvent::Changed(_) => {
+                if let Some(index) = self
+                    .workspace_roots
+                    .iter()
+                    .position(|root| root.path == root_path)
+                {
+                    self.workspace_roots[index] = WorkspaceRoot::scan(root_path);
+                    self.rebuild_workspace_tree(cx);
+                }
+            }
+            DirWatchEvent::Gone(_) => {
+                if let Some(index) = self
+                    .workspace_roots
+                    .iter()
+                    .position(|root| root.path == root_path)
+                {
+                    self.workspace_roots.remove(index);
+                    self.rebuild_workspace_tree(cx);
+                    if let Ok(mut registry) = self.dir_watch_registry.lock() {
+                        registry.remove(&root_path);
+                    }
+                    report_problem(
+                        "Folder as Workspace",
+                        &format!(
+                            "the root folder {} is gone; it was removed from the panel",
+                            root_path.display()
+                        ),
+                        window,
+                        cx,
+                    );
+                    if self.workspace_roots.is_empty() {
+                        self.workspace_visible = false;
+                    }
+                    self.sync_session(cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The Folder as Workspace panel, docked to the left of the editor.
+    /// `None` while hidden or empty, so the editor takes the full width.
+    fn workspace_panel(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if !self.workspace_visible || self.workspace_roots.is_empty() {
+            return None;
+        }
+
+        // The row renderer must be 'static, and a `Context` is borrowed, so
+        // the rows act on the shell through a downgraded handle; each file
+        // row binds its own path, and folder rows keep the component's own
+        // expand behavior. The reference opens files on the tree's
+        // double-click; the single click keeps the panel immediate.
+        let weak_shell = cx.entity().downgrade();
+        let rows = tree(
+            &self.workspace_tree,
+            move |ix, entry, _selected, _window, app| {
+                let item = entry.item();
+                let mut row = ListItem::new(ix)
+                    .h(px(24.))
+                    .pl(px(12. * entry.depth() as f32));
+                row = if item.is_folder() {
+                    row.child(
+                        div()
+                            .id("workspace-chevron")
+                            .text_size(px(12.))
+                            .text_color(app.theme().foreground)
+                            .child(if entry.is_expanded() { "▾" } else { "▸" }),
+                    )
+                } else {
+                    let weak = weak_shell.clone();
+                    let path = PathBuf::from(item.id.as_ref());
+                    row.on_click(move |_: &ClickEvent, window: &mut Window, app: &mut App| {
+                        weak.update(app, |shell, cx| {
+                            shell.open_workspace_item(&path, window, cx);
+                        })
+                        .ok();
+                    })
+                };
+                row.child(item.label.clone())
+            },
+        );
+
+        // The context-menu builder is also 'static: it clones the shell
+        // handle and the root paths it needs per right-click.
+        let shell_handle = cx.entity();
+        let root_paths: Vec<PathBuf> = self
+            .workspace_roots
+            .iter()
+            .map(|root| root.path.clone())
+            .collect();
+        let rows = rows.context_menu(move |_ix, entry, menu, _window, _menu_cx| {
+            workspace_context_menu(shell_handle.clone(), &root_paths, entry, menu)
+        });
+
+        let panel =
+            div()
+                .id("workspace-panel")
+                .w(px(280.))
+                .h_full()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .border_r_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().background)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_2()
+                        .py_1()
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child("Folder as Workspace"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap_1()
+                                .child(Button::new("workspace-add").label("Add").on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.open_workspace_root_prompt(window, cx);
+                                    }),
+                                ))
+                                .child(
+                                    Button::new("workspace-remove-all")
+                                        .label("Remove All")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.close_workspace(window, cx);
+                                        })),
+                                )
+                                .child(Button::new("workspace-refresh").label("Refresh").on_click(
+                                    cx.listener(|this, _, _window, cx| {
+                                        this.refresh_workspace(cx);
+                                    }),
+                                )),
+                        ),
+                )
+                .child(div().flex_1().min_h_0().child(rows));
+        Some(panel.into_any_element())
+    }
+
+    /// Opens the workspace item `path` names: a file opens in its own tab
+    /// (an already-open file comes to the front, exactly like File → Open
+    /// with the same path), a folder is left to the tree's own handling.
+    fn open_workspace_item(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if path.is_file() {
+            self.open_path(path.to_path_buf(), window, cx);
+        }
+    }
+
+    /// Opens the Find in Files prompt seeded with the workspace folder the
+    /// right-clicked item names (the reference panel's "Find in Files..."
+    /// entry runs the search inside that folder).
+    fn find_in_files_in_folder(
+        &mut self,
+        folder: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.fif_directory_input.update(cx, |state, cx| {
+            state.set_value(folder.to_string_lossy().into_owned(), window, cx);
+        });
+        self.dialog = Some(DialogKind::FindInFiles);
+        self.fif_pattern_input
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
     }
 
     /// Collects the crash-recovery work the snapshot pass performs.
@@ -2518,7 +3077,7 @@ impl AppShell {
             self.watch_editor(self.tabs[index].editor.clone(), cx);
             self.switch_tab(index, window, cx);
         }
-        self.sync_session();
+        self.sync_session(cx);
         cx.notify();
     }
 
@@ -2529,7 +3088,7 @@ impl AppShell {
         // The session store holds the open-tab list the next start
         // restores; refresh it from the current tabs before exiting so a
         // quit is never more stale than the last open or close.
-        self.sync_session();
+        self.sync_session(cx);
         if let Some(backup) = self.backup.clone() {
             let (documents, removed) = self.collect_snapshots(cx);
             for key in removed {
@@ -3146,7 +3705,7 @@ impl AppShell {
     /// Untitled documents are skipped: there is no path to key them by, so
     /// their bookmarks stay session-local. The lines are stored as 0-based
     /// numbers; the session store normalizes and bounds them.
-    fn persist_bookmarks(&mut self, cx: &Context<Self>) {
+    fn persist_bookmarks(&mut self, cx: &mut Context<Self>) {
         let Some(document) = self.tab().document.as_ref() else {
             return;
         };
@@ -3159,7 +3718,7 @@ impl AppShell {
             .map(|range| rope.offset_to_point(range.start).row as u64)
             .collect();
         self.session.set_bookmarks(path, &lines);
-        self.sync_session();
+        self.sync_session(cx);
     }
 
     /// Restores the session's remembered bookmarks into the tab at `index`.
@@ -4381,7 +4940,7 @@ impl AppShell {
     fn record_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
         let limit = self.preferences.general.recent_files_limit;
         self.session.remember_file(path.to_path_buf(), limit);
-        self.sync_session();
+        self.sync_session(cx);
         // The recent list the File menu shows comes from the session; a
         // change must rebuild the menus before the next time the user looks.
         self.refresh_menus(cx);
@@ -4422,7 +4981,7 @@ impl AppShell {
             return;
         }
         self.session.recent_files.clear();
-        self.sync_session();
+        self.sync_session(cx);
         self.refresh_menus(cx);
     }
 
@@ -4550,29 +5109,7 @@ impl AppShell {
             return;
         };
         let path = document.path.clone();
-        let folder = path
-            .parent()
-            .map(|parent| parent.to_path_buf())
-            .unwrap_or_else(|| PathBuf::from("."));
-        // The per-platform commands mirror the reference's Explorer reveal:
-        // Explorer with a file path selects it, `open -R` is Finder's
-        // reveal, and xdg-open has no selection concept.
-        let spawned = match std::env::consts::OS {
-            "windows" => std::process::Command::new("explorer").arg(&path).spawn(),
-            "macos" => std::process::Command::new("open")
-                .arg("-R")
-                .arg(&path)
-                .spawn(),
-            _ => std::process::Command::new("xdg-open").arg(&folder).spawn(),
-        };
-        if let Err(error) = spawned {
-            report_problem(
-                "Open Containing Folder",
-                &format!("could not open {}: {error}", folder.display()),
-                window,
-                cx,
-            );
-        }
+        self.reveal_path_in_file_manager(&path, window, cx);
     }
 
     /// Shows the reference's View → Summary dialog: the file's identity
@@ -6329,6 +6866,9 @@ impl AppShell {
             recent_files: self.session.recent_files.clone(),
             last_open_files: files.clone(),
             bookmarks: self.session.bookmarks.clone(),
+            workspace_roots: self.session.workspace_roots.clone(),
+            workspace_expanded: self.session.workspace_expanded.clone(),
+            workspace_selected: self.session.workspace_selected.clone(),
         };
         let limit = self.preferences.general.recent_files_limit;
         match SessionStore::at(&path).save(&session, limit) {
@@ -6410,7 +6950,7 @@ impl AppShell {
                 for file in &files {
                     shell.open_path(file.clone(), window, cx);
                 }
-                shell.sync_session();
+                shell.sync_session(cx);
                 cx.notify();
             },
             window,
@@ -6512,6 +7052,12 @@ impl AppShell {
             DialogKind::SaveRunCommand => self.confirm_save_run_command(window, cx),
             DialogKind::SaveSession => self.confirm_save_session(window, cx),
             DialogKind::LoadSession => self.confirm_load_session(window, cx),
+            DialogKind::OpenWorkspaceRoot => {
+                let raw = self.path_input.read(cx).value().trim().to_string();
+                if !raw.is_empty() {
+                    self.add_workspace_root(PathBuf::from(raw), window, cx);
+                }
+            }
             DialogKind::DocumentSwitcher => {
                 let index = self
                     .switcher_selection
@@ -7445,6 +7991,17 @@ impl Render for AppShell {
                     this.empty_recent_files_list(cx)
                 }),
             )
+            .on_action(cx.listener(|this, _: &OpenWorkspaceFolder, window, cx| {
+                this.open_workspace_root_prompt(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &CloseWorkspace, window, cx| {
+                    this.close_workspace(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &ToggleWorkspacePanel, _window, cx| {
+                this.toggle_workspace_panel(cx)
+            }))
             .on_action(cx.listener(|this, _: &OpenContainingFolder, window, cx| {
                 this.open_containing_folder(window, cx)
             }))
@@ -7746,8 +8303,15 @@ impl Render for AppShell {
             .child(
                 div()
                     .flex_1()
+                    .flex_row()
                     .overflow_hidden()
-                    .child(Editor::new(self.editor())),
+                    .children(self.workspace_panel(cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .child(Editor::new(self.editor())),
+                    ),
             )
             .child(self.status_bar(cx))
             .children(self.find_results_panel(cx))
@@ -7828,6 +8392,96 @@ fn file_name_of(path: &Path) -> String {
 
 /// Reports a problem in a modal dialog. Errors a user can act on belong on
 /// screen, not only on the terminal that may not exist.
+/// Builds the workspace panel's row context menu, mirroring the
+/// reference's FileBrowser entries: Open (files), Copy Path, Copy File
+/// Name, Reveal in File Manager, Find in Files…, and Remove Root for root
+/// rows. The shell handle is downgraded per item; a released shell turns
+/// every entry into a no-op, like every weak listener in the shell.
+fn workspace_context_menu(
+    shell: Entity<AppShell>,
+    root_paths: &[PathBuf],
+    entry: &TreeEntry,
+    menu: PopupMenu,
+) -> PopupMenu {
+    let path = PathBuf::from(entry.item().id.as_ref());
+    let is_folder = entry.is_folder();
+    let is_root = root_paths.iter().any(|root| root == &path);
+    let mut menu = menu;
+
+    if !is_folder {
+        let weak = shell.downgrade();
+        let target = path.clone();
+        menu = menu.item(PopupMenuItem::new("Open").on_click(move |_, window, app| {
+            weak.update(app, |shell, cx| {
+                shell.open_workspace_item(&target, window, cx);
+            })
+            .ok();
+        }));
+        menu = menu.separator();
+    }
+
+    // Copy Path / Copy File Name: precomputed text, written to the
+    // clipboard exactly like the Edit → Copy to Clipboard commands.
+    let path_text = path.to_string_lossy().into_owned();
+    menu = menu.item(
+        PopupMenuItem::new("Copy Path").on_click(move |_, _window, app| {
+            app.write_to_clipboard(ClipboardItem::new_string(path_text.clone()));
+        }),
+    );
+    let name_text = file_name_of(&path);
+    menu = menu.item(
+        PopupMenuItem::new("Copy File Name").on_click(move |_, _window, app| {
+            app.write_to_clipboard(ClipboardItem::new_string(name_text.clone()));
+        }),
+    );
+
+    let weak = shell.downgrade();
+    let target = path.clone();
+    menu = menu.item(PopupMenuItem::new("Reveal in File Manager").on_click(
+        move |_, window, app| {
+            weak.update(app, |shell, cx| {
+                shell.reveal_path_in_file_manager(&target, window, cx);
+            })
+            .ok();
+        },
+    ));
+
+    // Find in Files… seeds the prompt with the clicked folder (or the
+    // clicked file's parent folder), like the reference's entry.
+    let folder = if is_folder {
+        path.clone()
+    } else {
+        path.parent()
+            .map(|parent| parent.to_path_buf())
+            .unwrap_or_else(|| path.clone())
+    };
+    let weak = shell.downgrade();
+    menu = menu.item(
+        PopupMenuItem::new("Find in Files…").on_click(move |_, window, app| {
+            weak.update(app, |shell, cx| {
+                shell.find_in_files_in_folder(&folder, window, cx);
+            })
+            .ok();
+        }),
+    );
+
+    if is_root {
+        let weak = shell.downgrade();
+        let root_path = path.clone();
+        menu = menu.separator();
+        menu = menu.item(
+            PopupMenuItem::new("Remove Root").on_click(move |_, _window, app| {
+                weak.update(app, |shell, cx| {
+                    shell.remove_workspace_root_at_path(&root_path, cx);
+                })
+                .ok();
+            }),
+        );
+    }
+
+    menu
+}
+
 fn report_problem(title: &str, detail: &str, window: &mut Window, cx: &mut App) {
     // Dropping the receiver cancels the response channel; the dialog still
     // shows, and there is nothing to do with the answer.
