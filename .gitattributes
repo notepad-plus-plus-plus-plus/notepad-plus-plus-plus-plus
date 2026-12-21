@@ -2,6 +2,6 @@
 # LF and checked out with LF on all platforms.
 * text=auto eol=lf
 
-# Encoding-detection fixtures are exact byte sequences; line-ending
+# Encoding-detection corpora are exact byte sequences; line-ending
 # conversion would change the bytes under test.
-crates/rust-ced/tests/fixtures/* binary
+crates/rust-ced/tests/corpus/** binary
