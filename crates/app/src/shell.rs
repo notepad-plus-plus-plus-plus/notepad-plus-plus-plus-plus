@@ -63,6 +63,7 @@ use npp_settings::{
 };
 
 use crate::char_panel;
+use crate::clipboard_history::ClipboardHistory;
 use crate::watch::{
     DirWatchEvent, DirWatchRegistry, FileStamp, FileWatchEvent, SharedDirWatchRegistry,
     SharedWatchRegistry, WatchRegistry, run_dir_watcher, run_watcher,
@@ -255,7 +256,9 @@ actions!(
         CloseWorkspace,
         ToggleWorkspacePanel,
         // Edit → Character Panel: the 256-byte insertion grid.
-        OpenCharacterPanel
+        OpenCharacterPanel,
+        // Edit → Clipboard History: the multi-entry paste ring.
+        OpenClipboardHistory
     ]
 );
 
@@ -670,6 +673,7 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Cut", Cut),
                 MenuItem::action("Copy", Copy),
                 MenuItem::action("Paste", Paste),
+                MenuItem::action("Clipboard History…", OpenClipboardHistory),
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
                 MenuItem::action("Toggle Line Comment", ToggleLineComment),
@@ -1094,6 +1098,10 @@ const EVENT_BATCH: usize = 256;
 const BRIDGE_POLL_INTERVAL: Duration = Duration::from_millis(60);
 /// How often the file watcher re-stats the open documents' files.
 const WATCH_POLL_INTERVAL: Duration = Duration::from_millis(1500);
+
+/// How often the clipboard poll reads the system clipboard, the portable
+/// stand-in for the reference's WM_DRAWCLIPBOARD viewer hook.
+const CLIPBOARD_POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// Counts generated snapshot keys. Uniqueness within a run is all a key
 /// needs: a recovered tab keeps the key of its old snapshots.
 static SNAPSHOT_KEY_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -1475,6 +1483,8 @@ enum DialogKind {
     OpenWorkspaceRoot,
     /// The Edit → Character Panel insertion grid.
     CharacterPanel,
+    /// The Edit → Clipboard History paste ring.
+    ClipboardHistory,
 }
 
 impl DialogKind {
@@ -1502,6 +1512,7 @@ impl DialogKind {
             DialogKind::LoadSession => "Load Session",
             DialogKind::OpenWorkspaceRoot => "Open Folder as Workspace",
             DialogKind::CharacterPanel => "Character Panel",
+            DialogKind::ClipboardHistory => "Clipboard History",
         }
     }
 
@@ -1529,6 +1540,7 @@ impl DialogKind {
             DialogKind::LoadSession => "Load",
             DialogKind::OpenWorkspaceRoot => "Open",
             DialogKind::CharacterPanel => "Close",
+            DialogKind::ClipboardHistory => "Close",
         }
     }
 }
@@ -1728,6 +1740,12 @@ pub struct AppShell {
     /// Watches the workspace roots' content signatures from a background
     /// thread, like the file registry does for open documents.
     dir_watch_registry: SharedDirWatchRegistry,
+    /// The clipboard ring, newest first, shared with the Edit → Clipboard
+    /// History dialog.
+    clipboard_history: ClipboardHistory,
+    /// The last clipboard text the poll saw, so an unchanged clipboard
+    /// does not re-record.
+    last_clipboard_text: Option<String>,
 }
 
 impl AppShell {
@@ -1860,6 +1878,8 @@ impl AppShell {
             workspace_expanded: BTreeSet::new(),
             workspace_visible: false,
             dir_watch_registry,
+            clipboard_history: ClipboardHistory::new(),
+            last_clipboard_text: None,
         };
         window.set_rem_size(px(BASE_REM * zoom_level));
 
@@ -2048,6 +2068,30 @@ impl AppShell {
                             }
                         })
                         .detach();
+                }
+            }
+        })
+        .detach();
+
+        // The clipboard poll: the reference's Clipboard History panel hooks
+        // the system clipboard viewer; the poll is the portable equivalent,
+        // recording every new text the system clipboard holds — including
+        // copies made outside the editor — into the ring.
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(CLIPBOARD_POLL_INTERVAL)
+                    .await;
+                // An update failure means the shell is gone; stop polling.
+                // A missing clipboard is an ordinary poll result, not a
+                // stop.
+                if this
+                    .update_in(cx, |shell, _window, cx| {
+                        shell.poll_clipboard_history(cx);
+                    })
+                    .is_err()
+                {
+                    return;
                 }
             }
         })
@@ -2971,6 +3015,49 @@ impl AppShell {
             state.insert(text, window, cx);
         });
         cx.notify();
+    }
+
+    /// Reads the system clipboard once and records new text into the
+    /// history ring, the portable stand-in for the reference's
+    /// WM_DRAWCLIPBOARD viewer hook. An empty or unchanged clipboard, and
+    /// a clipboard with no text at all, records nothing.
+    fn poll_clipboard_history(&mut self, cx: &mut Context<Self>) {
+        let Some(item) = cx.read_from_clipboard() else {
+            return;
+        };
+        let text = item.text().unwrap_or_default();
+        if text.is_empty() || self.last_clipboard_text.as_deref() == Some(text.as_str()) {
+            return;
+        }
+        self.last_clipboard_text = Some(text.clone());
+        let changed = self.clipboard_history.record(text.as_str());
+        if changed && self.dialog.is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Pastes the history entry at `index` at the caret, replacing the
+    /// selection like the reference panel's double-click
+    /// (`SCI_REPLACESEL` + `SCI_ADDTEXT`).
+    fn paste_clipboard_entry(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = self.clipboard_history.entry(index).map(str::to_owned) else {
+            return;
+        };
+        self.editor().update(cx, |state, cx| {
+            state.insert(text, window, cx);
+        });
+        // The paste leaves the dialog open, exactly like the reference's
+        // panel keeps its place after a double-click paste.
+        cx.notify();
+    }
+
+    /// Empties the clipboard history (the reference panel's Clear
+    /// History button).
+    fn clear_clipboard_history(&mut self, cx: &mut Context<Self>) {
+        if !self.clipboard_history.entries().is_empty() {
+            self.clipboard_history.clear();
+            cx.notify();
+        }
     }
 
     /// Opens the Find in Files prompt seeded with the workspace folder the
@@ -7095,6 +7182,9 @@ impl AppShell {
             // The Character Panel's confirm button just closes the grid;
             // inserts happen on row clicks.
             DialogKind::CharacterPanel => {}
+            // The Clipboard History closes the same way; pastes happen on
+            // row clicks and Clear History has its own button.
+            DialogKind::ClipboardHistory => {}
             DialogKind::DocumentSwitcher => {
                 let index = self
                     .switcher_selection
@@ -7792,6 +7882,102 @@ impl AppShell {
                         .into_any_element(),
                 ]
             }
+            Some(DialogKind::ClipboardHistory) => {
+                // The ring, newest first: a row click pastes like the
+                // reference panel's double-click, and Clear History has
+                // its own button under the list.
+                let rows = uniform_list(
+                    "clipboard-history-rows",
+                    self.clipboard_history.entries().len(),
+                    cx.processor(
+                        move |shell: &mut AppShell,
+                              range: Range<usize>,
+                              _window: &mut Window,
+                              cx: &mut Context<Self>| {
+                            range
+                                .map(|index| {
+                                    let preview = shell
+                                        .clipboard_history
+                                        .entry(index)
+                                        .map(clipboard_preview)
+                                        .unwrap_or_default();
+                                    let weak = cx.entity().downgrade();
+                                    div()
+                                        .id(format!("clipboard-history-row-{index}"))
+                                        .h(px(22.))
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .text_size(px(11.))
+                                        .pl_2()
+                                        .hover(|style| style.bg(cx.theme().accent))
+                                        .on_click(
+                                            move |_: &ClickEvent,
+                                                  window: &mut Window,
+                                                  app: &mut App| {
+                                                weak.update(app, |shell, cx| {
+                                                    shell.paste_clipboard_entry(
+                                                        index, window, cx,
+                                                    );
+                                                })
+                                                .ok();
+                                            },
+                                        )
+                                        .child(
+                                            div()
+                                                .w(px(28.))
+                                                .opacity(0.7)
+                                                .child(index.to_string()),
+                                        )
+                                        .child(preview)
+                                })
+                                .collect::<Vec<_>>()
+                        },
+                    ),
+                )
+                .h(px(360.))
+                .w_full();
+                let empty = self.clipboard_history.entries().is_empty();
+                let header = if empty {
+                    "The clipboard history is empty; text copied anywhere on the \
+                     system appears here."
+                        .to_string()
+                } else {
+                    format!(
+                        "{} entr{} in the history (newest first)",
+                        self.clipboard_history.entries().len(),
+                        if self.clipboard_history.entries().len() == 1 {
+                            "y"
+                        } else {
+                            "ies"
+                        }
+                    )
+                };
+                vec![
+                    div()
+                        .text_size(px(12.))
+                        .opacity(0.7)
+                        .child(header)
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(rows)
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .justify_end()
+                        .child(
+                            Button::new("clipboard-history-clear")
+                                .label("Clear History")
+                                .on_click(cx.listener(|this, _, _window, cx| {
+                                    this.clear_clipboard_history(cx);
+                                })),
+                        )
+                        .into_any_element(),
+                ]
+            }
             Some(DialogKind::CharacterPanel) => {
                 // The 256-row grid: each row inserts its byte on click,
                 // decoded through the active document's code page like the
@@ -8107,6 +8293,10 @@ impl Render for AppShell {
             }))
             .on_action(cx.listener(|this, _: &OpenCharacterPanel, _window, cx| {
                 this.dialog = Some(DialogKind::CharacterPanel);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &OpenClipboardHistory, _window, cx| {
+                this.dialog = Some(DialogKind::ClipboardHistory);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &OpenContainingFolder, window, cx| {
@@ -8504,6 +8694,24 @@ fn file_name_of(path: &Path) -> String {
 /// Name, Reveal in File Manager, Find in Files…, and Remove Root for root
 /// rows. The shell handle is downgraded per item; a released shell turns
 /// every entry into a no-op, like every weak listener in the shell.
+/// One history entry's single-line preview, cut at the first line break
+/// like the reference's fixed-width list view labels.
+fn clipboard_preview(entry: &str) -> String {
+    let first_line = entry.lines().next().unwrap_or_default();
+    const MAX_PREVIEW: usize = 120;
+    if first_line.len() <= MAX_PREVIEW {
+        first_line.to_owned()
+    } else {
+        // Cut on a char boundary: the entries are valid UTF-8 and the
+        // preview may start in the middle of a multibyte sequence.
+        let mut end = MAX_PREVIEW;
+        while !first_line.is_char_boundary(end) {
+            end -= 1;
+        }
+        format!("{}…", &first_line[..end])
+    }
+}
+
 fn workspace_context_menu(
     shell: Entity<AppShell>,
     root_paths: &[PathBuf],

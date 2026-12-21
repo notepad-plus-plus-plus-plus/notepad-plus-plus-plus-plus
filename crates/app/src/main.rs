@@ -2,6 +2,7 @@
 //! the main window.
 
 mod char_panel;
+mod clipboard_history;
 mod shell;
 mod watch;
 mod workspace;
