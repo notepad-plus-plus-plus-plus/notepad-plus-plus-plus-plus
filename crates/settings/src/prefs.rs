@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::automation::AutomationPreferences;
 use crate::error::SettingsError;
 
 /// Allowed inclusive range for [`EditorPreferences::font_size`], in points.
@@ -49,6 +50,8 @@ pub struct Preferences {
     pub files: FilePreferences,
     /// Defaults the Find in Files dialog starts from.
     pub search: SearchPreferences,
+    /// Recorded macros and saved Run-menu commands.
+    pub automation: AutomationPreferences,
 }
 
 impl Preferences {
@@ -61,6 +64,7 @@ impl Preferences {
         self.editor.validate()?;
         self.files.validate()?;
         self.search.validate()?;
+        self.automation.validate()?;
         Ok(())
     }
 }
@@ -410,6 +414,8 @@ mod tests {
         assert!(prefs.general.restore_last_session);
         assert_eq!(prefs.general.date_time_format, "%Y-%m-%d %H:%M:%S");
         assert_eq!(prefs.search.max_results, 10_000);
+        assert!(prefs.automation.macros.is_empty());
+        assert!(prefs.automation.run_commands.is_empty());
     }
 
     #[test]

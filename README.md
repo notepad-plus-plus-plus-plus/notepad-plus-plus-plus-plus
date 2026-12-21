@@ -181,11 +181,11 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 
 ### Macros and automation
 
-- [ ] Record, stop, and playback macros
-- [ ] Run a macro multiple times / until end of file
-- [ ] Save, edit, and delete recorded macros
-- [ ] Assign shortcuts to macros
-- [ ] Run menu: launch external commands with user-defined shortcuts
+- [x] Record, stop, and playback macros (typing and the recordable Edit-menu commands replay caret-relative; caret movement and find-panel operations are not recorded yet)
+- [x] Run a macro multiple times / until end of file (the reference's end-of-file heuristic loop)
+- [x] Save, edit, and delete recorded macros (saved macros persist in the settings store; re-saving a name replaces the entry, Clear Recorded Macros removes all)
+- [ ] Assign shortcuts to macros (the shortcut table is static per build)
+- [x] Run menu: launch external commands (F5 prompt with the reference's `$(...)` variables, a command history, and commands saved by name into the menu; per-command shortcuts pending)
 
 ### Plugins
 

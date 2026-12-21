@@ -16,12 +16,12 @@ use npp_settings::{Preferences, PreferencesStore, SessionState, SessionStore, Th
 
 use shell::{
     APP_NAME, AppShell, DeleteCurrentLine, DuplicateLine, FindInFiles, FindNext, FindPrevious,
-    GoToLine, GoToMatchingBrace, JoinLines, Lowercase, MoveLinesDown, MoveLinesUp, NewFile,
-    NextBookmark, NextTab, OpenDocumentSwitcher, OpenFile, OpenedDocument, PreviousBookmark,
-    PreviousTab, ReloadFile, ReplaceInFiles, RestoreClosedFile, Save, SaveAs, SelectMatchingBraces,
-    SentenceCase, SentenceCaseBlend, SplitLines, StartupDocument, TitleCase, TitleCaseBlend,
-    ToggleBookmark, ToggleFullScreen, ToggleLineComment, Uppercase, ZoomIn, ZoomOut, ZoomReset,
-    install_menus,
+    GoToLine, GoToMatchingBrace, JoinLines, Lowercase, MenuBarState, MoveLinesDown, MoveLinesUp,
+    NewFile, NextBookmark, NextTab, OpenDocumentSwitcher, OpenFile, OpenRunDialog, OpenedDocument,
+    PlaybackRecordedMacro, PreviousBookmark, PreviousTab, ReloadFile, ReplaceInFiles,
+    RestoreClosedFile, Save, SaveAs, SelectMatchingBraces, SentenceCase, SentenceCaseBlend,
+    SplitLines, StartupDocument, TitleCase, TitleCaseBlend, ToggleBookmark, ToggleFullScreen,
+    ToggleLineComment, ToggleMacroRecording, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus,
 };
 
 /// Decodes `path` strictly. A file that cannot be read or decoded yields
@@ -214,6 +214,13 @@ fn register_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-shift-up", MoveLinesUp, None),
         KeyBinding::new("ctrl-shift-down", MoveLinesDown, None),
         KeyBinding::new("ctrl-shift-l", DeleteCurrentLine, None),
+        // Macro recording and playback defaults from the reference's
+        // shortcut table: Ctrl+Shift+R toggles recording, Ctrl+Shift+P
+        // plays the recorded macro back.
+        KeyBinding::new("ctrl-shift-r", ToggleMacroRecording, None),
+        KeyBinding::new("ctrl-shift-p", PlaybackRecordedMacro, None),
+        // The Run prompt, the reference's F5.
+        KeyBinding::new("f5", OpenRunDialog, None),
     ]);
 }
 
@@ -243,7 +250,16 @@ fn main() {
         }
         cx.activate(true);
         register_keybindings(cx);
-        install_menus(&session.recent_files, cx);
+        install_menus(
+            MenuBarState {
+                recent_files: session.recent_files.clone(),
+                recording_macro: false,
+                has_recorded_macro: false,
+                macros: preferences.automation.macros.clone(),
+                run_commands: preferences.automation.run_commands.clone(),
+            },
+            cx,
+        );
 
         let mut options = TitleBar::window_options();
         options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(
