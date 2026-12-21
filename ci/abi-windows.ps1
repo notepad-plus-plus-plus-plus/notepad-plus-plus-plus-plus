@@ -44,6 +44,9 @@ Write-Host "import library: $importLib"
 # Our DLL goes next to every binary linked against it.
 Copy-Item target\release\uchardet.dll $RcBin
 
+# Object-file directories (cl does not create them itself).
+New-Item -ItemType Directory -Path "$Work\c2", "$Work\d1", "$Work\d2" -Force | Out-Null
+
 # ----------------------------------------------------------------------
 # C and C++ consumers
 # ----------------------------------------------------------------------
