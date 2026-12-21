@@ -42,6 +42,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Save and Save As with safe atomic writes
 - [x] Recent files history (Open Recent submenu with the file list plus Restore Recent Closed File, Open All Recent Files, and Empty Recent Files List)
 - [x] Last-session restore (reopens every document of the previous session at startup)
+- [x] Named sessions (File → Save Session… writes the open files, recents, and bookmarks to a session file; File → Load Session… reopens them; `-nosession` skips the restore and `-openSession <file>` loads a session at startup)
 - [x] Command-line file arguments (every path named on the command line opens in its own tab; unreadable paths are reported and skipped)
 - [x] Save back in the format the file was loaded with (encoding and BOM kept)
 - [x] Close, Save a Copy As, and Rename
