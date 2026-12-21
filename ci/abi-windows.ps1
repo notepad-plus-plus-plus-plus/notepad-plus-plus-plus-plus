@@ -134,7 +134,8 @@ Assert-DiffIdentical 'corpus' $corR $corU
 Write-Host "== CMake: install to a clean prefix, build external consumer =="
 & cmake -S . -B "$Work\build-cmake" "-DCMAKE_BUILD_TYPE=Release" | Out-Null
 if ($LASTEXITCODE) { throw 'cmake configure failed' }
-& cmake --build "$Work\build-cmake" --parallel 2 | Out-Null
+# Multi-config (VS) generators need --config; CMAKE_BUILD_TYPE is ignored.
+& cmake --build "$Work\build-cmake" --config Release --parallel 2 | Out-Null
 if ($LASTEXITCODE) { throw 'cmake build failed' }
 & ctest --test-dir "$Work\build-cmake" -C Release --output-on-failure
 if ($LASTEXITCODE) { throw 'ctest failed' }
@@ -144,7 +145,7 @@ if ($LASTEXITCODE) { throw 'cmake install failed' }
 & cmake -S examples\cmake-consumer -B "$Work\build-consumer" `
     "-DCMAKE_PREFIX_PATH=$prefix" "-DCMAKE_BUILD_TYPE=Release" | Out-Null
 if ($LASTEXITCODE) { throw 'consumer configure failed' }
-& cmake --build "$Work\build-consumer" | Out-Null
+& cmake --build "$Work\build-consumer" --config Release | Out-Null
 if ($LASTEXITCODE) { throw 'consumer build failed' }
 # Runtime DLL lookup: place the installed DLL next to the executables.
 Copy-Item (Join-Path $prefix 'bin\uchardet.dll') "$Work\build-consumer\Release\uchardet.dll"
