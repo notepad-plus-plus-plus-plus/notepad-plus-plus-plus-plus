@@ -65,10 +65,10 @@ use npp_search::{
 };
 use npp_settings::{
     BackupOnSave, BackupPreferences, BackupStore, CaseOp, DecimalSeparatorKind, LineEndingKind,
-    LineEndingPreference, LineOp, LoadedSession, MACRO_STEPS_MAX, MACROS_MAX, MacroCommand,
-    MacroEntry, MacroStep, Preferences, PreferencesStore, RUN_COMMANDS_MAX, RunCommandEntry,
-    SessionState, SessionStore, SnapshotDocument, SortModeKind, SortOrderKind, StoredWindowBounds,
-    TabSpaceOp, TextOp, WindowMode, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
+    LineEndingPreference, LineOp, LoadedPreferences, LoadedSession, MACRO_STEPS_MAX, MACROS_MAX,
+    MacroCommand, MacroEntry, MacroStep, Preferences, PreferencesStore, RUN_COMMANDS_MAX,
+    RunCommandEntry, SessionState, SessionStore, SnapshotDocument, SortModeKind, SortOrderKind,
+    StoredWindowBounds, TabSpaceOp, TextOp, WindowMode, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
 
 use crate::char_panel;
@@ -120,6 +120,16 @@ actions!(
         // Settings → Preferences: edits the persisted preferences and
         // applies the editor-visible ones to every open tab.
         OpenPreferences,
+        // Settings → Import/Export Settings: write the current settings to
+        // a file or adopt a file's settings.
+        ExportSettings,
+        ImportSettings,
+        // View → Post-it Mode (F12): the reference's chromeless editing
+        // surface.
+        TogglePostIt,
+        // Help menu: the project home page and the About dialog.
+        OpenProjectHome,
+        OpenAboutDialog,
         // Code folding (View menu). FoldAtLevel carries the nesting level to
         // fold: level 1 folds every candidate no other candidate contains,
         // level 2 every candidate inside a level-1 candidate, and so on.
@@ -998,6 +1008,7 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
             disabled: false,
             items: vec![
                 MenuItem::action("Toggle Full Screen", ToggleFullScreen),
+                MenuItem::action("Post-it Mode", TogglePostIt),
                 MenuItem::action("Zoom In", ZoomIn),
                 MenuItem::action("Zoom Out", ZoomOut),
                 MenuItem::action("Reset Zoom", ZoomReset),
@@ -1208,7 +1219,20 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
         Menu {
             name: "Settings".into(),
             disabled: false,
-            items: vec![MenuItem::action("Preferences…", OpenPreferences)],
+            items: vec![
+                MenuItem::action("Preferences…", OpenPreferences),
+                MenuItem::separator(),
+                MenuItem::action("Import Settings…", ImportSettings),
+                MenuItem::action("Export Settings…", ExportSettings),
+            ],
+        },
+        Menu {
+            name: "Help".into(),
+            disabled: false,
+            items: vec![
+                MenuItem::action("Project Home Page", OpenProjectHome),
+                MenuItem::action("About Notepad++++", OpenAboutDialog),
+            ],
         },
     ]
 }
@@ -1807,6 +1831,13 @@ enum DialogKind {
     CharacterPanel,
     /// The Edit → Clipboard History paste ring.
     ClipboardHistory,
+    /// Write the current settings to a chosen file, the Settings menu's
+    /// export.
+    ExportSettings,
+    /// Adopt a chosen file's settings, the Settings menu's import.
+    ImportSettings,
+    /// The Help menu's About box.
+    About,
 }
 
 impl DialogKind {
@@ -1832,6 +1863,9 @@ impl DialogKind {
             DialogKind::SaveRunCommand => "Save Command",
             DialogKind::SaveSession => "Save Session",
             DialogKind::LoadSession => "Load Session",
+            DialogKind::ExportSettings => "Export Settings",
+            DialogKind::ImportSettings => "Import Settings",
+            DialogKind::About => "About Notepad++++",
             DialogKind::OpenWorkspaceRoot => "Open Folder as Workspace",
             DialogKind::CharacterPanel => "Character Panel",
             DialogKind::ClipboardHistory => "Clipboard History",
@@ -1863,6 +1897,9 @@ impl DialogKind {
             DialogKind::OpenWorkspaceRoot => "Open",
             DialogKind::CharacterPanel => "Close",
             DialogKind::ClipboardHistory => "Close",
+            DialogKind::ExportSettings => "Export",
+            DialogKind::ImportSettings => "Import",
+            DialogKind::About => "Close",
         }
     }
 }
@@ -2037,6 +2074,10 @@ pub struct AppShell {
     run_command_name_input: Entity<InputState>,
     dialog: Option<DialogKind>,
     preferences: Preferences,
+    /// Whether Post-it mode hides every piece of chrome except the editor,
+    /// the reference's F12 surface. The panel and tab state survive the
+    /// toggle and return when it is cleared.
+    post_it: bool,
     session: SessionState,
     session_store: Option<SessionStore>,
     /// The last multi-select flags the Edit → Multi-Selecting commands
@@ -2216,6 +2257,7 @@ impl AppShell {
             run_command_name_input,
             dialog: None,
             preferences,
+            post_it: false,
             session,
             session_store,
             multi_select_flags: (false, false),
@@ -6079,6 +6121,134 @@ impl AppShell {
         self.reveal_path_in_file_manager(&path, window, cx);
     }
 
+    /// Toggles Post-it mode, the reference's F12 surface: the menu bar,
+    /// tab strip, panels, and status bar hide until the next toggle, and
+    /// everything that was open comes back exactly as it was. The
+    /// reference also raises the window above everything and drops its
+    /// border; the platform layer exposes neither an always-on-top level
+    /// nor runtime borderless decorations, so the chromeless editing
+    /// surface is the part that ports.
+    fn toggle_post_it(&mut self, cx: &mut Context<Self>) {
+        self.post_it = !self.post_it;
+        cx.notify();
+    }
+
+    /// Opens the Help menu's About box.
+    fn open_about_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_dialog(DialogKind::About, window, cx);
+    }
+
+    /// Opens the project's home page in the platform browser, the Help
+    /// menu's one source of truth for documentation links.
+    fn open_project_home(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        cx.open_url(env!("CARGO_PKG_REPOSITORY"));
+    }
+
+    /// Opens the Settings menu's export prompt with the field cleared.
+    fn start_export_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.path_input.update(cx, |state, cx| {
+            state.set_value(String::new(), window, cx);
+        });
+        self.dialog = Some(DialogKind::ExportSettings);
+        cx.notify();
+    }
+
+    /// Opens the Settings menu's import prompt with the field cleared.
+    fn start_import_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.path_input.update(cx, |state, cx| {
+            state.set_value(String::new(), window, cx);
+        });
+        self.dialog = Some(DialogKind::ImportSettings);
+        cx.notify();
+    }
+
+    /// Writes the current settings to the chosen file, the reference's
+    /// export: a plain copy of the settings store's own format, so the
+    /// file imports into any installation.
+    fn confirm_export_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.path_input.read(cx).value().trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        let path = PathBuf::from(raw);
+        match PreferencesStore::at(&path).save(&self.preferences) {
+            Ok(()) => report_info(
+                "Export Settings",
+                &format!("settings exported to {}", path.display()),
+                window,
+                cx,
+            ),
+            Err(error) => report_problem(
+                "Export Settings",
+                &format!("could not write {}: {error}", path.display()),
+                window,
+                cx,
+            ),
+        }
+    }
+
+    /// Adopts the chosen file's settings, the reference's import: the file
+    /// loads through the same store that reads the user's own settings —
+    /// validated, never guessed at — and the imported values apply to every
+    /// open tab and persist, exactly like the Preferences dialog's OK.
+    fn confirm_import_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.path_input.read(cx).value().trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        let path = PathBuf::from(raw);
+        let imported = match PreferencesStore::at(&path).load() {
+            Ok(LoadedPreferences::Restored { preferences, .. }) => *preferences,
+            Ok(LoadedPreferences::Defaults) => {
+                report_problem(
+                    "Import Settings",
+                    &format!("the file {} holds no settings to import", path.display()),
+                    window,
+                    cx,
+                );
+                return;
+            }
+            Err(error) => {
+                report_problem(
+                    "Import Settings",
+                    &format!("could not read {}: {error}", path.display()),
+                    window,
+                    cx,
+                );
+                return;
+            }
+        };
+
+        let show_line_numbers = imported.editor.show_line_numbers;
+        let word_wrap = imported.editor.word_wrap;
+        let show_whitespace = imported.editor.show_whitespace;
+        let indent_guides = imported.editor.indent_guides;
+        let smart_indent = imported.editor.smart_indent;
+        let tab_size_setting = TabSize {
+            tab_size: usize::from(imported.editor.tab_size),
+            hard_tabs: !imported.editor.insert_spaces,
+        };
+        self.preferences = imported;
+        self.persist_preferences();
+        for tab in &self.tabs {
+            tab.editor.update(cx, |state, cx| {
+                state.set_line_number(show_line_numbers, window, cx);
+                state.set_soft_wrap(word_wrap, window, cx);
+                state.set_show_whitespaces(show_whitespace, window, cx);
+                state.set_indent_guides(indent_guides, window, cx);
+                state.set_smart_indent(smart_indent, window, cx);
+                state.set_tab_size(tab_size_setting, cx);
+            });
+        }
+        report_info(
+            "Import Settings",
+            &format!("settings imported from {}", path.display()),
+            window,
+            cx,
+        );
+        cx.notify();
+    }
+
     /// Shows the reference's View → Summary dialog: the file's identity
     /// and timestamps when it has been saved, then the document counts and
     /// the selection totals.
@@ -8127,12 +8297,13 @@ impl AppShell {
                     self.add_workspace_root(PathBuf::from(raw), window, cx);
                 }
             }
-            // The Character Panel's confirm button just closes the grid;
-            // inserts happen on row clicks.
-            DialogKind::CharacterPanel => {}
-            // The Clipboard History closes the same way; pastes happen on
-            // row clicks and Clear History has its own button.
-            DialogKind::ClipboardHistory => {}
+            DialogKind::ExportSettings => self.confirm_export_settings(window, cx),
+            DialogKind::ImportSettings => self.confirm_import_settings(window, cx),
+            // The About box's confirm button just closes the dialog; the
+            // Character Panel inserts happen on row click, and the
+            // Clipboard History pastes on row click with Clear History on
+            // its own button.
+            DialogKind::About | DialogKind::CharacterPanel | DialogKind::ClipboardHistory => {}
             DialogKind::DocumentSwitcher => {
                 let index = self
                     .switcher_selection
@@ -9063,6 +9234,36 @@ impl AppShell {
                         .into_any_element(),
                 ]
             }
+            Some(DialogKind::About) => vec![div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .text_size(px(13.))
+                .child(div().font_weight(FontWeight::MEDIUM).child(format!(
+                    "{APP_NAME} {}",
+                    env!("CARGO_PKG_VERSION")
+                )))
+                .child(div().child("A Notepad++-style editor in Rust, built on GPUI."))
+                .child(div().child(format!(
+                    "Project home: {}",
+                    env!("CARGO_PKG_REPOSITORY")
+                )))
+                .child(div().text_color(cx.theme().muted).child(
+                    "Ported feature by feature against the Notepad++ reference sources; see the repository's README for the parity checklist.",
+                ))
+                .into_any_element()],
+            Some(DialogKind::ExportSettings | DialogKind::ImportSettings) => {
+                let hint = match self.dialog {
+                    Some(DialogKind::ExportSettings) => {
+                        "Write the current settings to this settings file."
+                    }
+                    _ => "Read the settings from this file, validate them, and apply them.",
+                };
+                vec![
+                    div().text_size(px(12.)).child(hint).into_any_element(),
+                    bordered(self.dialog_input().into_any_element()),
+                ]
+            }
             _ => vec![bordered(self.dialog_input().into_any_element())],
         }
     }
@@ -9070,6 +9271,38 @@ impl AppShell {
 
 impl Render for AppShell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The chrome Post-it mode hides, collected once: the menu bar and
+        // tab strip above the editor, the side panels around it, and the
+        // status bar plus results docks below it. Every collection is
+        // empty while Post-it mode is on, so the editor is all that is
+        // left.
+        struct Chrome {
+            top: Vec<AnyElement>,
+            side_panels: Vec<AnyElement>,
+            bottom: Vec<AnyElement>,
+        }
+        let chrome = if self.post_it {
+            Chrome {
+                top: Vec::new(),
+                side_panels: Vec::new(),
+                bottom: Vec::new(),
+            }
+        } else {
+            let mut side_panels = Vec::new();
+            side_panels.extend(self.workspace_panel(cx));
+            side_panels.extend(self.function_list_panel(cx));
+            let mut bottom = vec![self.status_bar(cx).into_any_element()];
+            bottom.extend(self.find_results_panel(cx));
+            bottom.extend(self.replace_results_panel(cx));
+            Chrome {
+                top: vec![
+                    self.menu_bar().into_any_element(),
+                    self.tab_strip(cx).into_any_element(),
+                ],
+                side_panels,
+                bottom,
+            }
+        };
         // The Function List panel re-parses when the active tab moves
         // (switch, cycle, close — every path that changes `active` lands
         // here once); content edits wait for the panel's Refresh button,
@@ -9382,6 +9615,19 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, _: &ToggleFullScreen, window, cx| {
                 this.toggle_full_screen(window, cx)
             }))
+            .on_action(cx.listener(|this, _: &TogglePostIt, _, cx| this.toggle_post_it(cx)))
+            .on_action(cx.listener(|this, _: &OpenAboutDialog, window, cx| {
+                this.open_about_dialog(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenProjectHome, window, cx| {
+                this.open_project_home(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ExportSettings, window, cx| {
+                this.start_export_settings(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ImportSettings, window, cx| {
+                this.start_import_settings(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &OpenPreferences, window, cx| {
                 this.open_preferences(window, cx)
             }))
@@ -9638,25 +9884,24 @@ impl Render for AppShell {
                         .child(title),
                 ),
             )
-            .child(self.menu_bar())
-            .child(self.tab_strip(cx))
+            // Post-it mode hides every piece of chrome except the editor
+            // and the dialogs; the hidden pieces come back unchanged when
+            // the mode clears.
+            .children(chrome.top)
             .child(
                 div()
                     .flex_1()
                     .flex_row()
                     .overflow_hidden()
-                    .children(self.workspace_panel(cx))
+                    .children(chrome.side_panels)
                     .child(
                         div()
                             .flex_1()
                             .overflow_hidden()
                             .child(Editor::new(self.editor())),
-                    )
-                    .children(self.function_list_panel(cx)),
+                    ),
             )
-            .child(self.status_bar(cx))
-            .children(self.find_results_panel(cx))
-            .children(self.replace_results_panel(cx))
+            .children(chrome.bottom)
             .children(self.dialog_overlay(cx))
     }
 }

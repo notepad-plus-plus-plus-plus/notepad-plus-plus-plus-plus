@@ -27,7 +27,7 @@ use shell::{
     ReplaceInFiles, RestoreClosedFile, Save, SaveAs, SelectMatchingBraces, SentenceCase,
     SentenceCaseBlend, SplitLines, Startup, StartupDocument, StreamComment, TitleCase,
     TitleCaseBlend, ToggleBookmark, ToggleFullScreen, ToggleLineComment, ToggleMacroRecording,
-    Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus, restored_window_bounds,
+    TogglePostIt, Uppercase, ZoomIn, ZoomOut, ZoomReset, install_menus, restored_window_bounds,
 };
 
 /// Decodes `path` strictly. A file that cannot be read or decoded yields
@@ -316,6 +316,8 @@ fn register_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-r", ReloadFile, None),
         // Toggle Full Screen, the reference's F11.
         KeyBinding::new("f11", ToggleFullScreen, None),
+        // The reference's post-it surface, IDM_VIEW_POSTIT.
+        KeyBinding::new("f12", TogglePostIt, None),
         // Search commands with reference defaults: Ctrl+B goes to the
         // matching brace, Ctrl+Alt+B selects both braces.
         KeyBinding::new("ctrl-b", GoToMatchingBrace, None),
