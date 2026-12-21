@@ -1,6 +1,6 @@
-# Build Notepad++++
+# Build Notepad
 
-Notepad++++ is currently built and tested on Windows x64. Linux and macOS are architectural targets, but build instructions and release support for those systems are not available yet.
+Notepad is currently built and tested on Windows x64. Linux and macOS are architectural targets, but build instructions and release support for those systems are not available yet.
 
 ## Windows prerequisites
 
@@ -27,11 +27,11 @@ where.exe link.exe
 Run from the repository root:
 
 ```powershell
-cargo run -p notepad-plus-plus-plus-plus
+cargo run -p notepad
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
-cargo build --release -p notepad-plus-plus-plus-plus
+cargo build --release -p notepad
 ```
 
 The first build downloads Rust dependencies and may take longer than incremental builds. Keep `Cargo.lock` committed so local and CI builds resolve the same dependency graph.

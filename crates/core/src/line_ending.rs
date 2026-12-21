@@ -4,6 +4,12 @@
 //! line endings unless the caller explicitly asks for normalization.
 
 /// A line terminator style.
+///
+/// Interoperates with the Edit engine's `EolMode` through [`From`]:
+/// document analysis in this crate speaks `LineEnding`, while the
+/// editing engine's message surface speaks `EolMode`; the conversion
+/// keeps the two vocabularies consistent without coupling the crates
+/// beyond the type mapping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineEnding {
     /// Unix-style line feed.
@@ -21,6 +27,26 @@ impl LineEnding {
             LineEnding::Lf => "\n",
             LineEnding::Crlf => "\r\n",
             LineEnding::Cr => "\r",
+        }
+    }
+}
+
+impl From<notepadrust_edit::EolMode> for LineEnding {
+    fn from(mode: notepadrust_edit::EolMode) -> Self {
+        match mode {
+            notepadrust_edit::EolMode::Crlf => LineEnding::Crlf,
+            notepadrust_edit::EolMode::Cr => LineEnding::Cr,
+            notepadrust_edit::EolMode::Lf => LineEnding::Lf,
+        }
+    }
+}
+
+impl From<LineEnding> for notepadrust_edit::EolMode {
+    fn from(ending: LineEnding) -> Self {
+        match ending {
+            LineEnding::Crlf => notepadrust_edit::EolMode::Crlf,
+            LineEnding::Cr => notepadrust_edit::EolMode::Cr,
+            LineEnding::Lf => notepadrust_edit::EolMode::Lf,
         }
     }
 }

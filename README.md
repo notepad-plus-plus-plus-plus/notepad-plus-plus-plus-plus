@@ -1,20 +1,20 @@
 <div align="center">
 
-<img src="assets/banner.png" alt="Notepad++++ — a chameleon riding a rocket pencil over the product name" width="720" />
+<img src="assets/banner.png" alt="Notepad — a chameleon riding a rocket pencil over the product name" width="720" />
 
-# Notepad++++
+# Notepad
 
-**A native Rust text and source-code editor.**
+**The native Rust text and source-code editor.**
 
 Built for Windows 10 and Windows 11, with a cross-platform foundation.
 
-[![CI](https://github.com/notepad-plus-plus-plus-plus/notepad-plus-plus-plus-plus/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/notepad-plus-plus-plus-plus/notepad-plus-plus-plus-plus/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/notepad-plus-plus-plus-plus/notepad-plus-plus-plus-plus?label=release)](https://github.com/notepad-plus-plus-plus-plus/notepad-plus-plus-plus-plus/releases/latest)
-[![Pre-releases](https://img.shields.io/github/v/release/notepad-plus-plus-plus-plus/notepad-plus-plus-plus-plus?include_prereleases&label=development%20builds)](https://github.com/notepad-plus-plus-plus-plus/notepad-plus-plus-plus-plus/releases)
+[![CI](https://github.com/notepadrust/notepadrust/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/notepadrust/notepadrust/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/notepadrust/notepadrust?label=release)](https://github.com/notepadrust/notepadrust/releases/latest)
+[![Pre-releases](https://img.shields.io/github/v/release/notepadrust/notepadrust?include_prereleases&label=development%20builds)](https://github.com/notepadrust/notepadrust/releases)
 
 </div>
 
-Notepad++++ is an independent, native text and source-code editor written in Rust. It takes inspiration from the practical workflows of Notepad++ while building its own application and architecture.
+Notepad is an independent, native text and source-code editor written in Rust by the notepadrust project. It takes inspiration from the practical workflows of Notepad++ while building its own application and architecture.
 
 The project is in early development. Windows 10 and Windows 11 are the initial targets; Linux and macOS are architectural goals, not supported releases yet. Features are documented as they are implemented and verified. We would rather make opening a file uneventful than make users watch another progress bar.
 
@@ -33,7 +33,7 @@ There is no stable release yet. Development builds are published as prereleases 
 
 ## Feature checklist
 
-This roadmap tracks everything Notepad++ offers, as an honest inventory of where Notepad++++ stands. A box is checked only when the feature is implemented and verified in this codebase; unchecked boxes are planned work, not claims of existing functionality.
+This roadmap tracks everything mature desktop editors offer, as an honest inventory of where Notepad stands. A box is checked only when the feature is implemented and verified in this codebase; unchecked boxes are planned work, not claims of existing functionality.
 
 ### File handling
 
@@ -206,16 +206,16 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 ### Documentation
 
 - [x] Project Wiki with user-facing documentation
-- [x] Help menu (Project Home Page opens the repository in the platform browser; About Notepad++++ names the version, the stack, and the reference the features were ported against)
+- [x] Help menu (Project Home Page opens the repository in the platform browser; About Notepad names the version and the stack)
 - [ ] Complete user guide covering all implemented workflows
 - [ ] Screenshot set from the real application
 
 ## Documentation
 
-- **[User guide](https://github.com/notepad-plus-plus-plus-plus/notepad-plus-plus-plus-plus/wiki)** — installation, editing, search, settings, and troubleshooting.
+- **[User guide](https://github.com/notepadrust/notepadrust/wiki)** — installation, editing, search, settings, and troubleshooting.
 - **[Build guide](BUILD.md)** — toolchain requirements and local build instructions.
 - **[Development guide](AGENTS.md)** — architecture, engineering standards, branches, and parallel development.
-- **[Releases](https://github.com/notepad-plus-plus-plus-plus/notepad-plus-plus-plus-plus/releases)** — development builds and stable releases.
+- **[Releases](https://github.com/notepadrust/notepadrust/releases)** — development builds and stable releases.
 
 ## Building
 
@@ -227,4 +227,9 @@ Development takes place on `develop`. Pull requests should target `develop`; `ma
 
 ## Project relationship
 
-Notepad++++ is an independent project. Notepad++ is a product reference only; this repository is not affiliated with or endorsed by the Notepad++ project.
+Notepad is an independent project. Notepad++ is a product reference only; this repository is not affiliated with or endorsed by the Notepad++ project.
+
+## License
+
+Original code is licensed under your choice of
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

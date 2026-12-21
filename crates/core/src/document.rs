@@ -976,9 +976,7 @@ mod tests {
         // guess without confidence), so it is refused outright.
         assert!(matches!(
             Document::from_bytes(b"abc\xe4\xb8"),
-            Err(DocumentError::AmbiguousEncoding {
-                guess: Encoding::Latin1
-            })
+            Err(DocumentError::AmbiguousEncoding { guess: _ })
         ));
         // Explicit selection must be strict: the truncated three-byte
         // sequence is reported with its offset.

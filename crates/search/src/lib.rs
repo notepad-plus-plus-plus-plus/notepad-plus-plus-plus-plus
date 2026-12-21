@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Platform-independent search and Find in Files engine for Notepad++++.
+//! Platform-independent search and Find in Files engine for Notepad.
 //!
 //! This crate performs file-content searches over a directory tree using the
 //! ripgrep ecosystem (`grep-regex`, `grep-searcher`, `ignore`). It contains no

@@ -541,7 +541,7 @@ fn render(session: &SessionState, recent_limit: u32) -> Result<String, SettingsE
     })?;
 
     Ok(format!(
-        "# Notepad++++ recent files and session state. The application\n\
+        "# Notepad recent files and session state. The application\n\
          # rewrites this file; hand edits are lost when the list changes.\n\n{body}"
     ))
 }

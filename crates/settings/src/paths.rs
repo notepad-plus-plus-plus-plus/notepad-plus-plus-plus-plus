@@ -11,14 +11,14 @@ use crate::error::SettingsError;
 
 /// Directory name this application uses inside the platform configuration
 /// directory.
-const APP_CONFIG_DIR: &str = "notepad-plus-plus-plus-plus";
+const APP_CONFIG_DIR: &str = "notepadrust";
 
 /// Returns the per-user configuration directory for this application:
 ///
-/// - Windows: `%APPDATA%\notepad-plus-plus-plus-plus`
-/// - macOS: `~/Library/Application Support/notepad-plus-plus-plus-plus`
-/// - Linux and other Unix: `$XDG_CONFIG_HOME/notepad-plus-plus-plus-plus`,
-///   falling back to `~/.config/notepad-plus-plus-plus-plus`
+/// - Windows: `%APPDATA%\notepadrust`
+/// - macOS: `~/Library/Application Support/notepadrust`
+/// - Linux and other Unix: `$XDG_CONFIG_HOME/notepadrust`,
+///   falling back to `~/.config/notepadrust`
 ///
 /// The directory is not created; [`crate::PreferencesStore::save`] creates
 /// it on demand. Returns [`SettingsError::ConfigDirUnknown`] when the

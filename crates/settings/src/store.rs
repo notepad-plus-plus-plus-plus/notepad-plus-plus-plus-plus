@@ -203,7 +203,7 @@ fn render(preferences: &Preferences) -> Result<String, SettingsError> {
     })?;
 
     Ok(format!(
-        "# Notepad++++ settings. The application rewrites this file; keep a\n\
+        "# Notepad settings. The application rewrites this file; keep a\n\
          # copy elsewhere if you edit it by hand.\n\n{body}"
     ))
 }

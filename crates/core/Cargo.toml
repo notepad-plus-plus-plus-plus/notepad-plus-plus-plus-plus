@@ -7,6 +7,10 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+# First-party engines, pinned to reviewed revisions of the independent
+# repositories (https://github.com/notepadrust/Edit, /EncodeDetect).
+notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "c67c1e8ebe0813ba52115baa165d55abd2ebcc3e" }
+encode-detect = { git = "https://github.com/notepadrust/EncodeDetect", rev = "0c64b17fbe796609e7cf3f755c01c5e34c9a48c7" }
 # Text tools: standard-alphabet Base64 with padding, percent (URL) encoding,
 # and the MD5/SHA family of message digests.
 base64 = "0.22"
