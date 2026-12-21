@@ -52,6 +52,8 @@ pub struct Preferences {
     pub search: SearchPreferences,
     /// Recorded macros and saved Run-menu commands.
     pub automation: AutomationPreferences,
+    /// The Backup-on-save behaviour.
+    pub backup: BackupPreferences,
 }
 
 impl Preferences {
@@ -65,6 +67,7 @@ impl Preferences {
         self.files.validate()?;
         self.search.validate()?;
         self.automation.validate()?;
+        self.backup.validate()?;
         Ok(())
     }
 }
@@ -396,6 +399,59 @@ fn check_range(field: &'static str, value: f64, min: f64, max: f64) -> Result<()
     Ok(())
 }
 
+/// How the Backup-on-save preference copies the previous version of a
+/// file before every save, the reference's Settings → Preferences →
+/// Backup radio group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackupOnSave {
+    /// No backup copy is made (the reference's default).
+    #[default]
+    None,
+    /// `<name>.bak` beside the file (or in the custom directory); every
+    /// save overwrites it with the previous version.
+    Simple,
+    /// `<name>.<YYYY-MM-DD_HHMMSS>.bak` in an `nppBackup` subfolder (or
+    /// the custom directory), so every save keeps its own previous
+    /// version.
+    Verbose,
+}
+
+/// The Backup-on-save behaviour, the reference's Backup preference tab.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackupPreferences {
+    /// Which backup copy, if any, a save makes of the previous version.
+    pub on_save: BackupOnSave,
+    /// Back up into a chosen directory instead of the file's own.
+    pub use_custom_directory: bool,
+    /// The custom backup directory; only consulted while
+    /// [`Self::use_custom_directory`] is set and non-empty.
+    pub custom_directory: String,
+}
+
+impl BackupPreferences {
+    /// Checks every range-limited field and returns the first violation.
+    ///
+    /// Defaults always validate; this rejects only values that came from a
+    /// settings file or from programmatic construction.
+    pub fn validate(&self) -> Result<(), SettingsError> {
+        // A bound keeps a stray settings file from storing a whole path
+        // database; real directories fit comfortably.
+        if self.custom_directory.len() > CUSTOM_DIRECTORY_LIMIT {
+            return Err(SettingsError::InvalidValue {
+                field: "backup.custom_directory",
+                problem: format!("longer than the {CUSTOM_DIRECTORY_LIMIT}-character limit"),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// How long the custom backup directory may be, a plausibility bound like
+/// the other preference limits.
+const CUSTOM_DIRECTORY_LIMIT: usize = 1024;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -502,10 +558,39 @@ mod tests {
             read("default_line_ending = \"crlf\"", "default_line_ending");
         let encoding: DefaultEncoding =
             read("default_encoding = \"utf-8-with-bom\"", "default_encoding");
+        let backup: BackupOnSave = read("on_save = \"verbose\"", "on_save");
 
         assert_eq!(theme, Theme::Dark);
         assert_eq!(mode, SearchMode::Regex);
         assert_eq!(ending, LineEndingPreference::Crlf);
         assert_eq!(encoding, DefaultEncoding::Utf8WithBom);
+        assert_eq!(backup, BackupOnSave::Verbose);
+    }
+
+    #[test]
+    fn backup_defaults_match_the_reference() {
+        let backup = BackupPreferences::default();
+        // The reference ships with Backup on save disabled; its enabled-by-
+        // default protection is the session snapshot.
+        assert_eq!(backup.on_save, BackupOnSave::None);
+        assert!(!backup.use_custom_directory);
+        assert!(backup.custom_directory.is_empty());
+        backup
+            .validate()
+            .expect("backup defaults must always validate");
+    }
+
+    #[test]
+    fn an_overlong_custom_directory_is_rejected() {
+        let overlong = BackupPreferences {
+            custom_directory: "x".repeat(CUSTOM_DIRECTORY_LIMIT + 1),
+            ..BackupPreferences::default()
+        };
+        assert!(overlong.validate().is_err());
+        let at_limit = BackupPreferences {
+            custom_directory: "x".repeat(CUSTOM_DIRECTORY_LIMIT),
+            ..BackupPreferences::default()
+        };
+        at_limit.validate().expect("the limit itself is allowed");
     }
 }
