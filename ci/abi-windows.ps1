@@ -79,7 +79,7 @@ if ($LASTEXITCODE) { throw "upstream checkout of $Pin failed" }
 & cmake -S "$Work\uchardet" -B "$Work\oracle-build" "-DBUILD_BINARY=OFF" `
     "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" | Out-Null
 if ($LASTEXITCODE) { throw 'oracle cmake configure failed' }
-& cmake --build "$Work\oracle-build" --config Release --parallel 2 | Out-Null
+& cmake --build "$Work\oracle-build" --config Release --parallel 2 2>&1 | ForEach-Object { Write-Host $_ }
 if ($LASTEXITCODE) { throw 'oracle build failed' }
 $oracleLib = Join-Path $Work 'oracle-build\src\Release'
 if (-not (Test-Path (Join-Path $oracleLib 'uchardet.lib'))) { throw 'oracle library not found' }
