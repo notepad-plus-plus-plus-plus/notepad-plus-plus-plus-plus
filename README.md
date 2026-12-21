@@ -128,7 +128,8 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Find results panel in the UI (bottom dock of the Find in Files / Replace in Files panels)
 - [x] Document Summary dialog (View → Summary: path and file timestamps when saved, characters without line endings, words, lines, document length, selection totals)
 - [x] Full screen (View → Toggle Full Screen, F11)
-- [ ] Always on top and post-it mode
+- [x] Post-it mode (View → Post-it Mode, F12: the menu bar, tab strip, side panels, status bar, and results docks hide until the next toggle; the platform layer exposes neither an always-on-top window level nor runtime borderless decorations, so the reference's float-above-everything and borderless restyle do not port)
+- [ ] Always on top (pending a window-level API in the platform layer)
 - [x] Document switcher (Window dialog, Window → Windows…, Alt+W)
 - [ ] Customizable toolbar
 
@@ -172,7 +173,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [ ] Style Configurator (per-language colors and fonts)
 - [x] Dark Mode / light theme switching (View → Dark Mode; System/Light/Dark preference applied at startup and persisted)
 - [ ] Localization (~90 interface languages)
-- [ ] Settings import/export
+- [x] Settings import/export (Settings → Export Settings… writes the current settings to a chosen file in the store's own format; Settings → Import Settings… loads a chosen file through the same validated store and applies the imported values to every open tab and persists them, like the Preferences dialog's OK)
 - [ ] Cloud settings sync
 - [ ] Multi-instance and sticky-window launch modes
 
@@ -202,6 +203,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 ### Documentation
 
 - [x] Project Wiki with user-facing documentation
+- [x] Help menu (Project Home Page opens the repository in the platform browser; About Notepad++++ names the version, the stack, and the reference the features were ported against)
 - [ ] Complete user guide covering all implemented workflows
 - [ ] Screenshot set from the real application
 
