@@ -7,7 +7,9 @@ Set-Location (Join-Path $PSScriptRoot '..')
 
 $Pin = if ($env:UCHARDET_PIN) { $env:UCHARDET_PIN } else { '06029ec3340cdf6bf9a6a537dafb3f39eda0560e' }
 $Work = Join-Path ([System.IO.Path]::GetTempPath()) ("ced-abi-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
-New-Item -ItemType Directory -Path $Work | Out-Null
+$RcBin = Join-Path $Work 'rc'       # our library + binaries linked to it
+$UpBin = Join-Path $Work 'up'       # upstream oracle + its differential driver
+New-Item -ItemType Directory -Path $RcBin, $UpBin -Force | Out-Null
 
 # ----------------------------------------------------------------------
 # MSVC developer environment (cl, link, dumpbin)
@@ -25,7 +27,8 @@ if (-not (Get-Command cl -ErrorAction SilentlyContinue)) { throw 'cl.exe not fou
 Write-Host "== Verify exported symbols =="
 $dump = dumpbin /exports target\release\uchardet.dll | Out-String
 $exported = [regex]::Matches($dump, 'uchardet_\w+') | ForEach-Object { $_.Value } | Sort-Object -Unique
-$expected = (Get-Content crates\ced-cabi\symbols.txt) | Where-Object { $_ -and -not $_.StartsWith('#') } | Sort-Object
+$expected = (Get-Content crates\ced-cabi\symbols.txt) |
+    Where-Object { $_ -and -not $_.StartsWith('#') } | Sort-Object
 if (Compare-Object $expected $exported) {
     throw "exported symbol mismatch`nexpected: $($expected -join ', ')`nexported: $($exported -join ', ')"
 }
@@ -38,27 +41,28 @@ $importLib = @('uchardet.dll.lib', 'libuchardet.dll.a') |
 if (-not $importLib) { throw 'cdylib import library not found in target\release' }
 Write-Host "import library: $importLib"
 
+# Our DLL goes next to every binary linked against it.
+Copy-Item target\release\uchardet.dll $RcBin
+
 # ----------------------------------------------------------------------
 # C and C++ consumers
 # ----------------------------------------------------------------------
 Write-Host "== C consumer (cl) =="
-& cl /nologo /O2 /W3 /Wno-deprecated-declarations `
+& cl /nologo /O2 /W3 /wd4996 `
     /I include /I c-tests `
     c-tests\test_abi.c c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$Work\test_abi.exe" /Fo:"$Work\" /link /LIBPATH:target\release (Split-Path $importLib -Leaf)
+    /Fe:"$RcBin\test_abi.exe" /Fo:"$Work\" /link /LIBPATH:target\release (Split-Path $importLib -Leaf)
 if ($LASTEXITCODE) { throw 'C consumer build failed' }
-Copy-Item target\release\uchardet.dll "$Work\test_abi.exe.local" -ErrorAction SilentlyContinue
-Copy-Item target\release\uchardet.dll $Work
-& "$Work\test_abi.exe"
+& "$RcBin\test_abi.exe"
 if ($LASTEXITCODE) { throw 'C consumer tests failed' }
 
 Write-Host "== C++ consumer (cl /EHsc) =="
-& cl /nologo /O2 /W3 /EHsc /Wno-deprecated-declarations `
+& cl /nologo /O2 /W3 /EHsc /wd4996 `
     /I include /I c-tests `
     c-tests\test_abi.cpp c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$Work\test_abi_cpp.exe" /Fo:"$Work\" /link /LIBPATH:target\release (Split-Path $importLib -Leaf)
+    /Fe:"$RcBin\test_abi_cpp.exe" /Fo:"$Work\c2\" /link /LIBPATH:target\release (Split-Path $importLib -Leaf)
 if ($LASTEXITCODE) { throw 'C++ consumer build failed' }
-& "$Work\test_abi_cpp.exe"
+& "$RcBin\test_abi_cpp.exe"
 if ($LASTEXITCODE) { throw 'C++ consumer tests failed' }
 
 # ----------------------------------------------------------------------
@@ -76,6 +80,8 @@ if ($LASTEXITCODE) { throw 'oracle cmake configure failed' }
 if ($LASTEXITCODE) { throw 'oracle build failed' }
 $oracleLib = Join-Path $Work 'oracle-build\src\Release'
 if (-not (Test-Path (Join-Path $oracleLib 'uchardet.lib'))) { throw 'oracle library not found' }
+# The upstream DLL lives next to the upstream-linked driver.
+Copy-Item (Join-Path $oracleLib 'uchardet.dll') $UpBin
 
 # ----------------------------------------------------------------------
 # Differential drivers, built against both libraries
@@ -83,13 +89,12 @@ if (-not (Test-Path (Join-Path $oracleLib 'uchardet.lib'))) { throw 'oracle libr
 Write-Host "== Differential: build both drivers =="
 & cl /nologo /O2 /w /I include /I c-tests `
     c-tests\differential_abi.c c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$Work\diff_rustced.exe" /Fo:"$Work\" /link /LIBPATH:target\release (Split-Path $importLib -Leaf)
+    /Fe:"$RcBin\diff_rustced.exe" /Fo:"$Work\d1\" /link /LIBPATH:target\release (Split-Path $importLib -Leaf)
 if ($LASTEXITCODE) { throw 'differential (rustced) build failed' }
 & cl /nologo /O2 /w /I "$Work\uchardet\src" /I c-tests `
     c-tests\differential_abi.c c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$Work\diff_upstream.exe" /Fo:"$Work\d2\" /link /LIBPATH:"$oracleLib" uchardet.lib
+    /Fe:"$UpBin\diff_upstream.exe" /Fo:"$Work\d2\" /link /LIBPATH:"$oracleLib" uchardet.lib
 if ($LASTEXITCODE) { throw 'differential (upstream) build failed' }
-Copy-Item (Join-Path $oracleLib 'uchardet.dll') $Work
 
 function Assert-DiffIdentical($name, [string[]]$rustcedOut, [string[]]$upstreamOut) {
     if ($rustcedOut.Count -ne $upstreamOut.Count) {
@@ -104,20 +109,20 @@ function Assert-DiffIdentical($name, [string[]]$rustcedOut, [string[]]$upstreamO
 }
 
 Write-Host "== Differential: synthetic battery =="
-$synR = & "$Work\diff_rustced.exe" --synthetic
-$synU = & "$Work\diff_upstream.exe" --synthetic
+$synR = & "$RcBin\diff_rustced.exe" --synthetic
+$synU = & "$UpBin\diff_upstream.exe" --synthetic
 Assert-DiffIdentical 'synthetic' $synR $synU
 
 Write-Host "== Differential: encoding samples =="
-$smpR = & "$Work\diff_rustced.exe" --samples
-$smpU = & "$Work\diff_upstream.exe" --samples
+$smpR = & "$RcBin\diff_rustced.exe" --samples
+$smpU = & "$UpBin\diff_upstream.exe" --samples
 Assert-DiffIdentical 'samples' $smpR $smpU
 
 Write-Host "== Differential: corpus (all chunk schedules) =="
 $files = Get-ChildItem crates\rust-ced\tests\corpus -Recurse -File |
     Sort-Object FullName | ForEach-Object { $_.FullName }
-$corR = & "$Work\diff_rustced.exe" --files @files
-$corU = & "$Work\diff_upstream.exe" --files @files
+$corR = & "$RcBin\diff_rustced.exe" --files @files
+$corU = & "$UpBin\diff_upstream.exe" --files @files
 Assert-DiffIdentical 'corpus' $corR $corU
 
 # ----------------------------------------------------------------------

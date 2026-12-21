@@ -8,6 +8,14 @@ PIN="${UCHARDET_PIN:-06029ec3340cdf6bf9a6a537dafb3f39eda0560e}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# The cdylib's soname is libuchardet.so.0 (upstream-compatible). Expose
+# it in the cargo target dir so rpath-linked test binaries resolve to
+# OUR library — CI runners may have an older system libuchardet that
+# would otherwise satisfy the soname first.
+if [ ! -e target/release/libuchardet.so.0 ]; then
+    ln -s libuchardet.so target/release/libuchardet.so.0
+fi
+
 echo "== C consumer (gcc) =="
 gcc -O2 -Wall -Wextra -Wno-deprecated-declarations \
     -I include -I c-tests \
