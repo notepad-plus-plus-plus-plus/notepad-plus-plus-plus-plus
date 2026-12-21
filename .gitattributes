@@ -1,0 +1,7 @@
+# Normalize line endings in the repository: everything is stored with
+# LF and checked out with LF on all platforms.
+* text=auto eol=lf
+
+# Encoding-detection fixtures are exact byte sequences; line-ending
+# conversion would change the bytes under test.
+crates/rust-ced/tests/fixtures/* binary

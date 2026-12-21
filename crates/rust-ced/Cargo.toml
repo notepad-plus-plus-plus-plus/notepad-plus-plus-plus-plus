@@ -1,0 +1,19 @@
+[package]
+name = "rust-ced"
+description = "First-party character encoding detection for Notepad++++ (uchardet replacement)"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["notepad-plus-plus-plus-plus"]
+categories = ["text-processing"]
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[[bench]]
+name = "timings"
+harness = false
