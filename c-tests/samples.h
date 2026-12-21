@@ -4,6 +4,10 @@
 
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern const unsigned char SAMPLE_sjis_jp[74];
 extern const unsigned char SAMPLE_eucjp_jp[74];
 extern const unsigned char SAMPLE_iso2022jp_jp[80];
@@ -46,5 +50,9 @@ struct sample_entry {
 };
 extern const struct sample_entry SAMPLE_TABLE[];
 extern const size_t SAMPLE_TABLE_LEN;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
