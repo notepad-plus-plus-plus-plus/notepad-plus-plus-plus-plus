@@ -3,6 +3,7 @@ name = "textdetect-capi"
 description = "Primary native C library of TextDetect (libtextdetect.so / textdetect.dll): the textdetect_* C API plus the uchardet_* compatibility symbols over the same engine"
 version.workspace = true
 edition.workspace = true
+license = "MIT OR Apache-2.0"
 authors.workspace = true
 repository.workspace = true
 readme = "../../README.md"

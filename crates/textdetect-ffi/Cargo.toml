@@ -3,6 +3,7 @@ name = "textdetect-ffi"
 description = "Shared C-ABI implementation layer of TextDetect (handle management, string interning, panic containment); wrapped by the textdetect-capi and uchardet-compat cdylib crates"
 version.workspace = true
 edition.workspace = true
+license = "MIT OR Apache-2.0"
 authors.workspace = true
 repository.workspace = true
 readme = "../../README.md"

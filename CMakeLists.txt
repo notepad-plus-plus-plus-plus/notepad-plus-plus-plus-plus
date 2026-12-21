@@ -257,6 +257,15 @@ install(CODE "
         @ONLY)
 ")
 
+# License texts (MPL 1.1 §3.1/3.2 notice duty for binary
+# distributions of the MPL-covered data tables).
+install(FILES
+    LICENSE-MIT
+    LICENSE-APACHE
+    LICENSE-MPL-1.1
+    THIRD-PARTY-NOTICES.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/textdetect)
+
 # CMake package config.
 configure_package_config_file(
     cmake/TextDetectConfig.cmake.in

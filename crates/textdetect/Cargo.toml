@@ -6,6 +6,10 @@ edition.workspace = true
 # Verified: builds and passes all tests with 1.88.0 (let-chains are used);
 # 1.85.0 does not compile them.
 rust-version = "1.88"
+# Original code is MIT OR Apache-2.0; the generated data tables in
+# src/data/ are MPL-1.1 (elected from the upstream Mozilla
+# tri-license; see THIRD-PARTY-NOTICES.md).
+license = "(MIT OR Apache-2.0) AND MPL-1.1"
 authors.workspace = true
 repository.workspace = true
 readme = "../../README.md"

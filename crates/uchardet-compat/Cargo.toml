@@ -3,6 +3,7 @@ name = "uchardet-compat"
 description = "Drop-in uchardet-compatible native library (libuchardet.so.0 / uchardet.dll) exporting exactly upstream uchardet's twelve public symbols, powered by the TextDetect engine"
 version.workspace = true
 edition.workspace = true
+license = "MIT OR Apache-2.0"
 authors.workspace = true
 repository.workspace = true
 readme = "../../README.md"
