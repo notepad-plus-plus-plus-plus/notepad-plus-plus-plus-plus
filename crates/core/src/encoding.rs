@@ -77,6 +77,61 @@ pub enum Encoding {
 
 impl Encoding {
     /// Human-readable name, suitable for menus, status bars, and dialogs.
+    /// Decodes one byte through this encoding the way the reference's
+    /// Character Panel does: the panel's grid decodes each byte value
+    /// through the document's code page (`MultiByteToWideChar`).
+    ///
+    /// UTF-8 and UTF-16 documents use the reference's ANSI default, which
+    /// is Windows-1252 on Western systems. A byte that alone is not a
+    /// valid character of its code page — the lead byte of a multi-byte
+    /// sequence, or one of the positions the Windows code page leaves
+    /// unmapped — yields `None`, exactly like the reference's failed
+    /// conversion shows an empty column.
+    pub fn decode_byte(self, byte: u8) -> Option<char> {
+        // The Windows code pages leave a handful of bytes unmapped, which
+        // fails the conversion; the WHATWG tables encoding_rs ships map
+        // those positions to C1 controls instead, so they are rejected
+        // here to match the reference.
+        if self == Encoding::Windows1252 && matches!(byte, 0x81 | 0x8D | 0x8F | 0x90 | 0x9D) {
+            return None;
+        }
+        if self == Encoding::Windows1250 && matches!(byte, 0x81 | 0x83 | 0x88 | 0x90 | 0x98) {
+            return None;
+        }
+        if self == Encoding::Windows1251 && byte == 0x98 {
+            return None;
+        }
+        // Strict Latin-1 is the identity mapping of every byte to the
+        // matching U+00NN code point (encoding_rs folds the iso-8859-1
+        // label into windows-1252, so it cannot express the C1 controls
+        // the reference's code-page-28591 conversion produces).
+        if self == Encoding::Latin1 {
+            return Some(byte as char);
+        }
+        let encoding = match self {
+            // The reference decodes through the ANSI code page for Unicode
+            // documents; on Western systems that is Windows-1252.
+            Encoding::Utf8 | Encoding::Utf16Le | Encoding::Utf16Be => &encoding_rs::WINDOWS_1252,
+            Encoding::Windows1252 => &encoding_rs::WINDOWS_1252,
+            Encoding::Windows1250 => &encoding_rs::WINDOWS_1250,
+            Encoding::Windows1251 => &encoding_rs::WINDOWS_1251,
+            Encoding::Koi8R => &encoding_rs::KOI8_R,
+            Encoding::ShiftJis => &encoding_rs::SHIFT_JIS,
+            Encoding::EucKr => &encoding_rs::EUC_KR,
+            Encoding::Gbk => &encoding_rs::GBK,
+            Encoding::Big5 => &encoding_rs::BIG5,
+            Encoding::Latin1 => unreachable!("handled above"),
+        };
+        let bytes = [byte];
+        let (decoded, _, _) = encoding.decode(&bytes);
+        let mut characters = decoded.chars();
+        let (first, rest) = (characters.next(), characters.next());
+        match (first, rest) {
+            (Some(character), None) if character != '\u{FFFD}' => Some(character),
+            _ => None,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Encoding::Utf8 => "UTF-8",
@@ -634,5 +689,39 @@ mod tests {
         let detection = detect_encoding(b"caf\xe9 na\xefve");
         assert_eq!(detection.encoding, Encoding::Latin1);
         assert!(!detection.confident);
+    }
+
+    #[test]
+    fn decode_byte_matches_the_reference_ansi_grid() {
+        // Windows-1252 high bytes: the reference's Western ANSI mapping.
+        assert_eq!(Encoding::Windows1252.decode_byte(0x80), Some('\u{20AC}'));
+        assert_eq!(Encoding::Windows1252.decode_byte(0xA9), Some('\u{00A9}'));
+        assert_eq!(Encoding::Windows1252.decode_byte(b'A'), Some('A'));
+        // Unicode documents take the reference's ANSI default.
+        assert_eq!(Encoding::Utf8.decode_byte(0x80), Some('\u{20AC}'));
+        assert_eq!(Encoding::Utf16Le.decode_byte(0x9A), Some('\u{0161}'));
+    }
+
+    #[test]
+    fn decode_byte_uses_each_single_byte_code_page() {
+        assert_eq!(Encoding::Latin1.decode_byte(0xE9), Some('\u{00E9}'));
+        assert_eq!(Encoding::Windows1251.decode_byte(0xE9), Some('\u{0439}'));
+        assert_eq!(Encoding::Koi8R.decode_byte(0xC4), Some('\u{0434}'));
+        assert_eq!(Encoding::Koi8R.decode_byte(0xE4), Some('\u{0414}'));
+    }
+
+    #[test]
+    fn decode_byte_rejects_invalid_lone_bytes() {
+        assert_eq!(
+            Encoding::ShiftJis.decode_byte(0x82),
+            None,
+            "a Shift-JIS lead byte alone is not a character"
+        );
+        assert_eq!(Encoding::Gbk.decode_byte(0x81), None);
+        assert_eq!(
+            Encoding::Windows1250.decode_byte(0x81),
+            None,
+            "unmapped byte"
+        );
     }
 }

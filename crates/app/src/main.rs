@@ -1,6 +1,7 @@
 //! Application entry: startup content resolution, menus, keybindings, and
 //! the main window.
 
+mod char_panel;
 mod shell;
 mod watch;
 mod workspace;
