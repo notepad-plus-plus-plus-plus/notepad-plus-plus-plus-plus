@@ -72,8 +72,8 @@
 //!
 //! * Candidate semantics, ordering, weighting, reset behaviour and the
 //!   "weighed list survives reset" upstream quirk are inherited from
-//!   the certified `textdetect` engine (see
-//!   `docs/parity-certification.md`) and are bit-exact with upstream
+//!   the `textdetect` engine (see
+//!   `docs/compatibility.md`) and are bit-exact with upstream
 //!   wherever upstream behaviour is defined.
 //! * Inputs longer than `u32::MAX` bytes are processed in full;
 //!   upstream truncates the length to 32 bits (documented improvement).

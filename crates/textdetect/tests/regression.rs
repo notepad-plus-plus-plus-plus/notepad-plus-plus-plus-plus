@@ -1,7 +1,7 @@
 //! Regression tests for historically fixed upstream behaviours.
 //!
-//! Each test maps to an upstream commit (see docs/upstream-audit.md,
-//! "Historical fixes that must not regress"). Memory-safety fixes
+//! Each test maps to a fixed behaviour of the reference
+//! implementation; see the test comments for specifics. Memory-safety fixes
 //! (upstream bugs 101030/101032/101033, issues #10/#32/#33) are inherent
 //! in safe Rust; the *behavioural* guarantees they established are
 //! asserted here.

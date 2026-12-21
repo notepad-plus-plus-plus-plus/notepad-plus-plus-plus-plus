@@ -13,8 +13,8 @@
  *
  * The same shared library also exports the twelve uchardet_*
  * compatibility symbols (see uchardet.h) for source-level
- * compatibility with existing uchardet consumers; the drop-in
- * replacement *file* for upstream libuchardet is shipped separately.
+ * compatibility with existing uchardet consumers; a drop-in
+ * libuchardet replacement file is shipped separately.
  *
  * Copyright (c) 2025 The TextDetect contributors.
  * Dual-licensed under the MIT or Apache-2.0 licenses (see the LICENSE

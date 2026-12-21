@@ -5,7 +5,7 @@ from **C** and from **C++** through either native interface — the
 primary `textdetect_*` API or the uchardet-compatible one. This guide
 covers the native paths; for the precise ABI semantics (ownership,
 string lifetimes, null handling) see
-[`docs/c-abi.md`](c-abi.md).
+[`docs/compatibility.md`](compatibility.md).
 
 Both native libraries are built from one engine: `libtextdetect`
 (primary, exports `textdetect_*` + `uchardet_*`) and `libuchardet`

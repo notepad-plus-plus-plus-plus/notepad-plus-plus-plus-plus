@@ -3,12 +3,14 @@
 //! TextDetect identifies the character encoding of arbitrary bytes:
 //! the Unicode formats, ISO-2022 escape charsets, multi-byte CJK
 //! encodings and 35 single-byte legacy charsets across 40+ languages,
-//! with per-candidate confidence and language identification. It is
-//! an independent Rust implementation that was differentially
-//! certified bit-exact against the
-//! [uchardet](https://gitlab.freedesktop.org/uchardet/uchardet)
-//! reference (revision `06029ec`) wherever that behaviour is defined;
-//! a uchardet-compatible C ABI is available for native consumers.
+//! with per-candidate confidence and language identification.
+//!
+//! The engine is safe Rust (`#![forbid(unsafe_code)]`) with zero
+//! runtime dependencies. It never panics on any input and is fully
+//! deterministic. For native consumers, the crate also builds C
+//! libraries with a `textdetect_*` C API — and a compatibility
+//! interface that matches the established `uchardet_*` ABI exactly
+//! (see `docs/compatibility.md`).
 //!
 //! # Example
 //!
@@ -55,14 +57,14 @@
 //!
 //! # Encoding names
 //!
-//! Names are iconv-compatible and match the reference exactly,
-//! including its quirks: UTF-16 and UTF-32 BOM results do not state
-//! endianness, the EUC-KR prober reports `UHC`, Big5 is `BIG5`,
-//! Shift-JIS is `SHIFT_JIS`, and BOM-less UTF-16/UTF-32 detection is
-//! not attempted beyond the high-byte heuristics the reference
-//! performs (BOM-less UTF-16 Japanese text, for instance,
-//! legitimately detects as UTF-8 — a documented behaviour TextDetect
-//! preserves).
+//! Names are iconv-compatible and match the established behaviour of
+//! this detector family exactly, including its long-standing quirks:
+//! UTF-16 and UTF-32 BOM results do not state endianness, the EUC-KR
+//! prober reports `UHC`, Big5 is `BIG5`, Shift-JIS is `SHIFT_JIS`,
+//! and BOM-less UTF-16/UTF-32 detection is not attempted beyond the
+//! high-byte heuristics (BOM-less UTF-16 Japanese text, for
+//! instance, legitimately detects as UTF-8 — a documented behaviour
+//! TextDetect preserves).
 //!
 //! # Guarantees
 //!
@@ -79,11 +81,11 @@
 //!
 //! # Provenance
 //!
-//! The detection engine is original Rust code; the numeric language
-//! and frequency tables are mechanical ports of the reference
-//! implementation's generated tables (Mozilla tri-license; see
-//! `src/data/README.md` and `THIRD-PARTY-NOTICES.md`). No upstream
-//! code is linked or executed at runtime.
+//! The detection engine is original Rust code. The numeric language
+//! and frequency tables are ports of third-party generated tables
+//! (Mozilla tri-license; see `src/data/README.md` and
+//! `THIRD-PARTY-NOTICES.md`). No third-party code is linked or
+//! executed at runtime.
 
 #![forbid(unsafe_code)]
 

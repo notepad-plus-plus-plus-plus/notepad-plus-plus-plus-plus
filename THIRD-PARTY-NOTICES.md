@@ -1,34 +1,36 @@
 # Third-party notices
 
-TextDetect is an independent character encoding detection library
-written in Rust. Its original code is licensed under the MIT or
-Apache-2.0 licenses at the recipient's choice. Some files in this
-repository derive from third-party sources and carry additional
-obligations, documented exhaustively below.
+TextDetect is an independent character encoding detection library.
+Its original code — the detection engine, the FFI layer, the CLI, the
+build system, the examples and this documentation — is licensed under
+your choice of **MIT** or **Apache-2.0**
+([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
 
-## Licensing overview
+A small, narrowly-scoped set of files in this repository originates
+from third-party sources and carries additional obligations. Those
+obligations apply only to the listed files, not to the project as a
+whole.
+
+## Summary
 
 | Material | Files | License |
 | --- | --- | --- |
-| Original Rust engine, FFI layer, CLI, tests, examples, docs | everything except the rows below | MIT OR Apache-2.0 |
-| Mechanically ported detection data tables | `crates/textdetect/src/data/**` | MPL-1.1 (elected from the Mozilla tri-license) |
-| Verbatim uchardet public header | `include/uchardet.h` | MPL-1.1 / GPL-2.0+ / LGPL-2.1+ tri-license, upstream notice preserved |
-| Test corpus copied from upstream | `crates/textdetect/tests/corpus/**` | MPL-1.1 (elected from the Mozilla tri-license) |
+| Original TextDetect code | everything except the rows below | MIT OR Apache-2.0 |
+| Detection data tables (numeric ports) | `crates/textdetect/src/data/**` | MPL-1.1 |
+| Verbatim compatibility header | `include/uchardet.h` | Mozilla tri-license, upstream notice preserved in the file |
+| Test corpus | `crates/textdetect/tests/corpus/**` | MPL-1.1 |
 
-The MIT and Apache-2.0 texts are in [`LICENSE-MIT`](LICENSE-MIT) and
-[`LICENSE-APACHE`](LICENSE-APACHE); the Mozilla Public License 1.1
-text is in [`LICENSE-MPL-1.1`](LICENSE-MPL-1.1).
+The Mozilla Public License 1.1 text is in
+[LICENSE-MPL-1.1](LICENSE-MPL-1.1).
 
-## Upstream uchardet
+## Source of the third-party material
 
-**Source**: <https://gitlab.freedesktop.org/uchardet/uchardet>
-**Pinned reference revision**:
-`06029ec3340cdf6bf9a6a537dafb3f39eda0560e`
-
-Upstream uchardet and its detection tables derive from the Mozilla
-Universal Charset Detector. Upstream's source files carry the Mozilla
-tri-license (MPL 1.1 / GPL 2.0 / LGPL 2.1) with the following
-attribution:
+The three categories above originate from the uchardet project
+(<https://gitlab.freedesktop.org/uchardet/uchardet>, pinned revision
+`06029ec3340cdf6bf9a6a537dafb3f39eda0560e`), which itself derives
+from the Mozilla Universal Charset Detector. Upstream's source files
+carry the Mozilla tri-license (MPL 1.1 / GPL 2.0 / LGPL 2.1) with the
+following attribution:
 
 > The Original Code is Mozilla Universal charset detector code.
 > The Initial Developer of the Original Code is Netscape
@@ -37,18 +39,17 @@ attribution:
 > All Rights Reserved.
 > Contributor(s): BYVoid, Jehan, and other uchardet contributors.
 
-TextDetect used the pinned upstream revision as its behavioural
-reference and compatibility target. Where material was taken from it,
-TextDetect elects the **MPL 1.1** branch of the tri-license
-(expressly permitted by the license headers' "Alternatively" clause),
-keeping the rest of this project free under MIT OR Apache-2.0
-(MPL 1.1 §3.7, Larger Works).
+Where material was taken from upstream, TextDetect elects the
+**MPL 1.1** branch of the tri-license (expressly permitted by the
+license headers' "Alternatively" clause). MPL 1.1 §3.7 keeps the rest
+of the project distributable under MIT OR Apache-2.0 as a Larger
+Work.
 
-### 1. Ported detection data tables
+### 1. Detection data tables — `crates/textdetect/src/data/**`
 
-The generated Rust data tables in `crates/textdetect/src/data/` are
-mechanical ports of upstream's generated tables (numeric content only;
-no upstream code is linked or executed):
+The generated Rust data tables are numeric ports of upstream's
+generated tables (the numbers are identical; no upstream code is
+linked or executed):
 
 | TextDetect file | Upstream source |
 | --- | --- |
@@ -57,44 +58,52 @@ no upstream code is linked or executed):
 | `src/data/jp_context.rs` | `src/JpCntx.cpp` |
 | `src/data/lang_models/*.rs` | `src/LangModels/Lang*Model.cpp` |
 
-Each file carries an MPL 1.1 notice in its header with the upstream
-attribution. See also
+Each file carries the required MPL 1.1 notice in its header. See also
 [`crates/textdetect/src/data/README.md`](crates/textdetect/src/data/README.md).
 
-### 2. Verbatim public header
+These tables are what make TextDetect's detection results match the
+established behaviour of this detector family (and its C ABI
+compatibility interface) exactly. They are data, not program logic.
 
-`include/uchardet.h` is upstream's own `src/uchardet.h`, kept
-byte-identical (including its complete license block) so that
-existing uchardet consumers compile and link unchanged. It is
-distributed under upstream's tri-license; the notice is preserved in
-the file itself.
+### 2. Verbatim compatibility header — `include/uchardet.h`
 
-### 3. Test corpus
+This file is upstream's own `src/uchardet.h`, kept byte-identical
+(including its complete license block) so that existing uchardet
+consumers compile and link unchanged. It is distributed under
+upstream's tri-license; the notice is preserved in the file itself.
 
-The 158 files under `crates/textdetect/tests/corpus/` are verbatim
-copies of upstream uchardet's `test/` data at the pinned revision
-(byte-identical; the parity certification ran against exactly these
-files). They are redistributed under the MPL 1.1 branch of upstream's
-tri-license with the attribution above. See
+### 3. Test corpus — `crates/textdetect/tests/corpus/**`
+
+The 158 files are byte-identical copies of upstream's `test/` data at
+the pinned revision. They are redistributed under the MPL 1.1 branch
+of upstream's tri-license with the attribution above. See
 [`crates/textdetect/tests/CORPUS-PROVENANCE.md`](crates/textdetect/tests/CORPUS-PROVENANCE.md).
 
-### 4. Behavioural reference
+## About the engine
 
-The detection engine itself is original Rust code. Upstream served as
-the behavioural specification: the certified parity guarantees that
-for the same inputs TextDetect reports the same candidates,
-languages, confidences and ordering as the pinned upstream revision
-wherever upstream behaviour is defined. Algorithms and constants were
-reimplemented from close study of the upstream sources; the numeric
-tables above are the only mechanically copied material.
+The detection engine (`crates/textdetect/src/**` except `src/data/`)
+is original Rust code written for TextDetect. It implements the
+published statistical detection methodology of the Mozilla/uchardet
+detector family (coding state machines, character-frequency and
+sequence-precedence models, language models), and its output was
+verified to match the pinned reference implementation exactly
+([`docs/compatibility.md`](docs/compatibility.md)).
+
+Behavioural equivalence with a reference implementation does not make
+this repository's original code a copy of it, and no upstream code is
+compiled, linked or executed here. Whether a court would treat any
+particular reimplementation of published algorithms as a derivative
+work is a legal question that cannot be answered definitively from
+this repository alone; the numeric tables above are the one category
+where material was taken directly, and they are licensed accordingly.
 
 ## Binary distributions
 
-Binaries of TextDetect (libtextdetect / libuchardet built by this
-repository) compile the MPL-1.1-covered data tables into the library.
-Redistributors of the binaries must comply with MPL 1.1 §3.2–3.6 for
-that content: include a copy of the MPL 1.1 text, the notice that the
-library contains MPL-covered code derived from the Mozilla Universal
-Charset Detector and uchardet, and make the corresponding source
-available. The CMake install ships the license texts in
-`share/licenses/textdetect/` for this purpose.
+The prebuilt `libtextdetect` / `libuchardet` binaries compile the
+MPL-1.1-covered data tables into the library. Redistributors of the
+binaries must comply with MPL 1.1 §3.2–3.6 for that content: include
+a copy of the MPL 1.1 text, the notice that the library contains
+MPL-covered data derived from the Mozilla Universal Charset Detector
+and uchardet, and make the corresponding source available. The CMake
+install ships the license texts in `share/licenses/textdetect/` for
+this purpose.

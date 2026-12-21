@@ -28,7 +28,7 @@ cmake --install "${BUILD}" --prefix "${OUT}"
 
 cp README.md "${OUT}/README.md"
 mkdir -p "${OUT}/docs"
-cp docs/c-abi.md docs/integration.md "${OUT}/docs/" 2>/dev/null || true
+cp docs/compatibility.md docs/benchmarks.md docs/integration.md "${OUT}/docs/" 2>/dev/null || true
 cp examples/c/minimal.c "${OUT}/example.c"
 cp examples/c/uchardet_compat.c "${OUT}/example-uchardet-compat.c"
 cp examples/cpp/minimal.cpp "${OUT}/example.cpp"

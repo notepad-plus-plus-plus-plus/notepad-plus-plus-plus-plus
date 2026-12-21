@@ -1,5 +1,5 @@
 //! Bit-exact regression tests for divergences found and fixed during the
-//! independent parity certification (see docs/parity-certification.md).
+//! compatibility verification (see docs/compatibility.md).
 //!
 //! Every confidence in this file is pinned to the exact IEEE-754 f32 bit
 //! pattern produced by the pinned upstream uchardet oracle

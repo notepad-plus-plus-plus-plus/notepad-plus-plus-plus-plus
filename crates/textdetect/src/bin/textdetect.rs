@@ -1,5 +1,6 @@
-//! `textdetect` — command-line encoding detection, mirroring the upstream
-//! `uchardet` tool's interface and output formats.
+//! `textdetect` — command-line encoding detection. The interface and
+//! output formats follow the well-known `uchardet` tool so it can be
+//! used as a drop-in in scripts and test harnesses.
 //!
 //! Usage: textdetect [-V|--verbose] [-l|--language] [-w|--weight LANG:WEIGHT]
 //!                 [-v|--version] [-h|--help] [--chunk-size N] [FILE...]
@@ -128,7 +129,7 @@ fn show_version() {
     println!("textdetect Command Line Tool (TextDetect)");
     println!("Version {}", env!("CARGO_PKG_VERSION"));
     println!();
-    println!("A behaviour-compatible replacement for the uchardet tool.");
+    println!("Detect the character encoding of files.");
     println!("Bug Report: https://github.com/notepad-plus-plus-plus-plus/TextDetect/issues");
     println!();
 }

@@ -73,7 +73,7 @@ static int failures = 0;
 static void test_null_safety(void)
 {
     /* NULL handle: defined no-ops / empty results (upstream would
-     * crash; TextDetect defines the behaviour — see docs/c-abi.md). */
+     * crash; TextDetect defines the behaviour — see docs/compatibility.md). */
     CHECK(uchardet_get_charset(NULL) != NULL);
     CHECK_STR(uchardet_get_charset(NULL), "");
     CHECK(uchardet_get_n_candidates(NULL) == 0);

@@ -1,26 +1,27 @@
-# TextDetect C ABI — reference and verification
+# The C API and the uchardet compatibility interface
 
 TextDetect ships **two native libraries from one engine**:
 
-* **`libtextdetect`** — the *primary* native library (SONAME
+* **`libtextdetect`** — the primary native library (SONAME
   `libtextdetect.so.0`, `textdetect.dll` on Windows, link with
-  `-ltextdetect`). It exports the clean `textdetect_*` C API
-  ([`include/textdetect.h`](../include/textdetect.h)) *and* the
-  twelve `uchardet_*` compatibility symbols, so one shared object
-  serves new applications and source-level uchardet consumers alike.
-* **`libuchardet`** — the *drop-in replacement* for upstream
+  `-ltextdetect`). It exports the `textdetect_*` C API
+  ([`include/textdetect.h`](../include/textdetect.h)) *and* the twelve
+  `uchardet_*` compatibility symbols, so one shared object serves new
+  applications and source-level uchardet consumers alike.
+* **`libuchardet`** — a drop-in replacement file for upstream
   `libuchardet` (SONAME `libuchardet.so.0`, `uchardet.dll`, link with
-  `-luchardet`, header [`include/uchardet.h`](../include/uchardet.h) —
-  byte-identical to upstream `src/uchardet.h` at the pinned revision,
-  license block preserved). It exports **exactly** upstream's twelve
-  public symbols — nothing else.
+  `-luchardet`, header [`include/uchardet.h`](../include/uchardet.h),
+  kept byte-identical to upstream's so existing consumers compile and
+  link unchanged). It exports exactly the twelve public
+  `uchardet_*` symbols — nothing else.
 
 There are not two detectors: both libraries are thin wrappers over the
-same shared FFI implementation ([`crates/textdetect-ffi`](../crates/textdetect-ffi))
-and the same safe Rust engine ([`crates/textdetect`](../crates/textdetect)).
+same shared FFI implementation
+([`crates/textdetect-ffi`](../crates/textdetect-ffi)) and the same safe
+Rust engine ([`crates/textdetect`](../crates/textdetect)).
 
-* Reference upstream revision (oracle):
-  `06029ec3340cdf6bf9a6a537dafb3f39eda0560e`.
+* Reference revision used for compatibility verification:
+  uchardet `06029ec3340cdf6bf9a6a537dafb3f39eda0560e`.
 * The three native crates are the only code in the workspace with
   `unsafe`; the engine remains `#![forbid(unsafe_code)]`.
 
@@ -36,7 +37,7 @@ and the same safe Rust engine ([`crates/textdetect`](../crates/textdetect)).
    is defined, both libraries produce identical results — verified
    byte-for-byte at the ABI level (see *Differential verification*).
 4. **Not a re-export of upstream**: no upstream code is linked or
-   executed; the engine is the certified Rust implementation.
+   executed; the engine is TextDetect's own Rust implementation.
 
 ## Public symbols
 
@@ -44,17 +45,17 @@ and the same safe Rust engine ([`crates/textdetect`](../crates/textdetect)).
 
 | Symbol | Semantics |
 | --- | --- |
-| `textdetect_t textdetect_new(void)` | allocates the detector; OOM terminates (like upstream's `new`) |
+| `textdetect_t textdetect_new(void)` | allocates the detector; OOM terminates |
 | `void textdetect_free(textdetect_t)` | frees it; `NULL` is a no-op |
 | `int textdetect_feed(textdetect_t, const void *data, size_t len)` | feeds bytes; `len == 0` is a no-op returning 0; `NULL` handle or `NULL` data with `len > 0` returns 1 |
 | `void textdetect_finish(textdetect_t)` | finalizes results |
-| `void textdetect_reset(textdetect_t)` | reuse; weights survive, like upstream |
+| `void textdetect_reset(textdetect_t)` | reuse; language weights survive |
 | `size_t textdetect_num_candidates(const textdetect_t)` | current-detection count |
 | `const char *textdetect_encoding(const textdetect_t, size_t)` | `""` out of range |
 | `const char *textdetect_language(const textdetect_t, size_t)` | `NULL` when the candidate has no language or out of range |
 | `float textdetect_confidence(const textdetect_t, size_t)` | `0.0` out of range |
-| `void textdetect_weigh_language(textdetect_t, const char *, float)` | activates weighted ranking even for unknown names (upstream quirk preserved) |
-| `void textdetect_set_default_weight(textdetect_t, float)` | alone never switches the getters to the weighed list — upstream quirk preserved |
+| `void textdetect_weigh_language(textdetect_t, const char *, float)` | activates weighted ranking even for unknown names |
+| `void textdetect_set_default_weight(textdetect_t, float)` | alone never switches the getters to the weighed list |
 | `const char *textdetect_version(void)` | static library version string (e.g. `"0.1.0"`) |
 
 ### Compatibility symbols (`libuchardet`, and also `libtextdetect`)
@@ -65,7 +66,7 @@ version scripts mirroring upstream's `src/symbols.cmake`, and asserted
 in CI with `nm` / `dumpbin` (`libtextdetect`: 24 symbols =
 12 `textdetect_*` + 12 `uchardet_*`; `libuchardet`: 12).
 
-| Upstream symbol | Notes |
+| Symbol | Notes |
 | --- | --- |
 | `uchardet_t uchardet_new(void)` | allocates the detector; OOM aborts (upstream's `new` throws → terminates) |
 | `void uchardet_delete(uchardet_t)` | `NULL` is a no-op, like upstream `delete nullptr` |
@@ -94,9 +95,7 @@ for the getters.
 * **Returned strings** are owned by the detector and remain valid
   **until the next mutating call** (a feed with `len > 0`, `finish`,
   `reset`, either weighting call) or destruction. Copy them if you
-  need them longer. This is at least as strict as upstream, whose
-  `strdup`ed buffers can also be replaced when a higher-confidence
-  re-report arrives.
+  need them longer.
 * **Errors**: the feed functions return non-zero on failure. The only
   upstream failure is out-of-memory (which aborts here); TextDetect
   additionally returns `1` for the rejected null-argument cases below.
@@ -107,7 +106,7 @@ for the getters.
   weighting, reset and full candidate enumeration) shows **0 kB RSS
   growth** (`c-tests` soak; see CI logs).
 
-## Defensive null handling (documented divergences)
+## Null handling and defined-behaviour divergences
 
 Upstream dereferences handles and, for `uchardet_weigh_language`,
 constructs a `std::string` from the pointer — passing `NULL` is
@@ -132,34 +131,32 @@ usage):
   stores the raw bytes (which equally never match). Both activate
   weighed mode; observable behaviour is identical.
 * **Reading candidates after a reset with weights active**: upstream
-  returns pointers into freed memory (a genuine use-after-free — see
-  *Upstream defects handled safely*); TextDetect safely returns the
-  pre-reset weighed values. There is no defined upstream behaviour to
-  match here.
+  returns pointers into freed memory (a use-after-free); TextDetect
+  safely returns the pre-reset weighed values. There is no defined
+  upstream behaviour to match here.
 * **Panics never cross the ABI**: every entry point is wrapped in
   `catch_unwind`; a caught panic yields the function's failure value.
-  The certified engine is panic-free by construction (fuzz-verified),
-  so this is defense in depth only.
+  The engine is panic-free on all inputs (fuzz-verified), so this is
+  defense in depth only.
 
-## Upstream defects handled safely
+## Reference defects handled safely
 
-TextDetect inherits the certified engine's handling of upstream memory
-defects (full analysis in
-[`docs/parity-certification.md`](parity-certification.md)):
+Two memory-safety defects exist in the reference implementation's
+regimes that have no defined behaviour; TextDetect defines safe
+behaviour for them instead:
 
-* The MBCS group-tail heap-buffer overflow (`nsUTF8Prober.cpp`, ~1024
-  code points boundary) is handled safely by the Rust engine; inputs
-  around the 1023/1024/1025 boundary are exercised in the ABI
-  differential battery and produce upstream-identical results.
-* The stale weighed-candidate list after reset (upstream use-after-
-  free, described above).
-* The `Report` erase path that leaks `strdup`ed memory upstream is a
-  no-op leak-wise in Rust (owned data, freed with the handle).
+* A heap-buffer overflow in the reference's MBCS group tail handling
+  (`nsUTF8Prober.cpp`, ~1024 code points boundary). TextDetect is
+  memory-safe here by construction; inputs around the
+  1023/1024/1025 boundary are exercised in the ABI differential
+  battery and produce reference-identical results.
+* The stale weighed-candidate list after reset (use-after-free,
+  described above).
 
 ## Differential verification (how "behaviour compatible" is proven)
 
 The same C driver, [`c-tests/differential_abi.c`](../c-tests/differential_abi.c),
-is compiled twice — once against the upstream oracle built at the
+is compiled twice — once against the reference oracle built at the
 pinned revision, once against TextDetect's compatibility library —
 and run with identical arguments. Outputs are compared byte-for-byte.
 
@@ -170,8 +167,8 @@ the first 64 bytes (plus middle); language weighting before feeding
 (4 schedules) and post-hoc re-weighing (4 more); reset/reuse;
 double `data_end`; feed-after-end; weighted reset.
 
-Latest verified run (Linux x86-64, upstream `06029ec`, local +
-`ci/abi-linux.sh`, re-verified after the TextDetect restructure):
+Latest verified run (Linux x86-64, reference `06029ec`, local +
+`ci/abi-linux.sh`):
 
 | Battery | Output lines | Result |
 | --- | --- | --- |
@@ -188,10 +185,10 @@ Confidences are printed with `%.9g` (exact float round-trip), so
 
 * [`c-tests/test_td.c`](../c-tests/test_td.c) — 29,650 checks of the
   primary `textdetect_*` API using only `textdetect.h`: lifecycle,
-  null safety, version, every detection family (oracle-derived
-  expectations), candidate ordering, weighting, reset, multi-handle
-  independence, repeated create/destroy, 10 MB input, 2,000-detection
-  soak, and a 4-thread independent-handles test.
+  null safety, version, every detection family, candidate ordering,
+  weighting, reset, multi-handle independence, repeated
+  create/destroy, 10 MB input, 2,000-detection soak, and a 4-thread
+  independent-handles test.
 * [`c-tests/test_td.cpp`](../c-tests/test_td.cpp) — C++ compilation
   of the primary header, RAII ownership, `std::string` interop,
   exception coexistence.
@@ -200,27 +197,6 @@ Confidences are printed with `%.9g` (exact float round-trip), so
   coverage shape).
 * [`c-tests/test_abi.cpp`](../c-tests/test_abi.cpp) — C++ compilation
   of the compatibility header (`extern "C"`, deprecation attributes).
-
-## Performance
-
-Identical inputs and schedules, same machine (2-core Linux CI runner
-class; see CI logs for the authoritative numbers). Representative
-local measurements (compatibility ABI; the primary ABI adds no work):
-
-| Benchmark | Upstream | TextDetect C ABI |
-| --- | --- | --- |
-| One-shot detection, 2 MB UTF-8 Russian | 870 MB/s | 866 MB/s |
-| One-shot detection, corpus (158 files) | 1.0 MB/s wall | 1.2 MB/s wall (faster) |
-| Byte-by-byte feeding, 2 MB UTF-8 | 259 MB/s | 190 MB/s |
-| Candidate enumeration | 19 ns/call | 16–18 ns/call |
-| Create/feed/destroy cycles | 15.6 M/s (64 ns) | 4.3 M/s (232 ns) |
-
-Interpretation: whole-buffer throughput is at parity; per-call ABI
-overhead (null checks + `catch_unwind` + slice construction, ~1–2 ns)
-is visible only in pathological 1-byte-chunk feeding; detector
-create/destroy is ~3.6× slower in relative terms but 232 ns in
-absolute terms — negligible next to any real detection (hundreds of
-µs). No allocation occurs per submitted byte or per getter call.
 
 ## Threading
 
@@ -250,3 +226,6 @@ library into the same binary — the symbols would collide.
 `libtextdetect` and `libuchardet` from one TextDetect install may be
 linked into the same process, though one of the two suffices (they
 are the same engine).
+
+Performance measurements live in
+[`docs/benchmarks.md`](benchmarks.md).
