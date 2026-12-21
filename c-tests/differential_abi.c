@@ -325,7 +325,9 @@ static void file_battery(const char *path)
 /* Synthetic adversarial inputs                                        */
 /* ------------------------------------------------------------------ */
 
-static const unsigned char SYN_EMPTY[] = {};
+/* MSVC's C mode rejects `= {}`; use a 1-byte array with explicit
+ * length 0 (empty input is a no-op anyway). */
+static const unsigned char SYN_EMPTY[] = {0};
 
 static const unsigned char SYN_ONE[] = {'A'};
 static const unsigned char SYN_TWO[] = {0xEF, 0xBB};
@@ -398,7 +400,7 @@ struct syn {
 
 #define S(x) {#x, x, sizeof x}
 static const struct syn SYNS[] = {
-    S(SYN_EMPTY), S(SYN_ONE), S(SYN_TWO), S(SYN_THREE),
+    {"SYN_EMPTY", SYN_EMPTY, 0}, S(SYN_ONE), S(SYN_TWO), S(SYN_THREE),
     S(SYN_BOM_ONLY_UTF8), S(SYN_BOM_UTF16LE), S(SYN_BOM_UTF16BE),
     S(SYN_BOM_UTF32LE), S(SYN_BOM_UTF32BE), S(SYN_BOM_TRUNC1),
     S(SYN_BOM_TRUNC2), S(SYN_BOM_TRUNC3), S(SYN_BOM_TRUNC4),
