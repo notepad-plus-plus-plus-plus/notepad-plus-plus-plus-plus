@@ -68,6 +68,7 @@ This roadmap tracks everything Notepad++ offers, as an honest inventory of where
 - [x] Undo / redo
 - [x] Cut, copy, paste, delete, select all
 - [x] Multi-caret and multi-selection editing (editor foundation)
+- [x] Multi-selecting commands (Edit → Multi-select All / Multi-select Next with the reference's four match flags — ignore case and whole word, match case only, match whole word only, or both — plus Undo the Latest Added Multi-Select and Skip Current & Go to Next Multi-select, wrapping around the document's end like SCI_MULTIPLESELECTADDNEXT)
 - [x] Column (rectangular) selection (editor foundation)
 - [x] Word wrap toggle
 - [x] Column Editor (insert text or numbers down a selection's lines)

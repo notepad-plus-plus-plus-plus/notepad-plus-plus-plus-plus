@@ -269,7 +269,12 @@ actions!(
         // Edit → Character Panel: the 256-byte insertion grid.
         OpenCharacterPanel,
         // Edit → Clipboard History: the multi-entry paste ring.
-        OpenClipboardHistory
+        OpenClipboardHistory,
+        // Edit → Multi-Selecting: drops the latest added selection, or
+        // skips it and selects the next occurrence (the payload forms
+        // below carry the match flags).
+        MultiSelectUndo,
+        MultiSelectSkip
     ]
 );
 
@@ -380,6 +385,30 @@ impl EncodingChoice {
 pub struct FoldAtLevel {
     /// The nesting level to fold, starting at 1.
     pub level: usize,
+}
+
+/// Selects every occurrence of the selected text — or, with no selection,
+/// the word at the caret — as one multi-selection, the reference's
+/// IDM_EDIT_MULTISELECTALL family.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct MultiSelectAll {
+    /// Whether occurrences must match the case of the selected text.
+    pub case_sensitive: bool,
+    /// Whether occurrences must span whole words.
+    pub whole_word: bool,
+}
+
+/// Adds the next occurrence of the selected text to the multi-selection,
+/// wrapping around the document end, the reference's
+/// IDM_EDIT_MULTISELECTNEXT family.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct MultiSelectNext {
+    /// Whether the next occurrence must match the case of the text.
+    pub case_sensitive: bool,
+    /// Whether the next occurrence must span a whole word.
+    pub whole_word: bool,
 }
 
 /// Opens the Generate prompt for a hash tool.
@@ -687,6 +716,77 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Clipboard History…", OpenClipboardHistory),
                 MenuItem::separator(),
                 MenuItem::action("Select All", SelectAll),
+                MenuItem::separator(),
+                MenuItem::submenu(Menu {
+                    name: "Multi-select All".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action(
+                            "Ignore Case & Whole Word",
+                            MultiSelectAll {
+                                case_sensitive: false,
+                                whole_word: false,
+                            },
+                        ),
+                        MenuItem::action(
+                            "Match Case Only",
+                            MultiSelectAll {
+                                case_sensitive: true,
+                                whole_word: false,
+                            },
+                        ),
+                        MenuItem::action(
+                            "Match Whole Word Only",
+                            MultiSelectAll {
+                                case_sensitive: false,
+                                whole_word: true,
+                            },
+                        ),
+                        MenuItem::action(
+                            "Match Case & Whole Word",
+                            MultiSelectAll {
+                                case_sensitive: true,
+                                whole_word: true,
+                            },
+                        ),
+                    ],
+                }),
+                MenuItem::submenu(Menu {
+                    name: "Multi-select Next".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action(
+                            "Ignore Case & Whole Word",
+                            MultiSelectNext {
+                                case_sensitive: false,
+                                whole_word: false,
+                            },
+                        ),
+                        MenuItem::action(
+                            "Match Case Only",
+                            MultiSelectNext {
+                                case_sensitive: true,
+                                whole_word: false,
+                            },
+                        ),
+                        MenuItem::action(
+                            "Match Whole Word Only",
+                            MultiSelectNext {
+                                case_sensitive: false,
+                                whole_word: true,
+                            },
+                        ),
+                        MenuItem::action(
+                            "Match Case & Whole Word",
+                            MultiSelectNext {
+                                case_sensitive: true,
+                                whole_word: true,
+                            },
+                        ),
+                    ],
+                }),
+                MenuItem::action("Undo the Latest Added Multi-Select", MultiSelectUndo),
+                MenuItem::action("Skip Current & Go to Next Multi-select", MultiSelectSkip),
                 MenuItem::action("Toggle Line Comment", ToggleLineComment),
                 MenuItem::action("Read-Only", ToggleReadOnly),
                 MenuItem::action("Column Editor…", OpenColumnEditor),
@@ -1322,6 +1422,60 @@ pub fn restored_window_bounds(bounds: StoredWindowBounds) -> Option<WindowBounds
     })
 }
 
+/// The byte ranges of every occurrence of `term` in `rope`, in document
+/// order, capped like the other occurrence tools. Empty terms match
+/// nothing; the caps keep a pathological document from wedging the
+/// editor with tens of thousands of live carets.
+fn multi_select_ranges(
+    rope: &Rope,
+    term: &str,
+    case_sensitive: bool,
+    whole_word: bool,
+) -> Vec<Range<usize>> {
+    if term.is_empty() {
+        return Vec::new();
+    }
+    let query = BufferQuery {
+        pattern: term.to_owned(),
+        mode: SearchMode::Literal,
+        case_sensitive,
+        whole_word,
+    };
+    find_in_buffer(rope, &query, Some(MAX_STYLED_OCCURRENCES))
+        .map(|matches| matches.into_iter().map(|m| m.byte_range).collect())
+        .unwrap_or_default()
+}
+
+/// The occurrence that joins the multi-selection next: the first match
+/// starting at or after the last selection's end, wrapping to the
+/// document's start, like SCI_MULTIPLESELECTADDNEXT's wrap. A match that
+/// is selected already means the circle closed and there is nothing new
+/// to add.
+fn multi_select_next_range(
+    existing: &[Range<usize>],
+    matches: &[Range<usize>],
+) -> Option<Range<usize>> {
+    let last_end = existing.last()?.end;
+    let next = matches
+        .iter()
+        .find(|m| m.start >= last_end)
+        .or_else(|| matches.first())?;
+    if existing.contains(next) {
+        None
+    } else {
+        Some(next.clone())
+    }
+}
+
+/// Sorts the selection set into document order for the "latest added
+/// selection" bookkeeping: Scintilla's DROPSELECTIONN addresses the last
+/// one in document order, not the last one added.
+fn sorted_selections(selections: &[(Range<usize>, bool)]) -> Vec<Range<usize>> {
+    let mut ranges: Vec<Range<usize>> = selections.iter().map(|(range, _)| range.clone()).collect();
+    ranges.sort_by_key(|range| (range.start, range.end));
+    ranges
+}
+
 /// The parsed state of the Function List panel for the tab it was
 /// parsed from (`function_list_tab`). The reference re-parses on buffer
 /// activation, language change, and its Reload button — not on every
@@ -1864,6 +2018,10 @@ pub struct AppShell {
     preferences: Preferences,
     session: SessionState,
     session_store: Option<SessionStore>,
+    /// The last multi-select flags the Edit → Multi-Selecting commands
+    /// used, the reference's `_multiSelectFlag`: Skip repeats the last
+    /// search, so the flags live here.
+    multi_select_flags: (bool, bool),
     /// The open files' last-known on-disk identity, shared with the watcher
     /// thread. Empty when nothing is open.
     watch_registry: SharedWatchRegistry,
@@ -2039,6 +2197,7 @@ impl AppShell {
             preferences,
             session,
             session_store,
+            multi_select_flags: (false, false),
             watch_registry,
             backup,
             restoring: false,
@@ -4191,6 +4350,142 @@ impl AppShell {
             }
             tab.smart_term = Some(term);
         });
+        cx.notify();
+    }
+
+    /// Selects every occurrence of the selection — or the word at the
+    /// caret, when nothing is selected — as one multi-selection, the
+    /// reference's Multi-select All family: the term seeds a literal
+    /// search over the whole document with the chosen match flags.
+    fn multi_select_all(&mut self, case_sensitive: bool, whole_word: bool, cx: &mut Context<Self>) {
+        self.multi_select_flags = (case_sensitive, whole_word);
+        let editor = self.editor().clone();
+        let (term, rope) = {
+            let state = editor.read(cx);
+            let rope = state.text().clone();
+            let mut term = state.selected_value().to_string();
+            if term.is_empty() {
+                term = rope.word_at(state.cursor());
+            }
+            (term, rope)
+        };
+        let ranges = multi_select_ranges(&rope, &term, case_sensitive, whole_word);
+        if ranges.is_empty() {
+            return;
+        }
+        let selections: Vec<_> = ranges.into_iter().map(|range| (range, false)).collect();
+        editor.update(cx, |state, cx| state.set_selections(selections, cx));
+        cx.notify();
+    }
+
+    /// Adds the next occurrence of the selection to the multi-selection,
+    /// wrapping around the document's end, the reference's Multi-select
+    /// Next family. Without a selection the word at the caret seeds the
+    /// search and becomes the first selection.
+    fn multi_select_next(
+        &mut self,
+        case_sensitive: bool,
+        whole_word: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.multi_select_flags = (case_sensitive, whole_word);
+        let editor = self.editor().clone();
+        let (term, mut existing, rope) = {
+            let state = editor.read(cx);
+            let rope = state.text().clone();
+            let mut term = state.selected_value().to_string();
+            let existing = sorted_selections(&state.selections());
+            if term.is_empty() {
+                term = rope.word_at(state.cursor());
+            }
+            (term, existing, rope)
+        };
+        if term.is_empty() {
+            return;
+        }
+        if existing.iter().all(|range| range.is_empty())
+            && let Some(word) = rope.word_range(editor.read(cx).cursor())
+        {
+            // Nothing selected: the word at the caret becomes the first
+            // selection, so the next occurrence lands after it like the
+            // reference's word-seeded run.
+            existing = vec![word];
+        }
+        let matches = multi_select_ranges(&rope, &term, case_sensitive, whole_word);
+        let Some(next) = multi_select_next_range(&existing, &matches) else {
+            return;
+        };
+        existing.push(next);
+        existing.sort_by_key(|range| (range.start, range.end));
+        let selections: Vec<_> = existing.into_iter().map(|range| (range, false)).collect();
+        editor.update(cx, |state, cx| state.set_selections(selections, cx));
+        cx.notify();
+    }
+
+    /// Drops the latest added multi-selection, the reference's
+    /// IDM_EDIT_MULTISELECTUNDO: with several selections the last in
+    /// document order goes; with one, the selection collapses to its
+    /// caret.
+    fn multi_select_undo(&mut self, cx: &mut Context<Self>) {
+        let editor = self.editor().clone();
+        editor.update(cx, |state, cx| {
+            let ranges = sorted_selections(&state.selections());
+            let selections = if ranges.len() > 1 {
+                let kept = ranges.len() - 1;
+                ranges
+                    .into_iter()
+                    .take(kept)
+                    .map(|range| (range, false))
+                    .collect()
+            } else if let Some(first) = ranges.first() {
+                vec![(first.start..first.start, false)]
+            } else {
+                return;
+            };
+            state.set_selections(selections, cx);
+            cx.notify();
+        });
+    }
+
+    /// Skips the current latest selection and moves to the next
+    /// occurrence, the reference's IDM_EDIT_MULTISELECTSSKIP: the last
+    /// used match flags add the next occurrence, then the previous last
+    /// selection drops (DROPSELECTIONN n-2) — and when the circle of
+    /// occurrences is closed, the same drop still runs.
+    fn multi_select_skip(&mut self, cx: &mut Context<Self>) {
+        let (case_sensitive, whole_word) = self.multi_select_flags;
+        let editor = self.editor().clone();
+        let (term, mut set, rope) = {
+            let state = editor.read(cx);
+            let rope = state.text().clone();
+            let mut term = state.selected_value().to_string();
+            let existing = sorted_selections(&state.selections());
+            if term.is_empty() {
+                term = rope.word_at(state.cursor());
+            }
+            (term, existing, rope)
+        };
+        if term.is_empty() {
+            return;
+        }
+        if set.iter().all(|range| range.is_empty())
+            && let Some(word) = rope.word_range(editor.read(cx).cursor())
+        {
+            set = vec![word];
+        }
+        let matches = multi_select_ranges(&rope, &term, case_sensitive, whole_word);
+        if let Some(next) = multi_select_next_range(&set, &matches) {
+            set.push(next);
+        }
+        set.sort_by_key(|range| (range.start, range.end));
+        if set.len() >= 2 {
+            set.remove(set.len() - 2);
+        }
+        if set.is_empty() {
+            return;
+        }
+        let selections: Vec<_> = set.into_iter().map(|range| (range, false)).collect();
+        editor.update(cx, |state, cx| state.set_selections(selections, cx));
         cx.notify();
     }
 
@@ -8860,6 +9155,14 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, _: &HighlightOccurrences, _, cx| {
                 this.toggle_highlight_occurrences(cx)
             }))
+            .on_action(cx.listener(|this, action: &MultiSelectAll, _, cx| {
+                this.multi_select_all(action.case_sensitive, action.whole_word, cx)
+            }))
+            .on_action(cx.listener(|this, action: &MultiSelectNext, _, cx| {
+                this.multi_select_next(action.case_sensitive, action.whole_word, cx)
+            }))
+            .on_action(cx.listener(|this, _: &MultiSelectUndo, _, cx| this.multi_select_undo(cx)))
+            .on_action(cx.listener(|this, _: &MultiSelectSkip, _, cx| this.multi_select_skip(cx)))
             .on_action(cx.listener(|this, _: &ToggleBookmark, _, cx| this.toggle_bookmark(cx)))
             .on_action(cx.listener(|this, _: &NextBookmark, window, cx| {
                 this.jump_bookmark(true, window, cx)
@@ -10204,6 +10507,87 @@ mod tests {
                 height: 800
             }),
             None
+        );
+    }
+
+    #[test]
+    fn multi_select_all_collects_every_occurrence_in_document_order() {
+        use std::ops::Range;
+
+        use super::{Rope, multi_select_ranges};
+
+        let rope = Rope::from_str("one two One ONE three one");
+        assert_eq!(
+            multi_select_ranges(&rope, "one", false, false),
+            vec![0..3, 8..11, 12..15, 22..25],
+            "case-insensitive matches cover every casing"
+        );
+        assert_eq!(
+            multi_select_ranges(&rope, "one", true, false),
+            vec![0..3, 22..25],
+            "case-sensitive matching leaves the other casings out"
+        );
+        assert_eq!(
+            multi_select_ranges(&rope, "on", false, true),
+            Vec::<Range<usize>>::new(),
+            "whole-word matching refuses the fragment inside 'one'"
+        );
+        assert_eq!(
+            multi_select_ranges(&rope, "one", false, true),
+            vec![0..3, 8..11, 12..15, 22..25],
+            "whole-word matching keeps the full words"
+        );
+        // An empty term selects nothing, like the reference's refusal to
+        // search for the empty string.
+        assert_eq!(
+            multi_select_ranges(&rope, "", false, false),
+            Vec::<Range<usize>>::new()
+        );
+    }
+
+    #[test]
+    // The one-element lists are intentional: the helper takes the full
+    // selection set, and a single selection is exactly the case under test.
+    #[allow(clippy::single_range_in_vec_init)]
+    fn multi_select_next_wraps_and_closes_the_circle() {
+        use super::multi_select_next_range;
+
+        let matches = vec![0..2, 10..12, 20..22];
+        let first = vec![0..2];
+        let last = vec![20..22];
+        // After the first match, the second joins.
+        assert_eq!(
+            multi_select_next_range(&first, &matches),
+            Some(10..12),
+            "the next occurrence after the first is the second"
+        );
+        // After the last, the search wraps to the document start.
+        assert_eq!(
+            multi_select_next_range(&last, &matches),
+            Some(0..2),
+            "the search wraps around the document's end"
+        );
+        // With every occurrence selected there is nothing left to add.
+        assert_eq!(
+            multi_select_next_range(&[0..2, 10..12, 20..22], &matches),
+            None,
+            "the closed circle adds nothing"
+        );
+        assert_eq!(
+            multi_select_next_range(&[], &matches),
+            None,
+            "no selections means no next"
+        );
+    }
+
+    #[test]
+    fn sorted_selections_keep_document_order_for_drop_bookkeeping() {
+        use super::sorted_selections;
+
+        assert_eq!(
+            sorted_selections(&[(30..32, false), (0..2, true), (10..12, false)]),
+            vec![0..2, 10..12, 30..32],
+            "the last in document order is the latest selection Scintilla drops"
         );
     }
 
