@@ -16,9 +16,9 @@ whole.
 | Material | Files | License |
 | --- | --- | --- |
 | Original EncodeDetect code | everything except the rows below | MIT OR Apache-2.0 |
-| Detection data tables (numeric ports) | `crates/textdetect/src/data/**` | MPL-1.1 |
+| Detection data tables (numeric ports) | `crates/encode-detect/src/data/**` | MPL-1.1 |
 | Verbatim compatibility header | `include/uchardet.h` | Mozilla tri-license, upstream notice preserved in the file |
-| Test corpus | `crates/textdetect/tests/corpus/**` | MPL-1.1 |
+| Test corpus | `crates/encode-detect/tests/corpus/**` | MPL-1.1 |
 
 The Mozilla Public License 1.1 text is in
 [LICENSE-MPL-1.1](LICENSE-MPL-1.1).
@@ -45,7 +45,7 @@ license headers' "Alternatively" clause). MPL 1.1 §3.7 keeps the rest
 of the project distributable under MIT OR Apache-2.0 as a Larger
 Work.
 
-### 1. Detection data tables — `crates/textdetect/src/data/**`
+### 1. Detection data tables — `crates/encode-detect/src/data/**`
 
 The generated Rust data tables are numeric ports of upstream's
 generated tables (the numbers are identical; no upstream code is
@@ -59,7 +59,7 @@ linked or executed):
 | `src/data/lang_models/*.rs` | `src/LangModels/Lang*Model.cpp` |
 
 Each file carries the required MPL 1.1 notice in its header. See also
-[`crates/textdetect/src/data/README.md`](crates/textdetect/src/data/README.md).
+[`crates/encode-detect/src/data/README.md`](crates/encode-detect/src/data/README.md).
 
 These tables are what make EncodeDetect's detection results match the
 established behaviour of this detector family (and its C ABI
@@ -72,16 +72,16 @@ This file is upstream's own `src/uchardet.h`, kept byte-identical
 consumers compile and link unchanged. It is distributed under
 upstream's tri-license; the notice is preserved in the file itself.
 
-### 3. Test corpus — `crates/textdetect/tests/corpus/**`
+### 3. Test corpus — `crates/encode-detect/tests/corpus/**`
 
 The 158 files are byte-identical copies of upstream's `test/` data at
 the pinned revision. They are redistributed under the MPL 1.1 branch
 of upstream's tri-license with the attribution above. See
-[`crates/textdetect/tests/CORPUS-PROVENANCE.md`](crates/textdetect/tests/CORPUS-PROVENANCE.md).
+[`crates/encode-detect/tests/CORPUS-PROVENANCE.md`](crates/encode-detect/tests/CORPUS-PROVENANCE.md).
 
 ## About the engine
 
-The detection engine (`crates/textdetect/src/**` except `src/data/`)
+The detection engine (`crates/encode-detect/src/**` except `src/data/`)
 is original Rust code written for EncodeDetect. It implements the
 published statistical detection methodology of the Mozilla/uchardet
 detector family (coding state machines, character-frequency and

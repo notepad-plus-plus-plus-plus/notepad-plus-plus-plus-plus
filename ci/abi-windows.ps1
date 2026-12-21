@@ -40,7 +40,7 @@ function Assert-Exports($dll, $symbolsFile, $namePattern) {
 Write-Host "== Verify exported symbols =="
 # The primary DLL exports both symbol families; the compat DLL only
 # upstream's twelve.
-$tdCount = Assert-Exports 'target\release\textdetect.dll' 'crates\textdetect-capi\symbols.txt' '(?:textdetect|uchardet)_\w+'
+$tdCount = Assert-Exports 'target\release\textdetect.dll' 'crates\encode-detect-capi\symbols.txt' '(?:textdetect|uchardet)_\w+'
 $ucCount = Assert-Exports 'target\release\uchardet.dll' 'crates\uchardet-compat\symbols.txt' 'uchardet_\w+'
 if ($tdCount -ne 24) { throw "textdetect.dll: expected 24 symbols, got $tdCount" }
 if ($ucCount -ne 12) { throw "uchardet.dll: expected 12 symbols, got $ucCount" }
@@ -160,7 +160,7 @@ $smpU = & "$UpBin\diff_upstream.exe" --samples
 Assert-DiffIdentical 'samples' $smpT $smpU
 
 Write-Host "== Differential: corpus (all chunk schedules) =="
-$files = Get-ChildItem crates\textdetect\tests\corpus -Recurse -File |
+$files = Get-ChildItem crates\encode-detect\tests\corpus -Recurse -File |
     Sort-Object FullName | ForEach-Object { $_.FullName }
 $corT = & "$UcBin\diff_textdetect.exe" --files @files
 $corU = & "$UpBin\diff_upstream.exe" --files @files
