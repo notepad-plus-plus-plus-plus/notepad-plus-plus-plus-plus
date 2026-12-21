@@ -311,11 +311,42 @@ in a single chunk. Upstream's own test corpus never ends a file inside a
 high-byte run of that size, which is why upstream's CI does not see it.
 
 Rust.CED is immune (bounds-checked buffers, `unsafe` forbidden): the
-tail path routes through the same segment-feeding logic as the main
-path, and the result is the well-defined outcome of upstream's algorithm
+tail path keeps upstream's single-call shape but pre-flushes pending
+language data first, so the code-point buffer stays bounded. In the
+regime where upstream does *not* overflow (pending code points + tail
+length ≤ 1024) the behaviour is bit-for-bit identical to upstream
+(verified differentially); in the overflow regime upstream is undefined
+(it segfaults or corrupts allocator state — reproduced under ASan and
+observed as SIGSEGV/"double free or corruption" in the plain build) and
+Rust.CED returns the well-defined outcome of upstream's algorithm
 applied correctly. This is the single known behavioural divergence
-class; regression test
-`tests/regression.rs::upstream_overflow_input_is_handled_safely`.
+class; regression tests
+`tests/regression.rs::upstream_overflow_input_is_handled_safely` and
+`tests/parity_exact.rs::upstream_overflow_regime_stays_well_defined`.
+
+## 5b. Deterministic upstream quirks reproduced (not fixed)
+
+Differential certification (see `docs/parity-certification.md`) verified
+that these upstream behaviours are reproduced exactly:
+
+- **Segment re-feed quirk**: the main feed path's sub-segment loop passes
+  the loop-invariant `aBuf + start` on every iteration, so the first
+  `min(1024, remaining)` bytes of any >1024-byte high-byte segment are
+  re-processed and re-counted `ceil(len/1024)` times while bytes past
+  1024 are never seen (`nsMBCSGroupProber.cpp:314-329`). Deterministic
+  and memory-safe upstream behaviour — reproduced verbatim
+  (`tests/parity_exact.rs::utf8_segment_refeed_quirk_is_reproduced`).
+- The SM probers and Big5 receive each whole segment in a single
+  `HandleData` call (`nsMBCSGroupProber.cpp:331-334`), never
+  sub-segmented.
+- The 39-duplicate candidate generation for non-Unicode MBCS probers
+  (`CheckCandidates`), collapsed by the collector's `Report` dedup.
+- Mixed f32/f64 arithmetic: the Big5 and CJK-ja confidences are computed
+  in f64 and narrowed once (upstream's `0.5`/`2.0` double literals),
+  the language detector's `fabs` factors in f64, everything else f32.
+- `keepEnglishLetter` is carried on all 120 sequence models (80 true /
+  40 false, matching upstream) even though the group filter ignores it,
+  exactly like upstream.
 
 ## 6. Known-broken upstream tests (parity target, not "fixes")
 

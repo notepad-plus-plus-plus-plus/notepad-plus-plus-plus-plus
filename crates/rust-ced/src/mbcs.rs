@@ -396,10 +396,12 @@ impl Big5Prober {
         let letter_count = self.ascii_letter_count + self.freq_char_count + self.rare_char_count;
         let char_count =
             letter_count + self.symbol_count + self.graph_char_count + self.reserved_count;
-        (self.freq_char_count as f32 + 0.5 * self.rare_char_count as f32
-            - self.ascii_letter_count as f32
-            - 2.0 * self.reserved_count as f32)
-            / char_count as f32
+        // Upstream's literals (0.5, 2.0) are doubles: the whole numerator
+        // and the division run in f64, narrowed once on return. Replicate.
+        ((self.freq_char_count as f64 + 0.5 * self.rare_char_count as f64
+            - self.ascii_letter_count as f64
+            - 2.0 * self.reserved_count as f64)
+            / char_count as f64) as f32
     }
 
     fn reset(&mut self) {
@@ -517,11 +519,24 @@ impl MbcsGroupProber {
         self.utf8_codepoints.clear();
     }
 
-    /// Feed one high-byte segment (plus its trailing ASCII bytes). Probers
-    /// are fed in upstream order, each in ≤1024-byte sub-segments with the
-    /// language-data flush, and the group exits as soon as a prober that
-    /// reached `FoundIt` also passes the candidate threshold (exact port
-    /// of the upstream early exit).
+    /// Feed one high-byte segment (plus its trailing ASCII bytes) exactly
+    /// the way upstream's main feed path does
+    /// (`nsMBCSGroupProber::HandleData`, the `--keepNext == 0` branch):
+    ///
+    /// * pending language data is pre-flushed when the segment would
+    ///   overflow the 1024-entry code-point buffer;
+    /// * the UTF-8 prober is fed in ≤1024-byte sub-segments **always
+    ///   starting at the segment head** — upstream passes the
+    ///   loop-invariant `aBuf + start` on every iteration, so the first
+    ///   `min(1024, remaining)` bytes are re-processed (and re-counted)
+    ///   `ceil(len/1024)` times while the bytes past 1024 are never seen.
+    ///   That upstream quirk is deterministic, memory-safe behaviour and
+    ///   is reproduced verbatim;
+    /// * the language data is flushed after every sub-segment;
+    /// * the SM probers (and Big5) receive the whole segment in a single
+    ///   call;
+    /// * the group exits as soon as a prober that reached `FoundIt` also
+    ///   passes the candidate threshold.
     fn feed_segment(&mut self, segment: &[u8]) -> ProbingState {
         // Pre-flush language data if the segment would overflow the code
         // point buffer.
@@ -529,41 +544,32 @@ impl MbcsGroupProber {
             self.flush_language_data();
         }
 
-        // Prober 0: UTF-8 (with code point decoding).
+        // Prober 0: UTF-8 (with code point decoding). The sub-segment
+        // window is [0, min(1024, remaining)) on every iteration —
+        // upstream re-feeds the segment head each time.
+        let mut utf8_st = ProbingState::Detecting;
         {
             let mut seq = segment.len();
-            let mut off = 0usize;
             while seq > 0 {
                 let sub = seq.min(CODEPOINT_BUFFER_SIZE);
-                let st = self
+                utf8_st = self
                     .utf8
-                    .handle_data(&segment[off..off + sub], &mut self.utf8_codepoints);
+                    .handle_data(&segment[..sub], &mut self.utf8_codepoints);
                 if !self.utf8_codepoints.is_empty() {
                     self.flush_language_data();
                 }
-                if st == ProbingState::FoundIt && self.utf8_found_passes() {
-                    self.state = ProbingState::FoundIt;
-                    return self.state;
-                }
-                off += sub;
                 seq -= sub;
             }
         }
+        if utf8_st == ProbingState::FoundIt && self.utf8_found_passes() {
+            self.state = ProbingState::FoundIt;
+            return self.state;
+        }
 
-        // Probers 1..7 (no code point decoding).
+        // Probers 1..7 (no code point decoding): whole segment, one call.
         fn sm_pass(p: &mut SmProber, segment: &[u8]) -> bool {
-            let mut seq = segment.len();
-            let mut off = 0usize;
-            while seq > 0 {
-                let sub = seq.min(CODEPOINT_BUFFER_SIZE);
-                let st = p.handle_data(&segment[off..off + sub]);
-                if st == ProbingState::FoundIt && p.confidence() > CANDIDATE_THRESHOLD {
-                    return true;
-                }
-                off += sub;
-                seq -= sub;
-            }
-            false
+            let st = p.handle_data(segment);
+            st == ProbingState::FoundIt && p.confidence() > CANDIDATE_THRESHOLD
         }
         if sm_pass(&mut self.sjis, segment)
             || sm_pass(&mut self.eucjp, segment)
@@ -574,21 +580,61 @@ impl MbcsGroupProber {
             return self.state;
         }
         {
-            // Big5.
-            let mut seq = segment.len();
-            let mut off = 0usize;
-            while seq > 0 {
-                let sub = seq.min(CODEPOINT_BUFFER_SIZE);
-                let st = self.big5.handle_data(&segment[off..off + sub]);
-                if st == ProbingState::FoundIt && self.big5.confidence() > CANDIDATE_THRESHOLD {
-                    self.state = ProbingState::FoundIt;
-                    return self.state;
-                }
-                off += sub;
-                seq -= sub;
+            // Big5 (slot 5): whole segment, one call.
+            let st = self.big5.handle_data(segment);
+            if st == ProbingState::FoundIt && self.big5.confidence() > CANDIDATE_THRESHOLD {
+                self.state = ProbingState::FoundIt;
+                return self.state;
             }
         }
         if sm_pass(&mut self.euctw, segment) || sm_pass(&mut self.johab, segment) {
+            self.state = ProbingState::FoundIt;
+            return self.state;
+        }
+        self.state
+    }
+
+    /// Feed the pending tail of a buffer that ends inside a high-byte run
+    /// (upstream's `if (keepNext)` tail path). Upstream hands the whole
+    /// tail to every prober in a single `HandleData` call with **no**
+    /// pre-flush and no sub-segmentation — when more than 1024 code
+    /// points are pending this writes past its fixed buffer (the
+    /// confirmed upstream heap-buffer-overflow). Rust.CED keeps the
+    /// single-call shape but pre-flushes first so the buffer stays
+    /// bounded; outside the overflow regime the behaviour is identical.
+    fn feed_tail(&mut self, tail: &[u8]) -> ProbingState {
+        if self.utf8_codepoints.len() + tail.len() > CODEPOINT_BUFFER_SIZE {
+            self.flush_language_data();
+        }
+        let utf8_st = self.utf8.handle_data(tail, &mut self.utf8_codepoints);
+        if !self.utf8_codepoints.is_empty() {
+            self.flush_language_data();
+        }
+        if utf8_st == ProbingState::FoundIt && self.utf8_found_passes() {
+            self.state = ProbingState::FoundIt;
+            return self.state;
+        }
+
+        fn sm_pass(p: &mut SmProber, tail: &[u8]) -> bool {
+            let st = p.handle_data(tail);
+            st == ProbingState::FoundIt && p.confidence() > CANDIDATE_THRESHOLD
+        }
+        if sm_pass(&mut self.sjis, tail)
+            || sm_pass(&mut self.eucjp, tail)
+            || sm_pass(&mut self.gb18030, tail)
+            || sm_pass(&mut self.euckr, tail)
+        {
+            self.state = ProbingState::FoundIt;
+            return self.state;
+        }
+        {
+            let st = self.big5.handle_data(tail);
+            if st == ProbingState::FoundIt && self.big5.confidence() > CANDIDATE_THRESHOLD {
+                self.state = ProbingState::FoundIt;
+                return self.state;
+            }
+        }
+        if sm_pass(&mut self.euctw, tail) || sm_pass(&mut self.johab, tail) {
             self.state = ProbingState::FoundIt;
             return self.state;
         }
@@ -639,7 +685,7 @@ impl MbcsGroupProber {
         }
 
         if keep_next > 0 {
-            let st = self.feed_segment(&buf[start..]);
+            let st = self.feed_tail(&buf[start..]);
             if st == ProbingState::FoundIt {
                 self.keep_next = keep_next;
                 return st;
@@ -675,14 +721,10 @@ impl MbcsGroupProber {
         // (Upstream replicates one candidate per language slot here; the
         // duplicate (encoding, language) pairs are collapsed by the
         // collector's dedup, leaving a single entry.)
-        for p in [
-            &self.sjis,
-            &self.eucjp,
-            &self.gb18030,
-            &self.euckr,
-            &self.euctw,
-            &self.johab,
-        ] {
+        // Order matters for equal confidences: upstream enumerates the
+        // probers by their group slot — SJIS, EUC-JP, GB18030, EUCKR,
+        // Big5 (slot 5), EUC-TW, Johab.
+        for p in [&self.sjis, &self.eucjp, &self.gb18030, &self.euckr] {
             let cf = p.confidence();
             if cf > CANDIDATE_THRESHOLD {
                 out.push(Candidate {
@@ -699,6 +741,16 @@ impl MbcsGroupProber {
                 language: Some("zh"),
                 confidence: big5_cf,
             });
+        }
+        for p in [&self.euctw, &self.johab] {
+            let cf = p.confidence();
+            if cf > CANDIDATE_THRESHOLD {
+                out.push(Candidate {
+                    encoding: p.encoding,
+                    language: p.language,
+                    confidence: cf,
+                });
+            }
         }
         out
     }

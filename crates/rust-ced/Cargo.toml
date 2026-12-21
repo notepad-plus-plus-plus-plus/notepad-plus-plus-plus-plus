@@ -3,6 +3,9 @@ name = "rust-ced"
 description = "First-party character encoding detection for Notepad++++ (uchardet replacement)"
 version.workspace = true
 edition.workspace = true
+# Verified: builds and passes all tests with 1.88.0 (let-chains are used);
+# 1.85.0 does not compile them.
+rust-version = "1.88"
 authors.workspace = true
 repository.workspace = true
 readme = "../../README.md"

@@ -629,16 +629,29 @@ impl SbcsGroupProber {
         }
     }
 
-    /// The group reports exactly one candidate: its best entry.
+    /// The group reports exactly one candidate: its best entry. The
+    /// confidence is the **group-level** value upstream's `DataEnd` reads
+    /// from `GetConfidence(0)` — 0.99 when the group found it, 0.01 when
+    /// it rejected the input, otherwise the maximum over *active*
+    /// probers. The charset/language come from the best-guess prober:
+    /// the confidence-scan winner, or the index-0 fallback when every
+    /// active prober sits at 0.0 (a case whose group confidence is 0.0
+    /// and which therefore never passes the 0.20 reporting threshold —
+    /// the fallback may not leak a dead prober's frozen confidence).
     pub(crate) fn candidate(&mut self) -> Candidate {
+        // Group-level confidence; the Detecting case runs the max scan,
+        // which also resolves `best_guess` (upstream: GetConfidence is
+        // called before GetCharSetName in DataEnd).
+        let confidence = match self.state {
+            ProbingState::FoundIt => 0.99,
+            ProbingState::NotMe => 0.01,
+            ProbingState::Detecting => self.confidence(),
+        };
         if self.best_guess == -1 {
-            self.confidence();
-            if self.best_guess == -1 {
-                self.best_guess = 0;
-            }
+            self.best_guess = 0;
         }
         let idx = self.best_guess as usize;
-        let (encoding, language, confidence) = match &self.entries[idx] {
+        let (encoding, language) = match &self.entries[idx] {
             GroupEntry::Model(p) => {
                 let encoding = match p.name_prober_index() {
                     Some(h) => {
@@ -664,7 +677,7 @@ impl SbcsGroupProber {
                 };
                 // The language also comes through the name prober for the
                 // windows-1255 pair ("he" either way).
-                (encoding, p.language(), self.entry_confidence(idx))
+                (encoding, p.language())
             }
             GroupEntry::Hebrew(hp) => {
                 let (logical_conf, visual_conf) = {
@@ -678,11 +691,7 @@ impl SbcsGroupProber {
                     };
                     (lp, vp)
                 };
-                (
-                    hp.charset_name(logical_conf, visual_conf),
-                    hp.language(),
-                    0.0,
-                )
+                (hp.charset_name(logical_conf, visual_conf), hp.language())
             }
         };
         Candidate {

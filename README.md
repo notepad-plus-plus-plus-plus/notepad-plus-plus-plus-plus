@@ -143,14 +143,29 @@ Exactly one class of divergence is known, and it is deliberate:
 AddressSanitizer).** `nsMBCSGroupProber::HandleData`'s tail path feeds the
 final high-byte run to the UTF-8 prober *without* the pre-flush and
 sub-segment logic that upstream's issue-#33 fix added to the main feed
-path. When the input ends inside a long high-byte run with more than
-1024 pending code points, upstream writes past its code-point buffer
-(`nsUTF8Prober.cpp:83`) and corrupts the heap. Rust.CED routes the tail
-through the same safe path as everything else and returns well-defined
-candidates (regression test:
-`upstream_overflow_input_is_handled_safely`). All other tested behaviour
-— including every corpus file at eight chunk sizes — matches upstream
-bit-for-bit.
+path. When the input ends inside a high-byte run with more than 1024
+pending code points, upstream writes past its code-point buffer
+(`nsUTF8Prober.cpp:83`) and corrupts the heap (it segfaults or corrupts
+allocator state on such inputs; ASan-confirmed). Rust.CED routes the tail
+through a bounds-safe single call and returns well-defined candidates
+(regression test: `upstream_overflow_input_is_handled_safely`).
+
+Every *deterministic* upstream quirk is reproduced instead of fixed,
+including: the MBCS segment sub-chunk loop's re-feeding of the first
+1024 bytes of any longer segment (upstream passes the loop-invariant
+`aBuf + start` on every iteration — reproduced verbatim, see
+`tests/parity_exact.rs`), the 39-duplicate candidate generation collapsed
+by the collector's dedup, UTF-16/UTF-32 names without endianness, the
+BOM first-chunk ≥3-byte requirement, the UTF-8 code-point accumulator
+surviving invalid sequences, and the stale weighed-candidate list after
+reset. Floating point matches upstream exactly, including its mixed
+f32/f64 arithmetic (the Big5 and CJK-ja confidences are computed in f64
+and narrowed once, like upstream's double literals force).
+
+All other tested behaviour — every corpus file at 16 chunk schedules,
+adversarial inputs, lifecycle and weighting sequences, 2500+ fuzz cases —
+matches upstream **bit-for-bit** on candidate lists, ordering, languages
+and confidences.
 
 ## Architecture
 
@@ -220,13 +235,21 @@ cargo build --workspace --release
 - **Differential parity (development time):** the upstream uchardet
   reference checkout is built as an oracle and compared candidate-by-
   candidate against Rust.CED over the committed corpus (upstream's test
-  data, 158 files) — **158/158 exact matches** including confidences,
-  plus 424/424 matches when re-run at chunk sizes 1, 3, 7, 64, 100,
-  1024, 4096 and 65536. Tooling: `ced_parity.py`, `ced_parity_chunks.py`
-  (kept outside the crate; the upstream checkout is never a dependency).
-- **Committed parity test:** `tests/parity.rs` compares Rust.CED against
+  data, 158 files) — **158/158 exact matches** at the CLI's 64 KiB
+  chunking, plus bit-exact agreement (exact f32 confidence bits, not
+  six-decimal rounding) on the full corpus re-run at 16 chunk schedules
+  (2528 comparisons), 3433 adversarial cases, lifecycle/weighting
+  scripts and 2500+ seeded fuzz cases. Tooling and the full results:
+  [`docs/parity-certification.md`](docs/parity-certification.md) (the
+  upstream checkout is never a dependency).
+- **Committed parity tests:** `tests/parity.rs` compares Rust.CED against
   the golden candidate lists (`tests/goldens_data.rs`, generated from the
-  oracle) over `tests/corpus/` — this runs in CI without the oracle.
+  oracle) over `tests/corpus/` — runs in CI without the oracle;
+  `tests/parity_exact.rs` pins oracle-exact IEEE-754 confidence bits for
+  the threshold-crossing regimes the corpus never reaches.
+- **Property tests:** `tests/properties.rs` — no panics on arbitrary
+  bytes and schedules, deterministic results, reset isolation,
+  independent and concurrent instances (seeded, dependency-free).
 - **Regression tests:** `tests/regression.rs` pins the historical fixes
   listed above.
 - **Unit tests:** engine internals (state machines, filters, order
@@ -240,8 +263,12 @@ cargo build --workspace --release
 **Detection engine: complete for the upstream feature set** — all 8
 multi-byte probers, all 122 single-byte group entries, 38 language
 models, the CJK detector, escape detection and the candidate/weighting
-API, with full differential parity over the corpus. The CLI covers the
-upstream tool's core modes (`--verbose`, `--language`, `--chunk-size`).
+API, with full bit-exact differential parity over the corpus and the
+adversarial suite (see
+[`docs/parity-certification.md`](docs/parity-certification.md) for the
+independent verification). The CLI mirrors the upstream tool's modes
+(`--verbose`, `--language`, `--weight`, multi-file `file: ` prefixes,
+`--version`), plus `--chunk-size` as a differential-testing extension.
 
 Not done / open:
 
@@ -249,6 +276,10 @@ Not done / open:
   decision; ported table provenance and upstream licence obligations are
   documented in `src/data/README.md`.
 - The Latin-1 prober remains disabled (upstream parity).
+- There is **no C ABI**: `rust-ced` is a Rust API. Consuming C/C++ code
+  (or a drop-in `libuchardet` replacement) would need a separate FFI
+  layer; nothing in this crate provides or claims binary compatibility
+  with the upstream C library.
 - Integration into the Notepad++++ application is deliberately out of
   scope for this repository.
 
@@ -260,8 +291,19 @@ cargo test                     # unit + parity + regression suites
 BENCH=1 cargo bench            # timing harness (no criterion dependency)
 ```
 
-Rust stable (see `rust-toolchain.toml`); no external dependencies; no
-`unsafe`.
+Rust 1.88 or newer (verified MSRV; the crate declares `rust-version =
+"1.88"`). No external dependencies; no `unsafe`.
+
+## Performance
+
+Measured against the upstream tool on identical inputs and the identical
+64 KiB read schedule (release builds, same machine, 25 runs each):
+comparable overall, with Rust.CED faster on Unicode-dominant input
+(1.2–1.5x on UTF-8 and ASCII) and about 8–10% slower on inputs dominated
+by the 122-prober single-byte group and the GB18030 state machines.
+Detector instances are 1 KiB values; processing is in-place with bounded,
+input-independent memory. Full numbers and methodology:
+[`docs/parity-certification.md`](docs/parity-certification.md) §15.
 
 ## Relationship to upstream
 

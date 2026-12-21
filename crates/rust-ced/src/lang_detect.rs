@@ -346,7 +346,11 @@ impl CjkDetector {
             let conf_ko = hangul_chars / all_chars;
             let conf_zh = hanzi_chars / all_chars;
             // Japanese uses many hanzi; the naive upstream weighting.
-            let conf_ja = (kana_chars + hanzi_chars / 2.0) / all_chars;
+            // Upstream computes `hanzi_chars / 2.0` in double (the 2.0
+            // literal promotes) and narrows once on assignment to the
+            // float confJa; replicate that exactly.
+            let conf_ja =
+                ((kana_chars as f64 + hanzi_chars as f64 / 2.0) / all_chars as f64) as f32;
             conf_ko.max(conf_zh).max(conf_ja)
         } else {
             0.01
@@ -372,7 +376,7 @@ impl CjkDetector {
             best = "zh";
             best_conf = conf_zh;
         }
-        let conf_ja = (kana_chars + hanzi_chars / 2.0) / all_chars;
+        let conf_ja = ((kana_chars as f64 + hanzi_chars as f64 / 2.0) / all_chars as f64) as f32;
         if conf_ja > best_conf {
             best = "ja";
         }
