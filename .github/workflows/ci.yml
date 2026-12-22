@@ -39,25 +39,10 @@ jobs:
         run: cargo test --workspace
 
       - name: Edit integration (pinned Git dependency)
-        env:
-          # Reviewed revision of the Edit repository for the `edit`
-          # feature's one-way dependency. Bump deliberately, after
-          # reviewing the engine changes.
-          EDIT_REV: 62d09c0500a5fd1311a4428731f0e989d5ef62ea
         run: |
-          # Replace the local-development path dependency with the
-          # reviewed Git revision (the path does not exist in CI).
-          python3 - <<'PY'
-          import os, re
-          p = 'crates/syntax/Cargo.toml'
-          s = open(p).read()
-          s = re.sub(
-              r'notepadrust-edit = \{[^}]*\}',
-              'notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "'
-                + os.environ['EDIT_REV'] + '", optional = true }',
-              s, count=1)
-          open(p, 'w').write(s)
-          PY
+          # The manifest already pins notepadrust-edit to the reviewed
+          # Git revision; the `edit` feature resolves and compiles it
+          # from the network like a clean checkout does.
           cargo test --workspace --features edit
           cargo clippy --workspace --all-targets --features edit -- -D warnings
 

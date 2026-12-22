@@ -230,9 +230,11 @@ adapter (`edit_adapter`): `EditLexer::by_name("cpp")` (or any catalogue
 name) attaches a lexer through `Editor::set_lexer`, and the engine's
 lexer-surface messages then flow through it. The dependency is one-way
 (Syntax depends on Edit, never the reverse) and off by default, so the
-plain library build has no engine dependency. Local development resolves
-`notepadrust-edit` against a sibling Edit checkout through an untracked
-`.cargo/config.toml` override; CI pins the reviewed Git revision.
+plain library build has no engine dependency. The manifest resolves
+`notepadrust-edit` from the reviewed Git revision (clean checkouts and
+CI work out of the box); local development against a sibling Edit
+checkout overrides it through an untracked `.cargo/config.toml`
+`[patch]` entry.
 
 ## Repository layout
 
