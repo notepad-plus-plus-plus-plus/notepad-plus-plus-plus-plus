@@ -7,11 +7,17 @@ edition.workspace = true
 authors.workspace = true
 repository.workspace = true
 
+[features]
+# Drive the Syntax lexers through Edit's `LexerInstance` contract
+# (`Editor::set_lexer`). Adds the one-way notepadrust-edit dependency.
+edit = ["dep:notepadrust-edit"]
+
+[dependencies]
+notepadrust-edit = { version = "0.1", optional = true, path = "../../../Edit/crates/edit" }
+
 [lints]
 workspace = true
 
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-
-[dependencies]

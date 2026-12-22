@@ -5,3 +5,6 @@ Cargo.lock.bak
 # Python bytecode caches must never be committed.
 __pycache__/
 *.pyc
+# Local Cargo overrides resolve the sibling Edit checkout for the
+# `edit` feature; they must stay untracked (local development only).
+.cargo/

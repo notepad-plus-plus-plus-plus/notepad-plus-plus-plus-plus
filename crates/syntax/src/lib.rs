@@ -23,6 +23,8 @@
 //! - [`lexers`] — the language lexers.
 //! - [`test_support`] — a [`TestDocument`](test_support::TestDocument) used
 //!   by the behaviour tests, mirroring upstream `TestDocument.cxx`.
+//! - [`edit_adapter`] — the optional `edit`-feature integration module that
+//!   drives these lexers through Edit's `LexerInstance` contract.
 //!
 //! # Compatibility
 //!
@@ -36,6 +38,8 @@ pub mod character_category;
 pub mod character_set;
 pub mod constants;
 pub mod document;
+#[cfg(feature = "edit")]
+pub mod edit_adapter;
 pub mod in_list;
 pub mod lex_accessor;
 pub mod lexer_module;

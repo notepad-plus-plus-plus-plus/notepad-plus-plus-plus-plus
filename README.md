@@ -40,6 +40,13 @@ reference byte-for-byte. Verification runs on three independent layers:
    `lexerMetadata.txt` (139 upstream lexers minus `bib`, which the reference
    crashes on for every input).
 
+4. **Edit integration** (`--features edit`, `tests/edit_integration.rs`):
+   the lexers driven through Edit's `LexerInstance` contract —
+   `SCI_COLOURISE` style and fold bytes on an Edit document equal the
+   reference-document bytes for the same text, keyword lists installed
+   through `SCI_SETKEYWORDS` reach the lexer, and incremental re-lexing
+   from a mid-document position reproduces the whole-document result.
+
 | Component | Status |
 | --- | --- |
 | Lexer infrastructure (`LexAccessor`, `StyleContext`, `WordList`, `PropSetSimple`, `OptionSet`, `SubStyles`, `SparseState`, `CharacterSet`, `CharacterCategory`) | Implemented, unit tested against upstream test suites |
@@ -216,6 +223,17 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
+### Edit integration feature
+
+`cargo test --workspace --features edit` additionally verifies the Edit
+adapter (`edit_adapter`): `EditLexer::by_name("cpp")` (or any catalogue
+name) attaches a lexer through `Editor::set_lexer`, and the engine's
+lexer-surface messages then flow through it. The dependency is one-way
+(Syntax depends on Edit, never the reverse) and off by default, so the
+plain library build has no engine dependency. Local development resolves
+`notepadrust-edit` against a sibling Edit checkout through an untracked
+`.cargo/config.toml` override; CI pins the reviewed Git revision.
+
 ## Repository layout
 
 ```
@@ -226,8 +244,10 @@ crates/syntax/           the lexer library
   src/style_context.rs   the per-character lexer state machine context
   src/word_list.rs       sorted keyword lists (^ prefixes, ~ abbreviations)
   src/lexers/            the language lexers
+  src/edit_adapter/      Edit integration behind the `edit` feature
   tests/fixtures/        differential fixtures from the C++ reference
   tests/differential.rs  byte-for-byte comparison against those fixtures
+  tests/edit_integration.rs  Edit-driven lexing parity (`edit` feature)
 crates/syntax-cabi/      Lexilla.h compatible C ABI (Lexilla.dll)
 tools/                   fixture and table generators
 ```
