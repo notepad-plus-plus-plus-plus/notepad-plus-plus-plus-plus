@@ -4,6 +4,7 @@
 mod char_panel;
 mod clipboard_history;
 mod shell;
+mod syntax_bridge;
 mod themes;
 mod watch;
 mod workspace;

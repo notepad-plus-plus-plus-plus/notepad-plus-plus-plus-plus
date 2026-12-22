@@ -4395,6 +4395,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "notepadrust-syntax"
+version = "0.1.0"
+source = "git+https://github.com/notepadrust/Syntax?rev=e5bfc70c1e8d2d19f4542361f31c0fbb8bf2eef7#e5bfc70c1e8d2d19f4542361f31c0fbb8bf2eef7"
+
+[[package]]
 name = "notify"
 version = "9.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4446,6 +4451,7 @@ dependencies = [
  "encoding_rs",
  "md-5 0.10.6",
  "notepadrust-edit",
+ "notepadrust-syntax",
  "percent-encoding",
  "ropey",
  "sha1",

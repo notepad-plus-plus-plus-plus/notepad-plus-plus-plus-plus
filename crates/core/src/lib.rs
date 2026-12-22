@@ -69,6 +69,8 @@ pub use completion::{CANDIDATES_MAX, WORD_MAX_BYTES, collect_word_candidates, wo
 pub use encoding::{Detection, Encoding, detect_encoding};
 pub use error::DocumentError;
 pub use indent::{IndentUnit, decrease_indent, increase_indent, spaces_to_tabs, tabs_to_spaces};
+// The first-party lexical analysis bridge.
+pub use lexing::{Analysis, LexLanguage, StyleRun, analyse};
 pub use line_ending::{LineEnding, LineEndingCensus};
 pub use line_ops::{
     collect_marked_lines_text, delete_lines, delete_marked_lines, duplicate_lines,
@@ -99,6 +101,7 @@ mod document;
 mod encoding;
 mod error;
 mod indent;
+mod lexing;
 mod line_ending;
 mod line_ops;
 mod netcolor;

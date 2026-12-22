@@ -150,10 +150,10 @@ This roadmap tracks everything mature desktop editors offer, as an honest invent
 
 ### Syntax highlighting and languages
 
-- [ ] Syntax highlighting for the ~80 languages Notepad++ covers
+- [ ] Syntax highlighting for the ~80 languages Notepad++ covers (the first-party notepadrust-syntax engine now drives the shipped languages: Rust, Python, JavaScript, TypeScript, C/C++, TOML, and YAML — each through the engine's lexer catalogue with independently authored keyword sets, styles resolved through the active theme's semantic names, folds from the engine's fold levels, and a whole-document re-lex per edit capped at 1 MiB; the catalogue's remaining ~90 lexers and incremental re-lexing are the next steps, which also let the app drop the toolkit's grammar features)
 - [x] Language menu and per-document language selection (explicit picks stick to the tab)
 - [x] Language auto-detection by file type (for the shipped languages)
-- [x] Tree-sitter based highlighting for the first languages (Rust, Python, JavaScript, TypeScript, C/C++, TOML, YAML)
+- [x] First-party syntax highlighting (the notepadrust-syntax engine serves every language the Language menu offers, through the editor's highlighter seam: styled runs resolved through the theme, engine fold levels as the editor's fold candidates, keyword lists authored from each language's reference, and the classic C++ lexer serving the C-family script languages with a keyword set each, exactly the arrangement mature editors use)
 - [ ] User Defined Languages (UDL): custom syntax definitions
 - [x] Word completion (Ctrl+Space opens the reference's IDM_EDIT_AUTOCOMPLETE list over the caret: the document's words that extend the typed prefix, the word under the caret never offering itself, case-sensitively, capped like the reference's 256-byte buffer; Up/Down walk the highlighted row, Enter and Tab insert it per the preferences, Escape closes, a click accepts, and the list narrows with every edit and flips above the caret near the window bottom. Auto-completion on each input follows the reference's defaults (on, from the first character, ignoring numbers) and inserts a lone candidate straight away, all editable in the Preferences dialog's Auto-Completion pane; function completion and API files are pending language API definitions)
 - [x] Comment/uncomment toggling per language (Ctrl+Q, mixed selection like the reference)

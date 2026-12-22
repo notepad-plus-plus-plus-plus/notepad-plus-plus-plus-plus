@@ -3488,6 +3488,10 @@ impl AppShell {
                 state = state.language(language.highlighter());
             }
             state.set_value(startup.text.clone(), window, cx);
+            // The first-party syntax engine serves the highlighting for
+            // the languages it covers, installed before the editor's own
+            // machinery would take the slot.
+            state.set_highlighter_factory(crate::syntax_bridge::highlighter_factory(), cx);
             // `-ro` opens the buffer read-only for the session, like the
             // Edit → Read-Only toggle's editor half.
             if startup.read_only {
@@ -8894,6 +8898,7 @@ impl AppShell {
                 .searchable(true);
             state.set_highlighter(&highlighter, cx);
             state.set_value(text, window, cx);
+            state.set_highlighter_factory(crate::syntax_bridge::highlighter_factory(), cx);
             if read_only {
                 state.set_readonly(true, cx);
             } else {
