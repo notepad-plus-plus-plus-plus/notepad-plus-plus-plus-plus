@@ -41,6 +41,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 cargo build -p notepadrust-syntax-cabi   # liblexilla.so / Lexilla.dll
+cargo bench -p notepadrust-syntax --bench lexing  # throughput benchmarks (informational)
 ```
 
 ## Licensing

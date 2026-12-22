@@ -33,6 +33,47 @@
 //! hosts can configure lexers exactly as they do with the C++ library.
 //! The `notepadrust-syntax-cabi` crate additionally exposes the classic
 //! C ABI entry points of `Lexilla.h`.
+//!
+//! # Examples
+//!
+//! Style and fold a document with a named lexer. The host implements the
+//! [`Document`](document::Document) trait to expose its text buffer and to
+//! receive styles, line states and fold levels; here the ready-made
+//! [`TestDocument`](test_support::TestDocument) stands in for it:
+//!
+//! ```
+//! use notepadrust_syntax::constants::{
+//!     SCE_C_WORD, SC_FOLDLEVELBASE, SC_FOLDLEVELHEADERFLAG,
+//! };
+//! use notepadrust_syntax::document::Document;
+//! use notepadrust_syntax::test_support::TestDocument;
+//!
+//! // Create a lexer by name; `lexer_name_from_id` maps SCLEX_* the same way.
+//! let mut lexer = notepadrust_syntax::create_lexer("cpp").unwrap();
+//!
+//! // Configure it like a classic host: keyword lists by slot index ...
+//! assert_eq!(lexer.word_list_set(0, b"int return"), 0);
+//! // ... and options through property names.
+//! assert_eq!(lexer.property_set("fold", b"1"), 0);
+//!
+//! let mut doc = TestDocument::new();
+//! doc.set(b"int main() {\n    return 0;\n}\n");
+//!
+//! // Style the whole document, then fold it. Both take a position and a
+//! // length, so an edit re-lexes only the changed region (from the start
+//! // of the edited line, with the style of the character before it).
+//! lexer.lex(0, doc.length(), 0, &mut doc);
+//! lexer.fold(0, doc.length(), 0, &mut doc);
+//!
+//! // One style byte per text byte: `int` is classified as a keyword ...
+//! assert_eq!(doc.style_at(0) as i32, SCE_C_WORD);
+//! // ... and the `{` line is a fold header: its level word packs the
+//! // line's level, the next line's level (shifted), and the header flag.
+//! assert_eq!(
+//!     doc.get_level(0),
+//!     SC_FOLDLEVELBASE | ((SC_FOLDLEVELBASE + 1) << 16) | SC_FOLDLEVELHEADERFLAG
+//! );
+//! ```
 
 pub mod character_category;
 pub mod character_set;

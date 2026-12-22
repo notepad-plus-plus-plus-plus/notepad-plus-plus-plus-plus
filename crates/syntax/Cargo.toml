@@ -21,3 +21,7 @@ workspace = true
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[[bench]]
+name = "lexing"
+harness = false

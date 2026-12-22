@@ -61,6 +61,16 @@ jobs:
             }
           done
 
+      - name: Benchmarks (quick run, recorded as an artifact)
+        run: cargo bench -p notepadrust-syntax --bench lexing -- --quick --json | tee bench-results.jsonl
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: bench-results.jsonl
+          if-no-files-found: error
+
   windows-test:
     name: Windows x64 build and test
     runs-on: windows-latest

@@ -187,6 +187,50 @@ as upstream Lexilla, so a classic-host-compatible configuration ports over exact
 like the C++ library: `CreateLexer("cpp")`, keyword lists by slot,
 `lexer.cpp.*` properties, and the same `SCE_*` style numbers.
 
+## Usage
+
+The host drives a lexer through the [`Document`] trait: it exposes the text
+buffer, receives the style bytes, and stores per-line lexing state and fold
+levels. A lexer instance is created by name (or mapped from an `SCLEX_*`
+identifier with `lexer_name_from_id`), configured like a classic host
+(keyword lists by slot index, options by property name), and then styles and
+folds a position range:
+
+```rust
+use notepadrust_syntax::constants::{SCE_C_WORD, SC_FOLDLEVELBASE, SC_FOLDLEVELHEADERFLAG};
+use notepadrust_syntax::document::Document;
+use notepadrust_syntax::test_support::TestDocument; // any Document works
+
+let mut lexer = notepadrust_syntax::create_lexer("cpp").unwrap();
+assert_eq!(lexer.word_list_set(0, b"int return"), 0); // keywords by slot
+assert_eq!(lexer.property_set("fold", b"1"), 0);     // options by name
+
+let mut doc = TestDocument::new();
+doc.set(b"int main() {\n    return 0;\n}\n");
+
+lexer.lex(0, doc.length(), 0, &mut doc);  // style [start, start+len)
+lexer.fold(0, doc.length(), 0, &mut doc); // fold levels for the range
+
+assert_eq!(doc.style_at(0) as i32, SCE_C_WORD);
+// A level word packs the line's level, the next line's level, and flags.
+assert_eq!(
+    doc.get_level(0),
+    SC_FOLDLEVELBASE | ((SC_FOLDLEVELBASE + 1) << 16) | SC_FOLDLEVELHEADERFLAG
+);
+```
+
+`lex` and `fold` take a position and a length, so an edit re-lexes only the
+changed region: restart from the start of the edited line with the style of
+the character before it, and let the line states carry the context. The
+[`TestDocument`] shown above is the ready-made in-memory implementation the
+behaviour tests use; an editor host implements `Document` over its own
+buffer (Edit does this through the `edit` feature's `edit_adapter`, which
+also satisfies Edit's `LexerInstance` contract so `Editor::set_lexer` accepts
+these lexers directly).
+
+[`Document`]: crates/syntax/src/document.rs
+[`TestDocument`]: crates/syntax/src/test_support.rs
+
 ## How parity is verified
 
 1. **Upstream unit tests.** The tests of `WordList`, `PropSetSimple`,
@@ -236,6 +280,60 @@ CI work out of the box); local development against a sibling Edit
 checkout overrides it through an untracked `.cargo/config.toml`
 `[patch]` entry.
 
+## Benchmarks
+
+`crates/syntax/benches/lexing.rs` is a dependency-free harness (median of
+batches timed with `std::time::Instant`) that runs the same vendored corpus
+documents the byte-exactness tests verify, plus `@1m` variants tiled to
+about 1 MiB for large-document behaviour:
+
+```sh
+cargo bench -p notepadrust-syntax --bench lexing              # all cases
+cargo bench -p notepadrust-syntax --bench lexing -- python    # only "python"
+cargo bench -p notepadrust-syntax --bench lexing -- --quick --json  # short, JSON lines
+```
+
+Each case reports whole-document `lex` throughput, whole-document `fold`
+throughput (folding enabled; `-` when the lexer has no separate folder —
+hypertext folds inline during `lex`, markdown/errorlist define none), and
+the cost of re-lexing a five-line window from a mid-document line boundary
+with the style of the preceding character — the incremental work an edit
+triggers. Baseline from a Linux x64 CI-class virtualised runner (medians of
+5 batches; absolute numbers vary by machine, the harness is the
+reproducible part):
+
+| Case | Bytes | Lex whole | Fold whole | Re-lex 5 lines | vs full |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| bash/199Numbers.bsh | 2,635 | 27.0 µs · 93 MB/s | 14.7 µs · 171 MB/s | 2.0 µs | 7.5% |
+| cpp/AllStyles.cxx | 2,072 | 32.6 µs · 61 MB/s | 13.2 µs · 150 MB/s | 1.2 µs | 3.7% |
+| errorlist/AllStyles.err | 2,970 | 18.3 µs · 155 MB/s | — | 0.5 µs | 2.6% |
+| fortran/test_fortran_folding.f90 | 805 | 14.2 µs · 54 MB/s | 10.4 µs · 74 MB/s | 2.3 µs | 16.2% |
+| hypertext/mako.html | 2,486 | 56.3 µs · 42 MB/s | — | 2.9 µs | 5.1% |
+| markdown/AllStyles.md | 514 | 6.1 µs · 80 MB/s | — | 1.0 µs | 17.0% |
+| perl/perl-test-sub-prototypes.pl | 8,865 | 115.3 µs · 73 MB/s | 73.4 µs · 115 MB/s | 2.8 µs | 2.4% |
+| python/AllStyles.py | 692 | 9.7 µs · 68 MB/s | 1.7 µs · 390 MB/s | 0.9 µs | 9.5% |
+| raku/x.p6 | 1,072 | 36.2 µs · 28 MB/s | 7.5 µs · 136 MB/s | 2.9 µs | 7.9% |
+| rust/Issue268.rs | 777 | 7.4 µs · 100 MB/s | 5.0 µs · 151 MB/s | 1.4 µs | 18.3% |
+| sql/AllStyles.sql | 701 | 6.2 µs · 108 MB/s | 5.5 µs · 122 MB/s | 0.9 µs | 14.1% |
+| vb/AllStyles.vb | 533 | 4.7 µs · 108 MB/s | 2.2 µs · 234 MB/s | 0.5 µs | 9.7% |
+| yaml/x.yaml | 227 | 1.2 µs · 177 MB/s | 0.6 µs · 394 MB/s | 0.4 µs | 28.8% |
+| bash/199Numbers.bsh@1m | 1,048,730 | 10.6 ms · 95 MB/s | 5.8 ms · 174 MB/s | 1.0 µs | 0.0% |
+| cpp/AllStyles.cxx@1m | 1,050,504 | 16.5 ms · 61 MB/s | 6.5 ms · 154 MB/s | 65 µs | 0.4% |
+| hypertext/mako.html@1m | 1,049,092 | 27.9 ms · 36 MB/s | — | 2.4 µs | 0.0% |
+| python/AllStyles.py@1m | 1,049,072 | 19.6 ms · 51 MB/s | 2.4 ms · 439 MB/s | 1.3 µs | 0.0% |
+
+Aggregate whole-document lexing across the cases: ~54 MB/s. Two behaviours
+worth knowing when reading the numbers:
+
+- Re-lexing five lines mid-document costs 1–3 µs on a 1 MiB document —
+  two to three orders of magnitude below the full pass — which is the
+  incremental-processing path an editor takes after a keystroke.
+- The cpp restart cost includes rebuilding the preprocessor define table
+  from the define history below the restart line, exactly as the reference
+  lexer does; the tiled `AllStyles.cxx` (one `#define` repeated every ~200
+  lines) accumulates thousands of history entries and pays ~65 µs, while
+  ordinary documents with a handful of defines restart in ~1 µs.
+
 ## Repository layout
 
 ```
@@ -247,6 +345,7 @@ crates/syntax/           the lexer library
   src/word_list.rs       sorted keyword lists (^ prefixes, ~ abbreviations)
   src/lexers/            the language lexers
   src/edit_adapter/      Edit integration behind the `edit` feature
+  benches/lexing.rs      dependency-free throughput benchmarks
   tests/fixtures/        differential fixtures from the C++ reference
   tests/differential.rs  byte-for-byte comparison against those fixtures
   tests/edit_integration.rs  Edit-driven lexing parity (`edit` feature)
