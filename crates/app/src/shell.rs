@@ -123,6 +123,9 @@ actions!(
         ToggleDocumentMap,
         // View → Theme Gallery: the colour-scheme card picker.
         OpenThemeGallery,
+        // View → Clone to Other View: splits the editor into two panes
+        // over the same document; the command again merges them back.
+        CloneToOtherView,
         // View → Toggle Full Screen (F11): the window fills the screen and
         // comes back without losing layout state.
         ToggleFullScreen,
@@ -1091,6 +1094,7 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Folder as Workspace", ToggleWorkspacePanel),
                 MenuItem::action("Function List", ToggleFunctionList),
                 MenuItem::action("Document Map", ToggleDocumentMap),
+                MenuItem::action("Clone to Other View", CloneToOtherView),
             ],
         },
         Menu {
@@ -2984,6 +2988,11 @@ pub struct AppShell {
     /// The last clipboard text the poll saw, so an unchanged clipboard
     /// does not re-record.
     last_clipboard_text: Option<String>,
+    /// The split view's clone pane: a second editor over the active tab's
+    /// document with its own scroll and caret, mirroring the primary and
+    /// writing edits back into it. `None` until View → Clone to Other
+    /// View splits the editor.
+    split_view: Option<Entity<EditorState>>,
 }
 
 impl AppShell {
@@ -3150,6 +3159,7 @@ impl AppShell {
             dir_watch_registry,
             clipboard_history: ClipboardHistory::new(),
             last_clipboard_text: None,
+            split_view: None,
         };
         window.set_rem_size(px(BASE_REM * zoom_level));
 
@@ -3509,6 +3519,10 @@ impl AppShell {
                   cx: &mut Context<Self>| {
                 this.observe_macro_edits(&editor, event, cx);
                 this.observe_completion_edits(&editor, event, window, cx);
+                // The split view's clone pane mirrors the active tab's
+                // edits; clone-side edits travel the other way through
+                // the clone's own subscription.
+                this.sync_split_from_primary(&editor, event, window, cx);
             }
         })
         .detach();
@@ -3564,6 +3578,8 @@ impl AppShell {
         // it, like the reference's list losing its anchor.
         self.close_word_completion(cx);
         self.active = index;
+        // The split view's clone pane follows the tab the reader is on.
+        self.refresh_split_view(window, cx);
         let editor = self.tab().editor.clone();
         editor.update(cx, |state, cx| {
             state.focus(window, cx);
@@ -3700,6 +3716,10 @@ impl AppShell {
         self.tabs[index].dispose_decorations(&mut *cx);
         self.tabs[index] = Self::build_tab(&startup, &preferences, window, cx);
         self.watch_editor(self.tabs[index].editor.clone(), window, cx);
+        // A split pane over the tab the reader is on follows the reset.
+        if index == self.active {
+            self.refresh_split_view(window, cx);
+        }
     }
 
     /// Replaces the whole buffer and the document metadata behind the tab
@@ -3731,6 +3751,10 @@ impl AppShell {
             state.set_value(text, window, cx);
         });
         self.restoring = false;
+        // A split pane over the active tab follows the new content.
+        if index == self.active {
+            self.refresh_split_view(window, cx);
+        }
         let tab = &mut self.tabs[index];
         tab.document = opened;
         tab.language = None;
@@ -7281,9 +7305,20 @@ impl AppShell {
 
         // The editor-visible settings reach every open tab, not just the
         // active one; the snapshot loop picks up its interval on the next
-        // pass by reading the preferences each tick.
+        // pass by reading the preferences each tick. A split pane over the
+        // active tab picks them up too.
         for tab in &self.tabs {
             tab.editor.update(cx, |state, cx| {
+                state.set_line_number(show_line_numbers, window, cx);
+                state.set_soft_wrap(word_wrap, window, cx);
+                state.set_show_whitespaces(show_whitespace, window, cx);
+                state.set_indent_guides(indent_guides, window, cx);
+                state.set_smart_indent(smart_indent, window, cx);
+                state.set_tab_size(tab_size_setting, cx);
+            });
+        }
+        if let Some(clone) = &self.split_view {
+            clone.update(cx, |state, cx| {
                 state.set_line_number(show_line_numbers, window, cx);
                 state.set_soft_wrap(word_wrap, window, cx);
                 state.set_show_whitespaces(show_whitespace, window, cx);
@@ -8106,6 +8141,12 @@ impl AppShell {
         self.editor().update(cx, |state, cx| {
             state.set_readonly(read_only, cx);
         });
+        // A split pane follows the read-only pick.
+        if let Some(clone) = &self.split_view {
+            clone.update(cx, |state, cx| {
+                state.set_readonly(read_only, cx);
+            });
+        }
         cx.notify();
     }
 
@@ -8287,6 +8328,23 @@ impl AppShell {
             .into_any_element()
     }
 
+    /// The split view's clone pane: a bordered second editor beside the
+    /// primary, with its own scroll and caret over the same document.
+    fn split_pane(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let clone = self.split_view.clone()?;
+        Some(
+            div()
+                .id("split-pane")
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .border_l_1()
+                .border_color(cx.theme().border)
+                .child(Editor::new(&clone))
+                .into_any_element(),
+        )
+    }
+
     /// The Document Map column beside the editor: one bar per line — its
     /// width follows the line's own length, the caret's line carries the
     /// accent — and the editor's viewport as a translucent rectangle over
@@ -8419,6 +8477,171 @@ impl AppShell {
             let viewport = f64::from(f32::from(state.input_bounds().size.height));
             state.set_scroll_y_f64(document_map_target_scroll(ratio, content, viewport), cx);
         });
+    }
+
+    /// Splits the editor into two panes over the active tab's document,
+    /// or merges them back (View → Clone to Other View). The clone pane
+    /// keeps its own scroll and caret; edits in either pane reach the
+    /// other.
+    fn toggle_split_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.split_view.is_some() {
+            self.split_view = None;
+        } else {
+            self.open_split_view(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Builds the clone pane: the active tab's text, language, editor
+    /// settings, and read-only state, with the caret at the primary's
+    /// caret so the split opens on the reader's position.
+    fn open_split_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let preferences = self.preferences.clone();
+        let tab = self.tab();
+        let text = tab.editor.read(cx).text().to_string();
+        let caret = tab.editor.read(cx).cursor_position();
+        let highlighter = tab
+            .language()
+            .map(|language| language.highlighter().to_string())
+            .unwrap_or_else(|| "plaintext".to_string());
+        let read_only = tab.read_only;
+        let clone = cx.new(|cx| {
+            let mut state = EditorState::new(window, cx)
+                .line_number(preferences.editor.show_line_numbers)
+                .soft_wrap(preferences.editor.word_wrap)
+                .show_whitespaces(preferences.editor.show_whitespace)
+                .indent_guides(preferences.editor.indent_guides)
+                .smart_indent(preferences.editor.smart_indent)
+                .tab_size(TabSize {
+                    tab_size: usize::from(preferences.editor.tab_size),
+                    hard_tabs: !preferences.editor.insert_spaces,
+                })
+                .folding(true)
+                .searchable(true);
+            state.set_highlighter(&highlighter, cx);
+            state.set_value(text, window, cx);
+            if read_only {
+                state.set_readonly(true, cx);
+            } else {
+                state.set_cursor_position(caret, window, cx);
+            }
+            state
+        });
+        // The clone's edits flow back into the primary tab; the primary's
+        // own edits arrive through the tab editors' shared subscription.
+        cx.subscribe_in(
+            &clone,
+            window,
+            |this: &mut Self, editor, event: &InputEditsEvent, window, cx| {
+                this.sync_split_from_clone(editor, event, window, cx);
+            },
+        )
+        .detach();
+        self.split_view = Some(clone);
+        // Positioning the clone's caret focuses its pane; the reader stays
+        // in the primary, where the command came from.
+        self.editor().update(cx, |state, cx| {
+            state.focus(window, cx);
+        });
+    }
+
+    /// Refreshes the clone pane from the active tab: its text, language,
+    /// and read-only state. Called whenever the active tab's buffer is
+    /// swapped or the active tab itself changes.
+    fn refresh_split_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(clone) = self.split_view.clone() else {
+            return;
+        };
+        let tab = self.tab();
+        let text = tab.editor.read(cx).text().to_string();
+        let highlighter = tab
+            .language()
+            .map(|language| language.highlighter().to_string())
+            .unwrap_or_else(|| "plaintext".to_string());
+        let read_only = tab.read_only;
+        clone.update(cx, |state, cx| {
+            state.set_highlighter(&highlighter, cx);
+            state.set_value(text, window, cx);
+            state.set_readonly(read_only, cx);
+        });
+        cx.notify();
+    }
+
+    /// Mirrors the active tab's latest text into the clone pane. The swap
+    /// emits no events (no loop back), and the clone's scroll and
+    /// selection return after it so the pane stays where the reader left
+    /// it.
+    fn sync_split_from_primary(
+        &mut self,
+        editor: &Entity<EditorState>,
+        event: &InputEditsEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(clone) = self.split_view.clone() else {
+            return;
+        };
+        if self.tabs[self.active].editor.entity_id() != editor.entity_id() {
+            // The edit came from a tab the clone is not showing.
+            return;
+        }
+        let Some((_, rope)) = event.edits().last() else {
+            return;
+        };
+        if *clone.read(cx).text() == *rope {
+            return;
+        }
+        let text = rope.to_string();
+        clone.update(cx, |state, cx| {
+            let scroll = state.scroll_y_f64();
+            let selection = state.selected_range();
+            state.set_value(text, window, cx);
+            state.set_scroll_y_f64(scroll, cx);
+            if selection.end <= state.text().len() {
+                state.set_selected_range(selection, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    /// Writes the clone pane's edits back into the active tab. The clone's
+    /// final text becomes the tab's buffer through a single undoable
+    /// whole-document replacement, with the tab's scroll and selection
+    /// restored; the Change this triggers marks the tab modified and
+    /// refreshes its census, and the clone already holds the same text, so
+    /// the primary's mirror pass is a no-op.
+    fn sync_split_from_clone(
+        &mut self,
+        clone: &Entity<EditorState>,
+        event: &InputEditsEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(split) = self.split_view.clone() else {
+            return;
+        };
+        if split.entity_id() != clone.entity_id() {
+            // An edit from a clone pane that was closed since.
+            return;
+        }
+        let tab_editor = self.tabs[self.active].editor.clone();
+        let Some((_, rope)) = event.edits().last() else {
+            return;
+        };
+        if *tab_editor.read(cx).text() == *rope {
+            return;
+        }
+        let text = rope.to_string();
+        tab_editor.update(cx, |state, cx| {
+            let scroll = state.scroll_y_f64();
+            let selection = state.selected_range();
+            state.replace_all(text, window, cx);
+            state.set_scroll_y_f64(scroll, cx);
+            if selection.end <= state.text().len() {
+                state.set_selected_range(selection, cx);
+            }
+        });
+        cx.notify();
     }
 
     /// Applies a multiplicative zoom step, clamped to the allowed range.
@@ -8880,6 +9103,12 @@ impl AppShell {
         self.editor().update(cx, |state, cx| {
             state.set_highlighter(highlighter, cx);
         });
+        // A split pane follows the language pick.
+        if let Some(clone) = &self.split_view {
+            clone.update(cx, |state, cx| {
+                state.set_highlighter(highlighter, cx);
+            });
+        }
         // The reference reloads the Function List panel when the
         // buffer's language changes; the panel's rows follow the pick.
         if self.function_list_visible {
@@ -12026,6 +12255,9 @@ impl Render for AppShell {
             .on_action(
                 cx.listener(|this, _: &ToggleDocumentMap, _, cx| this.toggle_document_map(cx)),
             )
+            .on_action(cx.listener(|this, _: &CloneToOtherView, window, cx| {
+                this.toggle_split_view(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &OpenThemeGallery, window, cx| {
                 this.open_theme_gallery(window, cx)
             }))
@@ -12335,9 +12567,17 @@ impl Render for AppShell {
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
                             .overflow_hidden()
                             .flex_row()
-                            .child(Editor::new(self.editor()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .child(Editor::new(self.editor())),
+                            )
+                            .children(self.split_pane(cx))
                             .children(self.document_map(cx)),
                     ),
             )
