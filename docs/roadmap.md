@@ -65,6 +65,15 @@ behaviour, documented). A separately-enabled heuristic (null-byte
 ratio + byte-pair parity) could offer it as an extra candidate
 without touching the default path.
 
+Integration context (2026-12): the application's core crate
+(`notepadrust/notepadrust`, `crates/core/src/encoding.rs` at the
+develop head of that repository) carries its own NUL-parity heuristic
+for exactly this disambiguation, applied only to input that failed
+strict UTF-8 validation. A library-side opt-in here would let the
+application drop that copy — which also argues for its confidence
+semantics to be designed so a caller can keep distinguishing a
+confident BOM hit from a heuristic guess.
+
 ### Confidence calibration
 
 Confidence is a ranking score, not a probability; users thresholding
