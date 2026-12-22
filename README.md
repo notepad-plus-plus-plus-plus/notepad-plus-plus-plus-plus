@@ -307,7 +307,11 @@ the cost of re-lexing a five-line window from a mid-document line boundary
 with the style of the preceding character — the incremental work an edit
 triggers. Baseline from a Linux x64 CI-class virtualised runner (medians of
 5 batches; absolute numbers vary by machine, the harness is the
-reproducible part):
+reproducible part). When comparing two CI artifacts, remember that hosted
+runners swing widely on identical code: measured across consecutive runs
+of unchanged lexer code, per-case lex throughput moved between −7% and
++49% (median +33%) purely from runner variance, so treat cross-run deltas
+inside that band as noise and compare within a run for signal:
 
 | Case | Bytes | Lex whole | Fold whole | Re-lex 5 lines | vs full |
 | --- | ---: | ---: | ---: | ---: | ---: |
