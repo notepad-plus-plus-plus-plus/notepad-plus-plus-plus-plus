@@ -659,8 +659,19 @@ fn catalogue_exports() {
     assert_eq!(unsafe { GetLexerName(99, buffer.as_mut_ptr(), 64) }, ());
 }
 
+/// `LexerNameFromID` hands out a pointer to a library buffer that stays
+/// valid only until the next call on that entry point. Tests run on
+/// parallel threads, so every test that touches it serialises call and copy
+/// through this lock — the race was latent until a second test
+/// (`factory_for_every_entry`) started calling the entry point
+/// concurrently with `name_from_id`'s reads.
+static NAME_FROM_ID_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn name_from_id() {
+    let _guard = NAME_FROM_ID_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     assert!(!LexerNameFromID(3).is_null());
     assert_eq!(
         unsafe { CStr::from_ptr(LexerNameFromID(3)) }.to_bytes(),
@@ -711,16 +722,20 @@ fn factory_for_every_entry() {
             "factory identity mismatch at index {index}"
         );
         let identifier = unsafe { (vtable.get_identifier)(lexer) };
-        let from_id = LexerNameFromID(identifier);
-        assert!(
-            !from_id.is_null(),
-            "identifier {identifier} of index {index} maps to no name"
-        );
-        assert_eq!(
-            cstr(from_id),
-            created_name,
-            "id round trip at index {index}"
-        );
+        // Copy out the shared-buffer string while holding the lock: the
+        // pointer is only valid until the next LexerNameFromID call.
+        let from_id_name = {
+            let _guard = NAME_FROM_ID_LOCK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let from_id = LexerNameFromID(identifier);
+            assert!(
+                !from_id.is_null(),
+                "identifier {identifier} of index {index} maps to no name"
+            );
+            cstr(from_id)
+        };
+        assert_eq!(from_id_name, created_name, "id round trip at index {index}");
         unsafe { (vtable.release)(lexer) };
     }
     // Out-of-range indices report null, like the C++ catalogue.
