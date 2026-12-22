@@ -23,9 +23,10 @@ any input, and the same bytes always produce the same answer.
 
 ## Features
 
-- **One-shot or incremental.** Detect a whole buffer at once, or feed a
-  stream in chunks of any size — the result does not depend on how you
-  split the input.
+- **One-shot, incremental, or streaming.** Detect a whole buffer at
+  once, feed a stream in chunks of any size, or pass any
+  `std::io::Read` (file, socket) straight to `detect_reader` — the
+  top answer does not depend on how you split the input.
 - **Ranked candidates.** Not just one guess: every detection returns
   candidates with confidences, so you can decide yourself when the
   answer is ambiguous.
@@ -44,11 +45,14 @@ any input, and the same bytes always produce the same answer.
 
 ```toml
 [dependencies]
-textdetect = "0.1"
+encode-detect = { git = "https://github.com/notepadrust/EncodeDetect", rev = "<reviewed commit>" }
 ```
 
+The crate is consumed as a Git dependency; pin a reviewed revision for
+reproducible builds (the application project does the same).
+
 ```rust
-use textdetect::{detect_encoding, Detector};
+use encode_detect::{detect_encoding, Detector};
 
 fn main() {
     let bytes = std::fs::read("example.txt").unwrap();
@@ -63,6 +67,11 @@ fn main() {
     for c in d.candidates() {
         println!("{:10} {:?} {:.2}", c.encoding, c.language, c.confidence);
     }
+
+    // Or detect straight from any reader (file, socket, ...):
+    let file = std::fs::File::open("example.txt").unwrap();
+    let candidates = encode_detect::detect_reader(file).unwrap();
+    println!("{}", candidates[0].encoding);
 }
 ```
 

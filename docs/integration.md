@@ -1,10 +1,10 @@
 # Integrating EncodeDetect
 
-EncodeDetect can be consumed from **Rust** (safe `textdetect` crate),
-from **C** and from **C++** through either native interface — the
-primary `textdetect_*` API or the uchardet-compatible one. This guide
-covers the native paths; for the precise ABI semantics (ownership,
-string lifetimes, null handling) see
+EncodeDetect can be consumed from **Rust** (the safe `encode-detect`
+crate), from **C** and from **C++** through either native interface
+(the primary `textdetect_*` API or the uchardet-compatible one). This
+guide covers the native paths; for the precise ABI semantics
+(ownership, string lifetimes, null handling) see
 [`docs/compatibility.md`](compatibility.md).
 
 Both native libraries are built from one engine: `libtextdetect`
@@ -17,7 +17,7 @@ consumers need no changes at all.
 
 | Consumer | What you need | One-liner |
 | --- | --- | --- |
-| Rust | `textdetect` crate | `use textdetect::{detect, Detector};` |
+| Rust | `encode-detect` crate (Git dependency) | `use encode_detect::{detect, Detector};` |
 | C / C++ (CMake) | installed EncodeDetect package | `find_package(EncodeDetect REQUIRED)` + `EncodeDetect::EncodeDetect` or `EncodeDetect::uchardet` |
 | C / C++ (pkg-config) | installed package | `$(pkg-config --cflags --libs textdetect)` or `uchardet` |
 | C / C++ (manual) | header + library | `-I<prefix>/include -ltextdetect` |
@@ -83,7 +83,7 @@ std::unique_ptr<textdetect, Free> td(textdetect_new());
 ## From Rust
 
 ```rust
-use textdetect::{detect, detect_encoding, Detector};
+use encode_detect::{detect, detect_encoding, Detector};
 
 // One-shot:
 let candidates = detect(bytes);              // Vec<Candidate>, ranked
@@ -94,10 +94,20 @@ let mut d = Detector::new();
 d.feed(&chunk);
 d.finish();
 let best = d.best();                         // Option<&Candidate>
+
+// Streaming from any std::io::Read:
+let candidates = encode_detect::detect_reader(file)?;   // io::Result<Vec<Candidate>>
+```
+
+The crate is not published to crates.io; depend on the repository
+with a pinned revision:
+
+```toml
+encode-detect = { git = "https://github.com/notepadrust/EncodeDetect", rev = "<reviewed commit>" }
 ```
 
 Standalone example project: [`examples/rust`](../examples/rust) —
-shows how an external crate depends on `textdetect`.
+shows how an external crate depends on `encode-detect`.
 
 ## CMake integration
 
@@ -167,7 +177,7 @@ consumers against a clean install.
 
 ## Command-line tool
 
-`cargo build --release` also builds the `textdetect` CLI, mirroring
+`cargo build --release` also builds the `encode-detect` CLI, mirroring
 the upstream `uchardet` tool's interface (`--verbose`, `--language`,
 `--weight LANG:WEIGHT`, `--version`, multi-file `FILE: ` prefixes)
 plus a `--chunk-size` extension used for differential testing.

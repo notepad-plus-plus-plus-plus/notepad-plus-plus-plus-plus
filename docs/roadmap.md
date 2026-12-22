@@ -28,6 +28,22 @@ compatibility contract; otherwise it becomes a fast mode. Measure
 with the committed benchmark suite; verify with the differential
 suite.
 
+**Measured (2026-12) and rejected.** The premise overstates the
+waste: a prober whose charset forbids a seen byte already breaks at
+that byte — the ILL exit in the model prober's scan loop — and is
+deactivated immediately, so legality pre-filtering can only save the
+short prefix each dying prober scans before its first illegal byte.
+Instrumenting the group over the corpus (five representative
+workloads) counted dying-prefix scans at 0.09%–1.4% of total
+prober-byte scans (e.g. ru/koi8-r: 489 of 35,657; de/windows-1252:
+6 of 6,496). The cost is the ~112–118 **surviving** probers —
+charsets whose legality domains cover the input (the Latin, Cyrillic
+and Baltic families all define 0xA0–0xFF) — which legality cannot
+retire at any point. No worthwhile speedup is available here; the
+next real step would be survivor-scan cost (batched order lookups,
+smarter layout), which is pinned bit-exact by the differential suite.
+Kept on record so the idea is not re-litigated.
+
 ### Detector creation cost
 
 237 ns vs the reference's 64 ns (both sub-microsecond; low priority).
@@ -69,7 +85,11 @@ current known-misdetection set so any change is measured.
 
 ## API and integration
 
-- `io::Read` adapter for streaming detection (thin, obvious).
+- ~~`io::Read` adapter for streaming detection~~ — **done (2026-12)**:
+  `detect_reader` (one-shot over any `Read`) and the `DetectingReader`
+  adapter (detect the bytes read through it) landed in
+  `crates/encode-detect/src/stream.rs`; Rust-side only, the C ABI is
+  unchanged.
 - More language models / encodings as independently generated data
   (the data-table pipeline is generator-driven; new tables must come
   with provenance and licence review).

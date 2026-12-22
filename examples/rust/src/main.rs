@@ -24,4 +24,10 @@ fn main() {
     d.weigh_language("ru", 0.1);
     println!("down-weighting ru → top: {} lang={:?}",
              d.best().unwrap().encoding, d.best().unwrap().language);
+
+    // Detection straight from an io::Read source (file, socket, ...):
+    // reads to the end and returns the ranked candidates.
+    let text = "Утро в маленьком портовом городе".as_bytes().to_vec();
+    let candidates = encode_detect::detect_reader(std::io::Cursor::new(text)).unwrap();
+    println!("from a reader: {} ({} candidates)", candidates[0].encoding, candidates.len());
 }

@@ -54,6 +54,10 @@
 //!   weights survive a reset.
 //! * [`Detector::weigh_language`] and [`Detector::set_default_weight`]
 //!   re-rank candidates by language.
+//! * [`detect_reader`] performs the same detection over any
+//!   [`io::Read`](std::io::Read) source, and [`DetectingReader`] is an
+//!   [`io::Read`](std::io::Read) adapter that detects the bytes read
+//!   through it.
 //!
 //! # Encoding names
 //!
@@ -102,12 +106,15 @@ mod mbcs;
 mod prober;
 mod sbcs;
 mod sm;
+mod stream;
 mod universal;
 
 use std::collections::HashMap;
 
 use prober::Candidate as InternalCandidate;
 use universal::UniversalDetector;
+
+pub use stream::{DetectingReader, detect_reader};
 
 /// The EncodeDetect version this crate was built from
 /// (`"0.1.0"`-style semver).
