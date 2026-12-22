@@ -8,8 +8,9 @@ publish = false
 
 [dependencies]
 # First-party engines, pinned to reviewed revisions of the independent
-# repositories (https://github.com/notepadrust/Edit, /EncodeDetect).
+# repositories (https://github.com/notepadrust/Edit, /Syntax, /EncodeDetect).
 notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "62d09c0500a5fd1311a4428731f0e989d5ef62ea" }
+notepadrust-syntax = { git = "https://github.com/notepadrust/Syntax", rev = "e5bfc70c1e8d2d19f4542361f31c0fbb8bf2eef7" }
 encode-detect = { git = "https://github.com/notepadrust/EncodeDetect", rev = "ff960dc5f7a6cf8df5164aa7b398b9da4f5cf3b9" }
 # Text tools: standard-alphabet Base64 with padding, percent (URL) encoding,
 # and the MD5/SHA family of message digests.
