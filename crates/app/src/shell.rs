@@ -126,6 +126,13 @@ actions!(
         // View → Clone to Other View: splits the editor into two panes
         // over the same document; the command again merges them back.
         CloneToOtherView,
+        // View → Sidebar: the left column with the Explorer, Documents,
+        // and Bookmarks panels.
+        ToggleSidebar,
+        // View → Sidebar → panel switches.
+        SidebarExplorer,
+        SidebarDocuments,
+        SidebarBookmarks,
         // View → Toggle Full Screen (F11): the window fills the screen and
         // comes back without losing layout state.
         ToggleFullScreen,
@@ -1090,6 +1097,18 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                 MenuItem::action("Dark Mode", ToggleDarkMode),
                 MenuItem::action("Theme Gallery…", OpenThemeGallery),
                 MenuItem::action("Summary…", ShowSummary),
+                MenuItem::separator(),
+                MenuItem::submenu(Menu {
+                    name: "Sidebar".into(),
+                    disabled: false,
+                    items: vec![
+                        MenuItem::action("Show Sidebar", ToggleSidebar),
+                        MenuItem::separator(),
+                        MenuItem::action("Explorer", SidebarExplorer),
+                        MenuItem::action("Documents", SidebarDocuments),
+                        MenuItem::action("Bookmarks", SidebarBookmarks),
+                    ],
+                }),
                 MenuItem::separator(),
                 MenuItem::action("Folder as Workspace", ToggleWorkspacePanel),
                 MenuItem::action("Function List", ToggleFunctionList),
@@ -2338,6 +2357,35 @@ enum FunctionListStatus {
     TooLarge,
 }
 
+/// The left sidebar's switchable panels, the reference's sidebar tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SidebarPanel {
+    /// The Folder as Workspace explorer tree.
+    Explorer,
+    /// The open documents, one row per tab.
+    Documents,
+    /// The active tab's bookmarked lines.
+    Bookmarks,
+}
+
+impl SidebarPanel {
+    /// The panel's header label.
+    fn label(self) -> &'static str {
+        match self {
+            SidebarPanel::Explorer => "Explorer",
+            SidebarPanel::Documents => "Documents",
+            SidebarPanel::Bookmarks => "Bookmarks",
+        }
+    }
+
+    /// Every panel, in sidebar order.
+    const ALL: [SidebarPanel; 3] = [
+        SidebarPanel::Explorer,
+        SidebarPanel::Documents,
+        SidebarPanel::Bookmarks,
+    ];
+}
+
 /// One open document tab: its own editor state (the authoritative editable
 /// buffer) plus the format metadata, modification flag, statistics, and
 /// decorations that belong to that document alone.
@@ -2993,6 +3041,10 @@ pub struct AppShell {
     /// writing edits back into it. `None` until View → Clone to Other
     /// View splits the editor.
     split_view: Option<Entity<EditorState>>,
+    /// Whether the left sidebar column is open (View → Sidebar).
+    sidebar_visible: bool,
+    /// The sidebar's active panel.
+    sidebar_panel: SidebarPanel,
 }
 
 impl AppShell {
@@ -3160,6 +3212,8 @@ impl AppShell {
             clipboard_history: ClipboardHistory::new(),
             last_clipboard_text: None,
             split_view: None,
+            sidebar_visible: false,
+            sidebar_panel: SidebarPanel::Explorer,
         };
         window.set_rem_size(px(BASE_REM * zoom_level));
 
@@ -3194,6 +3248,8 @@ impl AppShell {
                     .push(WorkspaceRoot::scan(root.clone()));
             }
             shell.workspace_visible = !shell.workspace_roots.is_empty();
+            shell.sidebar_visible = shell.workspace_visible;
+            shell.sidebar_panel = SidebarPanel::Explorer;
             shell.rebuild_workspace_tree(cx);
             shell.sync_dir_watch_roots();
             // Restores the Function List panel's remembered state: the
@@ -3996,6 +4052,8 @@ impl AppShell {
                 // tree instead of adding a second root, exactly like the
                 // reference's `isRelatedRootFolder` path.
                 self.workspace_visible = true;
+                self.sidebar_visible = true;
+                self.sidebar_panel = SidebarPanel::Explorer;
                 self.reveal_workspace_path(&path, cx);
                 report_info(
                     "Folder as Workspace",
@@ -4023,6 +4081,8 @@ impl AppShell {
             RootAdd::Ready => {
                 self.workspace_roots.push(WorkspaceRoot::scan(path.clone()));
                 self.workspace_visible = true;
+                self.sidebar_visible = true;
+                self.sidebar_panel = SidebarPanel::Explorer;
                 self.rebuild_workspace_tree(cx);
                 if let Ok(mut registry) = self.dir_watch_registry.lock() {
                     registry.insert(path.clone());
@@ -4073,6 +4133,12 @@ impl AppShell {
             return;
         }
         self.workspace_visible = !self.workspace_visible;
+        // Opening the workspace brings the sidebar's Explorer body with
+        // it, so the tree is never open behind a closed column.
+        if self.workspace_visible {
+            self.sidebar_visible = true;
+            self.sidebar_panel = SidebarPanel::Explorer;
+        }
         cx.notify();
     }
 
@@ -4285,13 +4351,371 @@ impl AppShell {
         cx.notify();
     }
 
-    /// The Folder as Workspace panel, docked to the left of the editor.
-    /// `None` while hidden or empty, so the editor takes the full width.
-    fn workspace_panel(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        if !self.workspace_visible || self.workspace_roots.is_empty() {
+    /// The left sidebar: a switchable column with the Explorer, Documents,
+    /// and Bookmarks panels, the reference's sidebar tabs. A panel chip
+    /// switches the body; the × closes the column (View → Sidebar brings
+    /// it back).
+    fn sidebar(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if !self.sidebar_visible {
             return None;
         }
+        let theme = cx.theme();
+        let panel = self.sidebar_panel;
+        let mut chips: Vec<AnyElement> = Vec::new();
+        for candidate in SidebarPanel::ALL {
+            let active = candidate == panel;
+            let chip = div()
+                .id(match candidate {
+                    SidebarPanel::Explorer => "sidebar-chip-explorer",
+                    SidebarPanel::Documents => "sidebar-chip-documents",
+                    SidebarPanel::Bookmarks => "sidebar-chip-bookmarks",
+                })
+                .px(px(8.))
+                .py(px(2.))
+                .rounded_sm()
+                .text_size(px(11.5))
+                .text_color(if active {
+                    theme.accent_foreground
+                } else {
+                    theme.muted
+                })
+                .bg(if active {
+                    theme.accent
+                } else {
+                    theme.transparent
+                })
+                .hover(|chip| {
+                    let theme = theme.clone();
+                    chip.bg(if active {
+                        theme.accent
+                    } else {
+                        theme.secondary
+                    })
+                })
+                .child(candidate.label())
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.sidebar_panel = candidate;
+                    cx.notify();
+                }))
+                .into_any_element();
+            chips.push(chip);
+        }
+        let body = match panel {
+            SidebarPanel::Explorer => self.sidebar_explorer_body(cx),
+            SidebarPanel::Documents => self.sidebar_documents_body(cx),
+            SidebarPanel::Bookmarks => self.sidebar_bookmarks_body(cx),
+        };
+        Some(
+            div()
+                .id("sidebar")
+                .w(px(280.))
+                .h_full()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .border_r_1()
+                .border_color(theme.border)
+                .bg(theme.background)
+                .child(
+                    div()
+                        .id("sidebar-header")
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_2()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(panel.label()),
+                        )
+                        .child(
+                            Button::new("sidebar-close")
+                                .label("×")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.sidebar_visible = false;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("sidebar-chips")
+                        .flex()
+                        .gap(px(4.))
+                        .px_2()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .children(chips),
+                )
+                .child(body)
+                .into_any_element(),
+        )
+    }
 
+    /// Brings a panel to the front of the sidebar, opening the column if
+    /// it was closed (View → Sidebar → panel entries).
+    fn show_sidebar_panel(&mut self, panel: SidebarPanel, cx: &mut Context<Self>) {
+        self.sidebar_panel = panel;
+        self.sidebar_visible = true;
+        cx.notify();
+    }
+
+    /// The Explorer body: the Folder as Workspace tree with its header
+    /// controls, or the empty note when no folder is open.
+    fn sidebar_explorer_body(&self, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        if self.workspace_visible && !self.workspace_roots.is_empty() {
+            let rows = self.workspace_tree_rows(cx);
+            div()
+                .id("sidebar-explorer")
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_2()
+                        .py_1()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme.muted)
+                                .child("Folder as Workspace"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap_1()
+                                .child(Button::new("workspace-add").label("Add").on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.open_workspace_root_prompt(window, cx);
+                                    }),
+                                ))
+                                .child(
+                                    Button::new("workspace-remove-all")
+                                        .label("Remove All")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.close_workspace(window, cx);
+                                        })),
+                                )
+                                .child(Button::new("workspace-refresh").label("Refresh").on_click(
+                                    cx.listener(|this, _, _window, cx| {
+                                        this.refresh_workspace(cx);
+                                    }),
+                                )),
+                        ),
+                )
+                .child(div().flex_1().min_h_0().child(rows))
+                .into_any_element()
+        } else {
+            div()
+                .id("sidebar-explorer-empty")
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .px(px(16.))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme.muted)
+                        .text_center()
+                        .line_height(px(18.))
+                        .child(
+                            "No workspace folder is open.\nFile → Open Folder as Workspace…\n\
+                             adds one here.",
+                        ),
+                )
+                .into_any_element()
+        }
+    }
+
+    /// The Documents body: one row per open tab — the file name, a dot
+    /// while modified, the language on the right — and a click switches to
+    /// the tab.
+    fn sidebar_documents_body(&self, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let weak_shell = cx.entity().downgrade();
+        let rows: Vec<AnyElement> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                let active = index == self.active;
+                let name = tab.display_name();
+                let modified = tab.modified;
+                let language = tab
+                    .language()
+                    .map(|choice| choice.label().to_string())
+                    .unwrap_or_default();
+                let weak = weak_shell.clone();
+                let row = div()
+                    .id(SharedString::from(format!("sidebar-doc-{index}")))
+                    .h(px(26.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px_2()
+                    .text_size(px(12.))
+                    .text_color(if active {
+                        theme.foreground
+                    } else {
+                        theme.muted
+                    });
+                let row = if active { row.bg(theme.secondary) } else { row };
+                row.hover(|row| {
+                    let theme = theme.clone();
+                    row.bg(theme.secondary)
+                })
+                .child(if active {
+                    div()
+                        .w(px(2.))
+                        .h(px(14.))
+                        .rounded_sm()
+                        .bg(theme.accent)
+                        .into_any_element()
+                } else {
+                    div().w(px(2.)).into_any_element()
+                })
+                .child(name)
+                .child(if modified {
+                    div()
+                        .id(SharedString::from(format!("sidebar-doc-dot-{index}")))
+                        .size(px(5.))
+                        .rounded(px(2.5))
+                        .bg(theme.accent)
+                        .into_any_element()
+                } else {
+                    div().into_any_element()
+                })
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(theme.muted)
+                        .child(language),
+                )
+                .on_click(move |_: &ClickEvent, window: &mut Window, app: &mut App| {
+                    weak.update(app, |shell, cx| {
+                        shell.switch_tab(index, window, cx);
+                    })
+                    .ok();
+                })
+                .into_any_element()
+            })
+            .collect();
+        div()
+            .id("sidebar-documents")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(div().flex().flex_col().py_1().children(rows))
+            .into_any_element()
+    }
+
+    /// The Bookmarks body: one row per bookmarked line of the active
+    /// document — the line number and the line's own text — and a click
+    /// puts the caret at the bookmark's line.
+    fn sidebar_bookmarks_body(&self, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let rope = self.editor().read(cx).text();
+        let weak_shell = cx.entity().downgrade();
+        let rows: Vec<AnyElement> =
+            self.tab()
+                .bookmarks
+                .iter()
+                .map(|marked| {
+                    let line = rope.byte_to_line_idx(marked.start, LineType::LF);
+                    let number = format!("{}", line + 1);
+                    let text: String = rope
+                        .line(line, LineType::LF)
+                        .to_string()
+                        .trim()
+                        .chars()
+                        .take(60)
+                        .collect();
+                    let offset = marked.start;
+                    let weak = weak_shell.clone();
+                    div()
+                        .id(SharedString::from(format!("sidebar-bkm-{line}")))
+                        .h(px(26.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .px_2()
+                        .text_size(px(12.))
+                        .hover(|row| {
+                            let theme = theme.clone();
+                            row.bg(theme.secondary)
+                        })
+                        .child(
+                            div()
+                                .w(px(30.))
+                                .flex_none()
+                                .text_size(px(10.5))
+                                .text_color(theme.accent)
+                                .child(number),
+                        )
+                        .child(div().flex_1().min_w_0().overflow_hidden().child(
+                            if text.is_empty() {
+                                SharedString::from("(empty line)")
+                            } else {
+                                SharedString::from(text)
+                            },
+                        ))
+                        .on_click(move |_: &ClickEvent, window: &mut Window, app: &mut App| {
+                            weak.update(app, |shell, cx| {
+                                shell.editor().update(cx, |state, cx| {
+                                    state.set_selected_range(offset..offset, cx);
+                                    state.focus(window, cx);
+                                });
+                                cx.notify();
+                            })
+                            .ok();
+                        })
+                        .into_any_element()
+                })
+                .collect();
+        if rows.is_empty() {
+            return div()
+                .id("sidebar-bookmarks-empty")
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .px(px(16.))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme.muted)
+                        .text_center()
+                        .line_height(px(18.))
+                        .child("No bookmarks.\nCtrl+F2 toggles one on the caret's line."),
+                )
+                .into_any_element();
+        }
+        div()
+            .id("sidebar-bookmarks")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(div().flex().flex_col().py_1().children(rows))
+            .into_any_element()
+    }
+
+    /// The Folder as Workspace tree with its file-open rows and the
+    /// per-row context menu.
+    fn workspace_tree_rows(&self, cx: &Context<Self>) -> impl IntoElement {
         // The row renderer must be 'static, and a `Context` is borrowed, so
         // the rows act on the shell through a downgraded handle; each file
         // row binds its own path, and folder rows keep the component's own
@@ -4335,59 +4759,9 @@ impl AppShell {
             .iter()
             .map(|root| root.path.clone())
             .collect();
-        let rows = rows.context_menu(move |_ix, entry, menu, _window, _menu_cx| {
+        rows.context_menu(move |_ix, entry, menu, _window, _menu_cx| {
             workspace_context_menu(shell_handle.clone(), &root_paths, entry, menu)
-        });
-
-        let panel =
-            div()
-                .id("workspace-panel")
-                .w(px(280.))
-                .h_full()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .border_r_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().background)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px_2()
-                        .py_1()
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child("Folder as Workspace"),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .gap_1()
-                                .child(Button::new("workspace-add").label("Add").on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.open_workspace_root_prompt(window, cx);
-                                    }),
-                                ))
-                                .child(
-                                    Button::new("workspace-remove-all")
-                                        .label("Remove All")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.close_workspace(window, cx);
-                                        })),
-                                )
-                                .child(Button::new("workspace-refresh").label("Refresh").on_click(
-                                    cx.listener(|this, _, _window, cx| {
-                                        this.refresh_workspace(cx);
-                                    }),
-                                )),
-                        ),
-                )
-                .child(div().flex_1().min_h_0().child(rows));
-        Some(panel.into_any_element())
+        })
     }
 
     /// The Function List panel, docked to the right of the editor,
@@ -11912,7 +12286,7 @@ impl Render for AppShell {
             }
         } else {
             let mut side_panels = Vec::new();
-            side_panels.extend(self.workspace_panel(cx));
+            side_panels.extend(self.sidebar(cx));
             side_panels.extend(self.function_list_panel(cx));
             let mut bottom = vec![self.status_bar(cx).into_any_element()];
             bottom.extend(self.find_results_panel(cx));
@@ -12257,6 +12631,19 @@ impl Render for AppShell {
             )
             .on_action(cx.listener(|this, _: &CloneToOtherView, window, cx| {
                 this.toggle_split_view(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
+                this.sidebar_visible = !this.sidebar_visible;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &SidebarExplorer, _, cx| {
+                this.show_sidebar_panel(SidebarPanel::Explorer, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SidebarDocuments, _, cx| {
+                this.show_sidebar_panel(SidebarPanel::Documents, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SidebarBookmarks, _, cx| {
+                this.show_sidebar_panel(SidebarPanel::Bookmarks, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenThemeGallery, window, cx| {
                 this.open_theme_gallery(window, cx)

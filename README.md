@@ -57,7 +57,7 @@ This roadmap tracks everything mature desktop editors offer, as an honest invent
 - [x] Open Containing Folder (reveals the saved file in Explorer, Finder, or the desktop file manager)
 - [x] Drag & drop files onto the window (each dropped file opens in its own tab; directories are skipped)
 - [x] Folder as Workspace (File → Open Folder as Workspace…: tree panel with multiple roots, add/remove/remove-all, click to open, copy path/file name, reveal in file manager, Find in Files pre-seed; the panel refreshes roots changed outside the editor and restores roots, expansion, and selection across sessions)
-- [ ] Workspace and project panels
+- [x] Sidebar panels (View → Sidebar: a switchable left column — Explorer (the Folder as Workspace tree, with an empty-state note while no folder is open), Documents (one row per open tab, modified dot and language label, a click switches tabs), and Bookmarks (one row per bookmarked line of the active document, its number and text, a click puts the caret on the line); panel chips switch bodies, the × closes the column, opening a workspace or restoring one brings the Explorer body forward)
 - [x] Read-only mode (Edit → Read-Only, per document, session-only)
 - [ ] Print and print preview (color printing, line numbers, header/footer options)
 - [ ] File association configuration
