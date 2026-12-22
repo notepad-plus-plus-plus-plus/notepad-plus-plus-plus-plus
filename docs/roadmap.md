@@ -1,5 +1,11 @@
 # Roadmap
 
+The strategic programme of record — the inspection of the mature
+reference libraries (uchardet, chardetng, encoding_rs), the target
+architecture and the phased work plan toward EncodeDetect 1.0 — is
+[`roadmap-strongest.md`](roadmap-strongest.md). This file tracks the
+near-term engineering backlog and the decisions made along the way.
+
 Prioritized by user value and measurable benefit. Compatibility (the
 `uchardet_*` interface and the bit-exact suites that protect it) is a
 constraint on all of this work, not a goal in itself — changes that
