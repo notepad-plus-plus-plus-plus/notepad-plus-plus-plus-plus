@@ -100,6 +100,14 @@ current known-misdetection set so any change is measured.
 
 ## API and integration
 
+- ~~Typed encoding registry (Phase 1 of the strategic roadmap)~~ —
+  **done (2026-12-23, v0.2.0)**: `Encoding`/`Family` (50 values,
+  `name()` = the exact compat strings), `for_label` WHATWG-style
+  label resolution (~220 labels, WHATWG + IANA + iconv factual data,
+  provenance in `THIRD-PARTY-NOTICES.md`), `Candidate::encoding` is
+  typed and `detect_encoding` returns `Encoding` (documented 0.x
+  breaking change; migration in `CHANGELOG.md`). C ABI and compat
+  behaviour byte-identical (differential suite green).
 - ~~`io::Read` adapter for streaming detection~~ — **done (2026-12)**:
   `detect_reader` (one-shot over any `Read`) and the `DetectingReader`
   adapter (detect the bytes read through it) landed in
@@ -111,6 +119,29 @@ current known-misdetection set so any change is measured.
 - Optional parallel processing: not justified — detection is
   CPU-bound per stream and already early-exits; parallelism belongs
   to the caller (detectors are `Send`).
+
+## `no_std` readiness audit (2026-12; input to Phase 7 of the
+strategic roadmap)
+
+Every `std::` / allocation surface in the engine crate
+(`crates/encode-detect/src`), with the planned replacement. The core
+detection modules (`sm.rs`, `chardist.rs`, `jpcntx.rs`,
+`lang_detect.rs`, `latin1.rs`, `data/`) and all `Debug`/`PartialEq`
+derives are already `core`-compatible (`mem::take` and
+`slice::from_ref` are `core` too). The remainder:
+
+| Use | Where | Plan |
+| --- | --- | --- |
+| `Vec` / `vec!` (group prober entries, activity bitsets, filter scratch, candidate lists, `detect()` return, code-point batches) | `sbcs.rs`, `mbcs.rs`, `esc.rs`, `universal.rs`, `prober.rs`, `lib.rs` | stays via `extern crate alloc` |
+| `HashMap<String, f32>` + `String` (`Detector` language weights) | `lib.rs` | replaced in Phase 6 by a fixed `(language-id, f32)` array bounded by the model set (also removes per-`weigh_language` allocation) |
+| `stream.rs` (`detect_reader`, `DetectingReader`, `io::Read` doc links) | `lib.rs` re-export, `stream.rs` | behind a default-on `std` feature in Phase 7; the engine core builds without it |
+| `DetectingReader`'s buffered `Read` plumbing | `stream.rs` | same as above |
+| CLI binary (`src/bin/encode-detect.rs`: `env`, `fs`, `io`, `process`) | binary target | always std — binaries are not part of the library's `no_std` surface |
+
+Net assessment: the engine is one Phase-6 swap (`HashMap` → fixed
+array) plus one feature gate (`stream.rs`) away from `#![no_std]` +
+`extern crate alloc`; nothing else in the detection core touches
+`std`.
 
 ## Non-goals
 

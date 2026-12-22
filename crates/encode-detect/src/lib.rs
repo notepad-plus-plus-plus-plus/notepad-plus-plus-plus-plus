@@ -15,17 +15,20 @@
 //! # Example
 //!
 //! ```
-//! use encode_detect::{detect, detect_encoding, Detector};
+//! use encode_detect::{Encoding, detect, detect_encoding, Detector};
 //!
-//! // One-shot detection: candidates sorted by descending confidence.
+//! // One-shot detection: candidates sorted by descending confidence,
+//! // with a typed encoding result.
 //! let candidates = detect("Утро в маленьком портовом городе".as_bytes());
-//! assert_eq!(candidates[0].encoding, "UTF-8");
+//! assert_eq!(candidates[0].encoding, Encoding::Utf8);
+//! // The compat name string of the typed result is the iconv name:
+//! assert_eq!(candidates[0].encoding.name(), "UTF-8");
 //! // Short samples can be ambiguous between related languages (here
 //! // Ukrainian narrowly beats Russian — exactly like the reference);
 //! // longer samples separate them.
 //! let long = "Утро в маленьком портовом городе начиналось тихо. \
 //!             Рыбаки проверяли сети, чинили лодки и спорили.";
-//! assert_eq!(detect_encoding(long.as_bytes()), Some("UTF-8"));
+//! assert_eq!(detect_encoding(long.as_bytes()), Some(Encoding::Utf8));
 //! let candidates = detect(long.as_bytes());
 //! assert_eq!(candidates[0].language, Some("ru"));
 //!
@@ -34,11 +37,14 @@
 //! d.feed(&[0xEF, 0xBB, 0xBF]);
 //! d.feed(b"hello");
 //! d.finish();
-//! assert_eq!(d.best().unwrap().encoding, "UTF-8");
+//! assert_eq!(d.best().unwrap().encoding, Encoding::Utf8);
 //! assert!((d.best().unwrap().confidence - 0.99).abs() < 1e-6);
 //!
 //! // Pure ASCII is reported as ASCII.
-//! assert_eq!(detect_encoding(b"plain text"), Some("ASCII"));
+//! assert_eq!(detect_encoding(b"plain text"), Some(Encoding::Ascii));
+//!
+//! // Labels (WHATWG-style aliases) resolve to typed values:
+//! assert_eq!(Encoding::for_label(b"koi8-r"), Some(Encoding::Koi8R));
 //! ```
 //!
 //! # API model
@@ -59,16 +65,18 @@
 //!   [`io::Read`](std::io::Read) adapter that detects the bytes read
 //!   through it.
 //!
-//! # Encoding names
+//! # Encoding results
 //!
-//! Names are iconv-compatible and match the established behaviour of
-//! this detector family exactly, including its long-standing quirks:
-//! UTF-16 and UTF-32 BOM results do not state endianness, the EUC-KR
-//! prober reports `UHC`, Big5 is `BIG5`, Shift-JIS is `SHIFT_JIS`,
-//! and BOM-less UTF-16/UTF-32 detection is not attempted beyond the
-//! high-byte heuristics (BOM-less UTF-16 Japanese text, for
-//! instance, legitimately detects as UTF-8 — a documented behaviour
-//! EncodeDetect preserves).
+//! Detection results carry a typed [`Encoding`] value; its
+//! [`name`](Encoding::name) is the iconv-compatible string (and the
+//! string the 0.1 API returned, quirks included: UTF-16 and UTF-32
+//! BOM results do not state endianness, the EUC-KR prober reports
+//! `UHC`, Big5 is `BIG5`, Shift-JIS is `SHIFT_JIS`, and BOM-less
+//! UTF-16/UTF-32 detection is not attempted beyond the high-byte
+//! heuristics — BOM-less UTF-16 Japanese text, for instance,
+//! legitimately detects as UTF-8, a documented behaviour EncodeDetect
+//! preserves). [`Encoding::for_label`] resolves WHATWG-style labels
+//! (aliases) to the same typed values.
 //!
 //! # Guarantees
 //!
@@ -95,6 +103,7 @@
 
 mod chardist;
 mod data;
+mod encoding;
 mod esc;
 mod jpcntx;
 mod lang_detect;
@@ -114,6 +123,7 @@ use std::collections::HashMap;
 use prober::Candidate as InternalCandidate;
 use universal::UniversalDetector;
 
+pub use encoding::{Encoding, Family};
 pub use stream::{DetectingReader, detect_reader};
 
 /// The EncodeDetect version this crate was built from
@@ -125,14 +135,32 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 ///
 /// Confidence is a relative score for ranking the candidates of one
 /// detection — not a calibrated probability.
+///
+/// The encoding is the typed [`Encoding`] value; its
+/// [`name`](Encoding::name) is the iconv-compatible string (and the
+/// string this field carried before 0.2 — `encoding.name()` is the
+/// one-line migration).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Candidate {
-    /// Iconv-compatible encoding name (e.g. `UTF-8`, `KOI8-R`, `SHIFT_JIS`).
-    pub encoding: &'static str,
+    /// The detected encoding (typed; `encoding.name()` gives the
+    /// iconv-compatible name string, e.g. `UTF-8`, `KOI8-R`,
+    /// `SHIFT_JIS`).
+    pub encoding: Encoding,
     /// ISO language code when the encoding implies one (`ru`, `zh`, ...).
     pub language: Option<&'static str>,
     /// Confidence between 0.0 and 1.0.
     pub confidence: f32,
+}
+
+impl Candidate {
+    /// The iconv-compatible name of this candidate's encoding —
+    /// `self.encoding.name()`. Every 0.1-era string comparison
+    /// (`candidate.encoding == "UTF-8"`) migrates to either a typed
+    /// comparison (`candidate.encoding == Encoding::Utf8`) or this
+    /// accessor.
+    pub fn encoding_name(&self) -> &'static str {
+        self.encoding.name()
+    }
 }
 
 /// An encoding detector. Feed bytes with [`feed`](Detector::feed),
@@ -190,11 +218,11 @@ impl Detector {
     /// Returns `&mut self` so feeds can be chained:
     ///
     /// ```
-    /// # use encode_detect::Detector;
+    /// # use encode_detect::{Detector, Encoding};
     /// let mut d = Detector::new();
     /// d.feed(b"hello ").feed(b"world");
     /// d.finish();
-    /// # assert_eq!(d.best().unwrap().encoding, "ASCII");
+    /// # assert_eq!(d.best().unwrap().encoding, Encoding::Ascii);
     /// ```
     ///
     /// Note: the byte order mark is only recognized when the **first
@@ -298,9 +326,15 @@ impl Detector {
     /// inserted after equal confidences (port of the reference's
     /// `HandleUniversalDetector::Report`).
     fn report(&mut self, cand: InternalCandidate) {
+        // Internal candidates carry the compat-name strings of the
+        // registry; the mapping is total and pinned by tests (the
+        // golden parity suite walks every name the engine emits over
+        // the whole corpus).
+        let encoding = Encoding::from_name(cand.encoding)
+            .expect("internal candidate name is in the encoding registry");
         for i in 0..self.candidates.len() {
             let c = &self.candidates[i];
-            if c.encoding == cand.encoding
+            if c.encoding == encoding
                 && c.language.is_some()
                 && cand.language.is_some()
                 && c.language == cand.language
@@ -317,7 +351,7 @@ impl Detector {
             .iter()
             .position(|c| c.confidence < cand.confidence);
         let new = Candidate {
-            encoding: cand.encoding,
+            encoding,
             language: cand.language,
             confidence: cand.confidence,
         };
@@ -368,7 +402,7 @@ pub fn detect(data: &[u8]) -> Vec<Candidate> {
 
 /// One-shot convenience: the encoding of the best candidate, or
 /// `None` when nothing was detected.
-pub fn detect_encoding(data: &[u8]) -> Option<&'static str> {
+pub fn detect_encoding(data: &[u8]) -> Option<Encoding> {
     detect(data).first().map(|c| c.encoding)
 }
 
@@ -378,16 +412,16 @@ mod tests {
 
     #[test]
     fn bom_shortcuts() {
-        assert_eq!(detect(b"\xEF\xBB\xBFhello")[0].encoding, "UTF-8");
-        assert_eq!(detect(b"\xFF\xFEh\x00i\x00")[0].encoding, "UTF-16");
-        assert_eq!(detect(b"\xFE\xFF\x00h\x00i")[0].encoding, "UTF-16");
+        assert_eq!(detect(b"\xEF\xBB\xBFhello")[0].encoding, Encoding::Utf8);
+        assert_eq!(detect(b"\xFF\xFEh\x00i\x00")[0].encoding, Encoding::Utf16);
+        assert_eq!(detect(b"\xFE\xFF\x00h\x00i")[0].encoding, Encoding::Utf16);
         assert_eq!(
             detect(b"\xFF\xFE\x00\x00h\x00\x00\x00")[0].encoding,
-            "UTF-32"
+            Encoding::Utf32
         );
         assert_eq!(
             detect(b"\x00\x00\xFE\xFF\x00\x00\x00h")[0].encoding,
-            "UTF-32"
+            Encoding::Utf32
         );
         // Confidence for BOM results is 0.99.
         assert!((detect(b"\xEF\xBB\xBFhello")[0].confidence - 0.99).abs() < 1e-6);
@@ -395,11 +429,11 @@ mod tests {
 
     #[test]
     fn ascii_and_nbsp() {
-        assert_eq!(detect(b"plain ascii text")[0].encoding, "ASCII");
+        assert_eq!(detect(b"plain ascii text")[0].encoding, Encoding::Ascii);
         // ASCII + NBSP is ISO-8859-1.
         assert_eq!(
             detect(b"text with nbsp\xA0inside")[0].encoding,
-            "ISO-8859-1"
+            Encoding::Iso8859_1
         );
     }
 
@@ -420,7 +454,7 @@ mod tests {
         d.feed(b"\xEF\xBB\xBF"); // BOM still recognized
         d.feed(b"x");
         d.finish();
-        assert_eq!(d.best().unwrap().encoding, "UTF-8");
+        assert_eq!(d.best().unwrap().encoding, Encoding::Utf8);
     }
 
     #[test]
@@ -428,7 +462,7 @@ mod tests {
         let mut d = Detector::new();
         d.feed(b"hello ").feed(b"world");
         d.finish();
-        assert_eq!(d.best().unwrap().encoding, "ASCII");
+        assert_eq!(d.best().unwrap().encoding, Encoding::Ascii);
     }
 
     #[test]
@@ -436,13 +470,13 @@ mod tests {
         let mut d = Detector::new();
         d.feed(b"\xEF\xBB\xBFx");
         d.finish();
-        assert_eq!(d.best().unwrap().encoding, "UTF-8");
+        assert_eq!(d.best().unwrap().encoding, Encoding::Utf8);
         d.reset();
         assert_eq!(d.n_candidates(), 0);
         assert!(d.best().is_none());
         d.feed(b"plain");
         d.finish();
-        assert_eq!(d.best().unwrap().encoding, "ASCII");
+        assert_eq!(d.best().unwrap().encoding, Encoding::Ascii);
     }
 
     #[test]
@@ -459,8 +493,8 @@ mod tests {
             d.feed(std::slice::from_ref(b));
         }
         d.finish();
-        assert_eq!(oneshot[0].encoding, "ASCII");
-        assert_eq!(d.best().unwrap().encoding, "ASCII");
+        assert_eq!(oneshot[0].encoding, Encoding::Ascii);
+        assert_eq!(d.best().unwrap().encoding, Encoding::Ascii);
 
         // Reference BOM quirk: the BOM is only recognized when the
         // first non-empty chunk is at least 3 bytes long. With a
@@ -473,14 +507,14 @@ mod tests {
         d.feed(&[0xBB, 0xBF, b'h']);
         d.feed(b"ello");
         d.finish();
-        assert_eq!(d.best().unwrap().encoding, "UTF-8");
+        assert_eq!(d.best().unwrap().encoding, Encoding::Utf8);
         assert!((d.best().unwrap().confidence - 0.413274).abs() < 1e-5);
 
         let mut d = Detector::new();
         d.feed(&[0xEF, 0xBB, 0xBF]);
         d.feed(b"hello");
         d.finish();
-        assert_eq!(d.best().unwrap().encoding, "UTF-8");
+        assert_eq!(d.best().unwrap().encoding, Encoding::Utf8);
         assert!((d.best().unwrap().confidence - 0.99).abs() < 1e-6);
     }
 
@@ -534,7 +568,7 @@ mod tests {
         for c in &candidates {
             assert!(c.confidence <= prev);
             assert!((0.0..=1.0).contains(&c.confidence));
-            assert!(!c.encoding.is_empty());
+            assert!(!c.encoding.name().is_empty());
             prev = c.confidence;
         }
     }

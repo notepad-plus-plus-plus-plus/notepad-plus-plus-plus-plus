@@ -517,7 +517,21 @@ regressed, and — where the phase is accuracy-relevant — the accuracy
 harness re-run and the delta recorded in `docs/accuracy.md`. "Closes"
 tags reference the gaps in §7.2 and the mission table in §1.
 
-### Phase 0 — hygiene and baselines (immediate)
+**Status (2026-12-23):** Phase 0 and Phase 1 landed in the 0.2.0
+change. Phase 0: the data-comment fix (with the roadmap commit), the
+binary-size baseline (in `docs/benchmarks.md`, restated at 0.2.0 with
+the registry's ~18 KiB), and the `no_std` readiness audit (in
+`docs/roadmap.md`). Phase 1: the typed registry is live —
+`Encoding`/`Family` with all 50 values, `name()` pinning every compat
+string, the label registry (`for_label` per the WHATWG algorithm,
+~220 labels from the WHATWG/IANA/iconv factual sources, deviations
+documented and test-pinned), `Candidate::encoding` is typed,
+`detect_encoding` returns `Encoding`; label provenance is recorded in
+`THIRD-PARTY-NOTICES.md`; the full suite and the differential ABI
+oracle (383,182 lines, zero differences at the pinned revision) are
+green; zero new dependencies. Phases 2–9 remain ahead.
+
+### Phase 0 — hygiene and baselines (immediate; landed 2026-12)
 
 | Task | Detail |
 | --- | --- |
@@ -525,7 +539,7 @@ tags reference the gaps in §7.2 and the mission table in §1.
 | Binary-size and feature baseline | Measure the engine's compiled size today (release, LTO) per crate; record in `docs/benchmarks.md` so Phase 6/7 changes have a baseline. |
 | `no_std` readiness audit | List every `std::` use in the engine (`HashMap` weights, `io` adapters, formatting) with a planned replacement — input to Phase 7. |
 
-### Phase 1 — the typed encoding registry (closes #1 typed results)
+### Phase 1 — the typed encoding registry (closes #1 typed results; landed 2026-12, v0.2.0)
 
 | Task | Detail |
 | --- | --- |

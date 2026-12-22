@@ -87,7 +87,7 @@ fn detect_file(
     if verbose {
         println!();
         for cand in detector.candidates() {
-            let enc = cand.encoding;
+            let enc = cand.encoding.name();
             let conf = cand.confidence;
             match cand.language {
                 Some(lang) => println!("\t{enc} / {lang} ({conf:.6})"),
@@ -100,11 +100,9 @@ fn detect_file(
             _ => println!("unknown"),
         }
     } else {
-        let cs = detector.best().map(|c| c.encoding).unwrap_or("");
-        if cs.is_empty() {
-            println!("unknown");
-        } else {
-            println!("{cs}");
+        match detector.best().map(|c| c.encoding) {
+            Some(enc) => println!("{}", enc.name()),
+            None => println!("unknown"),
         }
     }
     0

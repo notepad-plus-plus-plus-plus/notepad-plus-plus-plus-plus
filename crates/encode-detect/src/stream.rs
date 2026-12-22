@@ -43,7 +43,7 @@ const READ_CHUNK: usize = 64 * 1024;
 ///
 /// let text = "Утро в маленьком портовом городе".as_bytes().to_vec();
 /// let candidates = detect_reader(std::io::Cursor::new(text)).unwrap();
-/// assert_eq!(candidates[0].encoding, "UTF-8");
+/// assert_eq!(candidates[0].encoding, encode_detect::Encoding::Utf8);
 ///
 /// // An empty source behaves like detect(&[]): nothing detected.
 /// let empty = detect_reader(std::io::Cursor::new(Vec::new())).unwrap();
@@ -89,7 +89,7 @@ pub fn detect_reader<R: Read>(mut reader: R) -> io::Result<Vec<Candidate>> {
 /// let mut bytes = Vec::new();
 /// reader.read_to_end(&mut bytes).unwrap();
 /// reader.finish();
-/// assert_eq!(reader.best().unwrap().encoding, "UTF-8");
+/// assert_eq!(reader.best().unwrap().encoding, encode_detect::Encoding::Utf8);
 /// ```
 pub struct DetectingReader<R> {
     inner: R,
@@ -188,17 +188,17 @@ mod tests {
         let oneshot = detect(KOI8_R);
         assert!(!streamed.is_empty());
         assert_eq!(streamed, oneshot);
-        assert_eq!(streamed[0].encoding, "KOI8-R");
+        assert_eq!(streamed[0].encoding, crate::Encoding::Koi8R);
     }
 
     #[test]
     fn detect_reader_utf8_and_bom() {
         let candidates = detect_reader(Cursor::new(RU_UTF8.to_vec())).unwrap();
-        assert_eq!(candidates[0].encoding, "UTF-8");
+        assert_eq!(candidates[0].encoding, crate::Encoding::Utf8);
 
         let bom = b"\xEF\xBB\xBFhello".to_vec();
         let candidates = detect_reader(Cursor::new(bom)).unwrap();
-        assert_eq!(candidates[0].encoding, "UTF-8");
+        assert_eq!(candidates[0].encoding, crate::Encoding::Utf8);
         assert!((candidates[0].confidence - 0.99).abs() < 1e-6);
     }
 
@@ -243,7 +243,7 @@ mod tests {
         // read_to_end grows its buffer, so the multi-chunk confidences
         // legitimately differ from the one-shot feed (documented); the
         // top answer does not.
-        assert_eq!(reader.best().unwrap().encoding, "KOI8-R");
+        assert_eq!(reader.best().unwrap().encoding, crate::Encoding::Koi8R);
         assert_eq!(reader.best().unwrap().language, Some("ru"));
         assert_eq!(reader.best().unwrap().encoding, detect(KOI8_R)[0].encoding);
     }
@@ -254,13 +254,13 @@ mod tests {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).unwrap();
         reader.finish();
-        assert_eq!(reader.best().unwrap().encoding, "UTF-8");
+        assert_eq!(reader.best().unwrap().encoding, crate::Encoding::Utf8);
 
         let mut reader = DetectingReader::new(Cursor::new(b"plain text".to_vec()));
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).unwrap();
         reader.finish();
-        assert_eq!(reader.best().unwrap().encoding, "ASCII");
+        assert_eq!(reader.best().unwrap().encoding, crate::Encoding::Ascii);
     }
 
     #[test]
@@ -271,7 +271,7 @@ mod tests {
         let mut piece = [0u8; 2];
         while reader.read(&mut piece).unwrap() != 0 {}
         reader.finish();
-        assert_eq!(reader.best().unwrap().encoding, "ASCII");
+        assert_eq!(reader.best().unwrap().encoding, crate::Encoding::Ascii);
     }
 
     #[test]
@@ -314,7 +314,7 @@ mod tests {
         }
         assert_eq!(sizes, vec![0, 0, 0, 8, 8, 0]);
         reader.finish();
-        assert_eq!(reader.best().unwrap().encoding, "ASCII");
+        assert_eq!(reader.best().unwrap().encoding, crate::Encoding::Ascii);
     }
 
     #[test]

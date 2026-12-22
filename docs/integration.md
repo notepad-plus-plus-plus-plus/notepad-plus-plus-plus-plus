@@ -83,11 +83,15 @@ std::unique_ptr<textdetect, Free> td(textdetect_new());
 ## From Rust
 
 ```rust
-use encode_detect::{detect, detect_encoding, Detector};
+use encode_detect::{detect, detect_encoding, Encoding, Detector};
 
 // One-shot:
 let candidates = detect(bytes);              // Vec<Candidate>, ranked
-let top = detect_encoding(bytes);            // Option<&'static str>
+let top = detect_encoding(bytes);            // Option<Encoding>, typed
+let name = top.map(Encoding::name);          // Option<&'static str> — iconv name
+
+// Labels (WHATWG-style aliases) resolve to the typed values:
+let enc = Encoding::for_label(b"koi8-r");    // Some(Encoding::Koi8R)
 
 // Incremental:
 let mut d = Detector::new();

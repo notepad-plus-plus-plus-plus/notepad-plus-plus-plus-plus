@@ -24,7 +24,7 @@ fn top_of(data: &[u8], chunk: usize) -> Option<String> {
         d.feed(c);
     }
     d.finish();
-    d.best().map(|c| c.encoding.to_string())
+    d.best().map(|c| c.encoding.name().to_string())
 }
 
 #[test]
@@ -95,7 +95,10 @@ fn byte_at_a_time_matches_whole_buffer_for_long_input() {
         d.feed(std::slice::from_ref(b));
     }
     d.finish();
-    assert_eq!(d.best().map(|c| c.encoding), Some("UTF-8"));
+    assert_eq!(
+        d.best().map(|c| c.encoding),
+        Some(encode_detect::Encoding::Utf8)
+    );
 }
 
 #[test]
@@ -135,7 +138,10 @@ fn long_stream_keeps_state_bounded() {
     // The finalized candidate list stays small regardless of stream
     // length (dedup by encoding+language, bounded prober count).
     assert!(d.n_candidates() <= 64, "candidate list grew unboundedly");
-    assert_eq!(d.best().map(|c| c.encoding), Some("KOI8-R"));
+    assert_eq!(
+        d.best().map(|c| c.encoding),
+        Some(encode_detect::Encoding::Koi8R)
+    );
 
     // And the same stream again through a fresh detector: identical.
     let mut e = Detector::new();

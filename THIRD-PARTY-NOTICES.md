@@ -19,13 +19,14 @@ whole.
 | Detection data tables (numeric ports) | `crates/encode-detect/src/data/**` | MPL-1.1 |
 | Verbatim compatibility header | `include/uchardet.h` | Mozilla tri-license, upstream notice preserved in the file |
 | Test corpus | `crates/encode-detect/tests/corpus/**` | MPL-1.1 |
+| Encoding label data (factual data) | `crates/encode-detect/src/encoding.rs` (label tables only) | factual data, permissive sources — see §4 |
 
 The Mozilla Public License 1.1 text is in
 [LICENSE-MPL-1.1](LICENSE-MPL-1.1).
 
 ## Source of the third-party material
 
-The three categories above originate from the uchardet project
+The first three categories above originate from the uchardet project
 (<https://gitlab.freedesktop.org/uchardet/uchardet>, pinned revision
 `06029ec3340cdf6bf9a6a537dafb3f39eda0560e`), which itself derives
 from the Mozilla Universal Charset Detector. Upstream's source files
@@ -78,6 +79,35 @@ The 158 files are byte-identical copies of upstream's `test/` data at
 the pinned revision. They are redistributed under the MPL 1.1 branch
 of upstream's tri-license with the attribution above. See
 [`crates/encode-detect/tests/CORPUS-PROVENANCE.md`](crates/encode-detect/tests/CORPUS-PROVENANCE.md).
+
+### 4. Encoding label data — `crates/encode-detect/src/encoding.rs`
+
+The label tables (the `LABELS` and `ENCODINGS` static data of the typed
+encoding registry) are **factual data** assembled from public,
+permissively-usable sources; no code was copied from any of them:
+
+* the WHATWG Encoding Standard's machine-readable label list
+  (<https://encoding.spec.whatwg.org/encodings.json>) for the
+  encodings EncodeDetect shares with the WHATWG registry (verified
+  against the file as of 2026-12; the label list is published factual
+  data),
+* the IANA Charset Registry
+  (<https://www.iana.org/assignments/character-sets/>) for the
+  preferred names and aliases of the encodings the WHATWG registry
+  does not carry (EUC-TW, Johab, VISCII, the Georgian charsets, the
+  IBM code pages, HZ-GB-2312, ISO-2022-CN/-KR),
+* glibc's iconv alias table (public documentation of de-facto alias
+  spellings) for spellings the registries don't fix, e.g.
+  `mac-centraleurope`, `cp1361`.
+
+Factual data (names and aliases of encodings) is not copyrightable
+subject matter in these sources to the extent it is standard
+nomenclature; the tables are included here as original selection and
+arrangement in an original Rust registry. The label sets were
+additionally filtered by first-party editorial decisions (the
+WHATWG-fold deviations documented in the module): labels are only
+carried where they unambiguously resolve to the detector's result
+values.
 
 ## About the engine
 

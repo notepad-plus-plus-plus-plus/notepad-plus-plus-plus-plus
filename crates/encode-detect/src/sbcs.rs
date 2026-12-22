@@ -733,6 +733,30 @@ mod tests {
     }
 
     #[test]
+    fn every_model_charset_name_is_a_registered_encoding() {
+        // The public API converts internal candidates to the typed
+        // registry by compat name; every name any prober can emit
+        // must therefore resolve. This walks all 122 group entries
+        // (120 single-byte models + the Hebrew logical/visual pair)
+        // so the conversion in `lib::report` is total by proof,
+        // not assumption.
+        let g = SbcsGroupProber::new();
+        for entry in &g.entries {
+            if let GroupEntry::Model(p) = entry {
+                let name = p.charset_name();
+                assert!(
+                    crate::Encoding::from_name(name).is_some(),
+                    "charset name {name} is missing from the encoding registry"
+                );
+            }
+        }
+        // The Hebrew prober decides between these two names at
+        // finish time; both must resolve too.
+        assert!(crate::Encoding::from_name("WINDOWS-1255").is_some());
+        assert!(crate::Encoding::from_name("ISO-8859-8").is_some());
+    }
+
+    #[test]
     fn hebrew_final_letter_decision() {
         let mut h = HebrewProber::new(0, 0);
         // Word ending with a final letter (logical).

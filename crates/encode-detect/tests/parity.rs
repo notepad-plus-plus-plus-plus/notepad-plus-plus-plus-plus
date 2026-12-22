@@ -24,7 +24,7 @@ fn detect_file(path: &str) -> Vec<(String, Option<String>, f32)> {
         .iter()
         .map(|c| {
             (
-                c.encoding.to_string(),
+                c.encoding.name().to_string(),
                 c.language.map(|l| l.to_string()),
                 c.confidence,
             )

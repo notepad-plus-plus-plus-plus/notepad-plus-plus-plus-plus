@@ -76,7 +76,7 @@ fn run_scheduled(data: &[u8], schedule: &[usize]) -> Vec<(String, Option<String>
         .iter()
         .map(|c| {
             (
-                c.encoding.to_string(),
+                c.encoding.name().to_string(),
                 c.language.map(|l| l.to_string()),
                 c.confidence,
             )
@@ -138,7 +138,7 @@ fn reset_restores_fresh_state() {
                 .iter()
                 .map(|c| {
                     (
-                        c.encoding.to_string(),
+                        c.encoding.name().to_string(),
                         c.language.map(|l| l.to_string()),
                         c.confidence,
                     )
@@ -153,7 +153,7 @@ fn reset_restores_fresh_state() {
                 .iter()
                 .map(|c| {
                     (
-                        c.encoding.to_string(),
+                        c.encoding.name().to_string(),
                         c.language.map(|l| l.to_string()),
                         c.confidence,
                     )
@@ -190,7 +190,7 @@ fn independent_instances_do_not_interfere() {
         assert_eq!(d.n_candidates(), isolated.len());
         for (j, item) in isolated.iter().enumerate() {
             let c = &d.candidates()[j];
-            assert_eq!(c.encoding, item.0);
+            assert_eq!(c.encoding.name(), item.0);
             assert_eq!(c.language, item.1.as_deref());
             assert_eq!(c.confidence.to_bits(), item.2.to_bits());
         }
@@ -222,7 +222,7 @@ fn concurrent_detectors_on_threads() {
                     .iter()
                     .map(|c| {
                         (
-                            c.encoding.to_string(),
+                            c.encoding.name().to_string(),
                             c.language.map(|l| l.to_string()),
                             c.confidence.to_bits(),
                         )
@@ -253,7 +253,7 @@ fn chunking_never_changes_the_ascii_family_decision() {
             let oneshot = detect(&data);
             let pieced = run_scheduled(&data, &[1]);
             assert_eq!(
-                oneshot.first().map(|c| c.encoding),
+                oneshot.first().map(|c| c.encoding.name()),
                 pieced.first().map(|c| c.0.as_str()),
                 "ASCII decision must be chunk independent"
             );

@@ -13,7 +13,7 @@
 //!    truncation — the detector must stay deterministic, panic-free
 //!    and produce defined results.
 
-use encode_detect::{Detector, detect, detect_encoding};
+use encode_detect::{Detector, Encoding, detect, detect_encoding};
 
 // ---------------------------------------------------------------------------
 // Layer 1: independent Unicode samples
@@ -155,11 +155,18 @@ fn unicode_samples_detect_as_utf8_with_language() {
             .first()
             .unwrap_or_else(|| panic!("no candidates for {}", s.language));
         // English prose is pure ASCII, which is its own answer here.
-        let expected = if s.language == "en" { "ASCII" } else { "UTF-8" };
+        let expected = if s.language == "en" {
+            Encoding::Ascii
+        } else {
+            Encoding::Utf8
+        };
         assert_eq!(
-            top.encoding, expected,
-            "language {}: expected {expected} on top, got {}",
-            s.language, top.encoding
+            top.encoding,
+            expected,
+            "language {}: expected {} on top, got {}",
+            s.language,
+            expected.name(),
+            top.encoding.name()
         );
         if s.language == "en" {
             continue;
@@ -191,13 +198,23 @@ fn bom_forms_are_detected_exactly() {
         for u in &units {
             le.extend_from_slice(&u.to_le_bytes());
         }
-        assert_eq!(detect_encoding(&le), Some("UTF-16"), "{} LE", s.language);
+        assert_eq!(
+            detect_encoding(&le),
+            Some(Encoding::Utf16),
+            "{} LE",
+            s.language
+        );
 
         let mut be = vec![0xFE, 0xFF];
         for u in &units {
             be.extend_from_slice(&u.to_be_bytes());
         }
-        assert_eq!(detect_encoding(&be), Some("UTF-16"), "{} BE", s.language);
+        assert_eq!(
+            detect_encoding(&be),
+            Some(Encoding::Utf16),
+            "{} BE",
+            s.language
+        );
 
         // UTF-32 LE/BE with BOM.
         let mut le32 = vec![0xFF, 0xFE, 0x00, 0x00];
@@ -206,7 +223,7 @@ fn bom_forms_are_detected_exactly() {
         }
         assert_eq!(
             detect_encoding(&le32),
-            Some("UTF-32"),
+            Some(Encoding::Utf32),
             "{} UTF-32 LE",
             s.language
         );
@@ -217,7 +234,7 @@ fn bom_forms_are_detected_exactly() {
         }
         assert_eq!(
             detect_encoding(&be32),
-            Some("UTF-32"),
+            Some(Encoding::Utf32),
             "{} UTF-32 BE",
             s.language
         );
@@ -232,7 +249,7 @@ fn mixed_script_text_detects_utf8() {
         SAMPLES.iter().find(|s| s.language == "ja").unwrap().text,
         SAMPLES.iter().find(|s| s.language == "tr").unwrap().text,
     );
-    assert_eq!(detect_encoding(mixed.as_bytes()), Some("UTF-8"));
+    assert_eq!(detect_encoding(mixed.as_bytes()), Some(Encoding::Utf8));
 }
 
 #[test]
@@ -249,17 +266,28 @@ fn cyrillic_prefixed_mixed_text_pins_the_family_shortcut() {
     );
     let enc = detect_encoding(mixed.as_bytes()).unwrap();
     assert!(
-        ["UTF-8", "IBM866", "KOI8-R", "WINDOWS-1251", "ISO-8859-5"].contains(&enc),
-        "unexpected answer {enc} for Cyrillic-prefixed mixed text"
+        [
+            Encoding::Utf8,
+            Encoding::Ibm866,
+            Encoding::Koi8R,
+            Encoding::Windows1251,
+            Encoding::Iso8859_5
+        ]
+        .contains(&enc),
+        "unexpected answer {} for Cyrillic-prefixed mixed text",
+        enc.name()
     );
 }
 
 #[test]
 fn ascii_is_ascii_and_nbsp_is_latin1() {
-    assert_eq!(detect_encoding(b"plain english text only"), Some("ASCII"));
+    assert_eq!(
+        detect_encoding(b"plain english text only"),
+        Some(Encoding::Ascii)
+    );
     assert_eq!(
         detect_encoding(b"text with nbsp\xA0inside"),
-        Some("ISO-8859-1")
+        Some(Encoding::Iso8859_1)
     );
 }
 
@@ -332,7 +360,7 @@ fn labelled_corpus_top1_accuracy() {
                 continue; // not detectable in principle
             };
             let data = std::fs::read(&path).unwrap();
-            let detected = detect_encoding(&data).unwrap_or("<none>");
+            let detected = detect_encoding(&data).map(|e| e.name()).unwrap_or("<none>");
 
             checked += 1;
             if detected.eq_ignore_ascii_case(&label) {
@@ -387,9 +415,10 @@ fn short_texts_stay_in_the_right_family() {
     for (lang, text, ok) in cases {
         let top =
             detect_encoding(text.as_bytes()).unwrap_or_else(|| panic!("{lang}: no detection"));
+        let top_name = top.name();
         assert!(
-            ok.contains(&top),
-            "{lang}: top answer {top} not in the acceptable set {ok:?}"
+            ok.contains(&top_name),
+            "{lang}: top answer {top_name} not in the acceptable set {ok:?}"
         );
     }
 }
@@ -401,7 +430,7 @@ fn ambiguous_cyrillic_lists_the_family() {
     let short = "море і сонце";
     let candidates = detect(short.as_bytes());
     assert!(!candidates.is_empty());
-    assert_eq!(candidates[0].encoding, "UTF-8");
+    assert_eq!(candidates[0].encoding, Encoding::Utf8);
     let langs: Vec<Option<&str>> = candidates.iter().map(|c| c.language).collect();
     assert!(
         langs.contains(&Some("uk")) || langs.contains(&Some("ru")),
@@ -450,7 +479,7 @@ fn corrupted_multibyte_input_is_handled_deterministically() {
 fn empty_and_tiny_inputs() {
     assert!(detect(&[]).is_empty());
     // One ASCII byte is still ASCII.
-    assert_eq!(detect_encoding(b"a"), Some("ASCII"));
+    assert_eq!(detect_encoding(b"a"), Some(Encoding::Ascii));
     // Whatever the answer for BOM fragments, it must be stable.
     assert_eq!(detect(&[0xEF]), detect(&[0xEF]));
     assert_eq!(detect(&[0xEF, 0xBB]), detect(&[0xEF, 0xBB]));

@@ -154,6 +154,39 @@ moot: the reference walks every byte (≈870 MB/s on 2 MB UTF-8) while
 EncodeDetect's classification shortcut and early exits make the same
 detection cost a fixed ~120 µs (see above).
 
+## Binary size
+
+Baseline recorded 2026-12 (rustc 1.100.1, `x86_64-unknown-linux-gnu`,
+workspace release profile = thin LTO) so that the Phase 6/7 size work
+(no_std, fixed-capacity state) has a fixed reference. Reproduce with
+`cargo build --release --workspace`, then `strip` a copy of the `.so`.
+
+| Artifact | Size (0.1.0) | Size (0.2.0, typed registry) | Notes |
+| --- | --- | --- | --- |
+| engine `encode-detect` rlib as built | 1,207,938 B | 1,398,428 B | link input; includes metadata, not shipped |
+| engine in a minimal consumer binary | 277,360 B | 295,256 B | fat-LTO A/B probe (below); the footprint a Rust user pays |
+| `libtextdetect.so` | 749,592 / 594,272 B | 801,864 / 612,216 B | unstripped / stripped; `.text` 279,990, `.rodata` 222,569 |
+| `libuchardet.so` | 748,296 / 593,600 B | 800,552 / 611,528 B | same engine, 12 compat symbols instead |
+| `libtextdetect.a` / `libuchardet.a` | 9,111,390 / 9,109,694 B | 9,227,664 / 9,225,966 B | static archives as produced; consumers link only what they reference |
+
+The 0.2 column adds the typed encoding registry (~18 KiB linked: the
+label table and per-value data). The engine-in-binary number comes
+from an A/B pair of minimal `panic = "abort"`, fat-LTO,
+`codegen-units = 1`, stripped binaries — one empty, one exercising
+`detect()` plus the `Detector` `feed`/`finish`/`best` surface:
+584,896 − 289,640 = 295,256 B (~288 KiB).
+
+Attribution: `.rodata` (~222.5 KiB) is ~36% of the stripped `.so` and
+is dominated by the model tables — largest read-only symbols
+(`nm -S --size-sort`): `JOHAB_TO_EUCKR_ORDER` 22,344 B,
+`EUCTW_CHAR_TO_FREQ_ORDER` 10,752 B, `JIS_CHAR_TO_FREQ_ORDER` 8,736 B,
+`VIETNAMESE_LANG_MODEL` 8,836 B, `GB2312_CHAR_TO_FREQ_ORDER` 7,520 B,
+`HINDI_LANG_MODEL` 6,889 B, `JP2_CHAR_CONTEXT` 6,889 B, plus the 120
+single-byte sequence models. This is the deliberate breadth trade
+recorded in the strategic roadmap; the unstripped `.so` also carries the
+std backtrace machinery that a `panic = "abort"` consumer never pays
+for.
+
 ## Reading the numbers honestly
 
 - Throughput figures for encodings that stop early (UTF-8, ISO-2022,

@@ -6,7 +6,7 @@
 //! in safe Rust; the *behavioural* guarantees they established are
 //! asserted here.
 
-use encode_detect::{Detector, detect};
+use encode_detect::{Detector, Encoding, detect};
 
 // 256d195 (2015): get_charset never fails, "" on no detection.
 #[test]
@@ -28,7 +28,7 @@ fn no_detection_returns_empty_charset() {
                 let mut d = Detector::new();
                 d.feed(&garbage);
                 d.finish();
-                d.best().map(|c| c.encoding).unwrap_or("")
+                d.best().map(|c| c.encoding.name()).unwrap_or("")
             },
             ""
         );
@@ -38,17 +38,20 @@ fn no_detection_returns_empty_charset() {
 // 0289c2a (2015): ASCII is distinguished from detection failure.
 #[test]
 fn ascii_is_reported_as_ascii() {
-    assert_eq!(detect(b"just plain text\n")[0].encoding, "ASCII");
+    assert_eq!(detect(b"just plain text\n")[0].encoding, Encoding::Ascii);
     assert!((detect(b"just plain text\n")[0].confidence - 0.99).abs() < 1e-6);
 }
 
 // 4c8316f (2015): nearly-ASCII text with NBSP is ISO-8859-1, not ASCII.
 #[test]
 fn nbsp_makes_iso_8859_1() {
-    assert_eq!(detect(b"a\xA0b\xA0c")[0].encoding, "ISO-8859-1");
+    assert_eq!(detect(b"a\xA0b\xA0c")[0].encoding, Encoding::Iso8859_1);
     // ...but a genuine high byte overrides the NBSP rule (verified
     // against upstream: this input reports WINDOWS-1250/ro).
-    assert_eq!(detect(b"a\xA0b\xC3\xA9c")[0].encoding, "WINDOWS-1250");
+    assert_eq!(
+        detect(b"a\xA0b\xC3\xA9c")[0].encoding,
+        Encoding::Windows1250
+    );
 }
 
 // e5234d6 (2015): UTF-16/UTF-32 results do not state endianness.
@@ -61,7 +64,7 @@ fn utf16_utf32_names_have_no_endianness() {
         (&b"\xFF\xFE\x00\x00h\x00\x00\x00"[..], "UTF-32"),
     ] {
         let cands = detect(data);
-        assert_eq!(cands[0].encoding, expected, "for {data:?}");
+        assert_eq!(cands[0].encoding.name(), expected, "for {data:?}");
     }
 }
 
@@ -78,7 +81,7 @@ fn names_are_iconv_compatible() {
         ("ka/georgian-academy.txt", "GEORGIAN-ACADEMY"),
     ] {
         let data = std::fs::read(format!("{manifest}/{file}")).unwrap();
-        assert_eq!(detect(&data)[0].encoding, expected, "for {file}");
+        assert_eq!(detect(&data)[0].encoding.name(), expected, "for {file}");
     }
 }
 
@@ -87,7 +90,7 @@ fn names_are_iconv_compatible() {
 fn euc_kr_reports_uhc() {
     let manifest = env!("CARGO_MANIFEST_DIR").to_string() + "/tests/corpus";
     let data = std::fs::read(format!("{manifest}/ko/uhc.smi")).unwrap();
-    assert_eq!(detect(&data)[0].encoding, "UHC");
+    assert_eq!(detect(&data)[0].encoding, Encoding::Uhc);
 }
 
 // 98bf4d7 (2017), bug 101204: results do not depend on chunking for the
@@ -120,7 +123,7 @@ fn zero_length_calls_are_noops() {
     d.feed(b"text");
     d.feed(b"");
     d.finish();
-    assert_eq!(d.best().unwrap().encoding, "UTF-8");
+    assert_eq!(d.best().unwrap().encoding, Encoding::Utf8);
     assert!((d.best().unwrap().confidence - 0.99).abs() < 1e-6);
 }
 
@@ -135,7 +138,7 @@ fn bom_requires_three_byte_first_chunk() {
     d.feed(&[0xBB, 0xBF, b'h']);
     d.feed(b"ello");
     d.finish();
-    assert_eq!(d.best().unwrap().encoding, "UTF-8");
+    assert_eq!(d.best().unwrap().encoding, Encoding::Utf8);
     assert!(
         (d.best().unwrap().confidence - 0.413274).abs() < 1e-5,
         "not the BOM shortcut"
@@ -147,7 +150,7 @@ fn bom_requires_three_byte_first_chunk() {
     d.feed(&[0xFF, 0xFE, 0x00]);
     d.feed(&[0x00, b'h', 0x00, 0x00, 0x00]);
     d.finish();
-    assert_eq!(d.best().unwrap().encoding, "UTF-16");
+    assert_eq!(d.best().unwrap().encoding, Encoding::Utf16);
 }
 
 // 5ef6016 (2015): control characters stop single-byte detection early
@@ -161,7 +164,7 @@ fn illegal_codepoints_reject_sb_prober() {
     data.extend_from_slice(&[0x81, 0x8D, 0x8F, 0x90, 0x9D]);
     let cands = detect(&data);
     if let Some(first) = cands.first() {
-        assert_ne!(first.encoding, "WINDOWS-1252");
+        assert_ne!(first.encoding, Encoding::Windows1252);
     }
 }
 
@@ -178,7 +181,7 @@ fn long_single_language_run_flushes_codepoints() {
         data.extend_from_slice(word.as_bytes());
     }
     let cands = detect(&data);
-    assert_eq!(cands[0].encoding, "UTF-8");
+    assert_eq!(cands[0].encoding, Encoding::Utf8);
     assert_eq!(cands[0].language, Some("ru"));
     assert!(cands[0].confidence > 0.9);
 }
@@ -191,7 +194,7 @@ fn long_inputs_hit_shortcut_paths() {
                     Рыбаки проверяли сети, чинили лодки и спорили. ";
     let data = sentence.repeat(120).into_bytes();
     let cands = detect(&data);
-    assert_eq!(cands[0].encoding, "UTF-8");
+    assert_eq!(cands[0].encoding, Encoding::Utf8);
     assert_eq!(cands[0].language, Some("ru"));
     assert!((cands[0].confidence - 0.972013).abs() < 1e-5);
 }
@@ -227,7 +230,7 @@ fn long_final_high_byte_run_does_not_corrupt_state() {
     d.finish();
     assert_eq!(oneshot[0].encoding, d.best().unwrap().encoding);
     assert!((oneshot[0].confidence - d.best().unwrap().confidence).abs() < 1e-6);
-    assert_eq!(oneshot[0].encoding, "UTF-8");
+    assert_eq!(oneshot[0].encoding, Encoding::Utf8);
     assert_eq!(oneshot[0].language, Some("ru"));
     assert!((oneshot[0].confidence - 0.972013).abs() < 1e-5);
 }
@@ -266,14 +269,14 @@ fn escape_charsets_win_immediately() {
     ] {
         let data = std::fs::read(format!("{manifest}/{file}")).unwrap();
         let cands = detect(&data);
-        assert_eq!(cands[0].encoding, expected, "for {file}");
+        assert_eq!(cands[0].encoding.name(), expected, "for {file}");
         assert_eq!(cands[0].language, lang);
         assert!((cands[0].confidence - 0.99).abs() < 1e-6);
     }
     // HZ-GB-2312 via the "~{" opener.
     let hz = b"~{<:Ky2;S{#,NpJ)l6HK!#~}ascii~{;X5=VPND~}";
     let cands = detect(hz);
-    assert_eq!(cands[0].encoding, "HZ-GB-2312");
+    assert_eq!(cands[0].encoding, Encoding::HzGb2312);
 }
 
 // cec8817 (2022): the new Big5 prober rejects invalid bytes outright and
@@ -285,7 +288,7 @@ fn big5_rejects_invalid_bytes() {
     data.push(0x7F);
     let cands = detect(&data);
     if let Some(first) = cands.first() {
-        assert_ne!(first.encoding, "BIG5");
+        assert_ne!(first.encoding, Encoding::Big5);
     }
 }
 
@@ -296,7 +299,7 @@ fn esc_prober_reports_language() {
     d.feed(b"\x1b$B");
     d.feed("$BK\\$J8l(B".as_bytes());
     d.finish();
-    assert_eq!(d.best().unwrap().encoding, "ISO-2022-JP");
+    assert_eq!(d.best().unwrap().encoding, Encoding::Iso2022Jp);
     assert_eq!(d.best().unwrap().language, Some("ja"));
 }
 
@@ -307,9 +310,9 @@ fn reset_clears_shortcut() {
     let mut d = Detector::new();
     d.feed(b"\xEF\xBB\xBFutf8 bom text");
     d.finish();
-    assert_eq!(d.best().unwrap().encoding, "UTF-8");
+    assert_eq!(d.best().unwrap().encoding, Encoding::Utf8);
     d.reset();
     d.feed(b"plain ascii after reset");
     d.finish();
-    assert_eq!(d.best().unwrap().encoding, "ASCII");
+    assert_eq!(d.best().unwrap().encoding, Encoding::Ascii);
 }

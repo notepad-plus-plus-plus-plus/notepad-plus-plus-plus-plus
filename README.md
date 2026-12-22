@@ -27,6 +27,11 @@ any input, and the same bytes always produce the same answer.
   once, feed a stream in chunks of any size, or pass any
   `std::io::Read` (file, socket) straight to `detect_reader` — the
   top answer does not depend on how you split the input.
+- **Typed results.** Candidates carry a typed `Encoding` value (not a
+  string): `name()` gives the iconv-compatible name,
+  `canonical_name()` the WHATWG-preferred spelling, and
+  `Encoding::for_label` resolves WHATWG-style labels/aliases
+  (`"koi8-r"`, `"ms_kanji"`, `"utf-8"`, ...) to the typed value.
 - **Ranked candidates.** Not just one guess: every detection returns
   candidates with confidences, so you can decide yourself when the
   answer is ambiguous.
@@ -52,26 +57,26 @@ The crate is consumed as a Git dependency; pin a reviewed revision for
 reproducible builds (the application project does the same).
 
 ```rust
-use encode_detect::{detect_encoding, Detector};
+use encode_detect::{Encoding, detect_encoding, Detector};
 
 fn main() {
     let bytes = std::fs::read("example.txt").unwrap();
 
-    // Just the answer:
-    println!("{}", detect_encoding(&bytes).unwrap_or("unknown"));
+    // Just the answer (a typed Encoding; .name() gives the iconv name):
+    println!("{}", detect_encoding(&bytes).map(Encoding::name).unwrap_or("unknown"));
 
     // Or work with the full candidate list:
     let mut d = Detector::new();
     d.feed(&bytes);
     d.finish();
     for c in d.candidates() {
-        println!("{:10} {:?} {:.2}", c.encoding, c.language, c.confidence);
+        println!("{:10} {:?} {:.2}", c.encoding.name(), c.language, c.confidence);
     }
 
     // Or detect straight from any reader (file, socket, ...):
     let file = std::fs::File::open("example.txt").unwrap();
     let candidates = encode_detect::detect_reader(file).unwrap();
-    println!("{}", candidates[0].encoding);
+    println!("{}", candidates[0].encoding.name());
 }
 ```
 

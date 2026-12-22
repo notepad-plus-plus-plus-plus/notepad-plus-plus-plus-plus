@@ -155,7 +155,7 @@ impl Handle {
             .collect();
         for cand in cands {
             let entry = SnapshotEntry {
-                encoding: self.intern(cand.encoding),
+                encoding: self.intern(cand.encoding.name()),
                 language: cand
                     .language
                     .map(|l| self.intern(l))

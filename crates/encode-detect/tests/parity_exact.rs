@@ -9,7 +9,7 @@
 //! SBCS shortcut, the CJK f64 confidence, the >1024-byte UTF-8 segment
 //! re-feed quirk, the tail-path boundary).
 
-use encode_detect::{Detector, detect};
+use encode_detect::{Detector, Encoding, detect};
 
 fn detect_scheduled(data: &[u8], chunk: usize) -> Vec<(String, Option<String>, u32)> {
     let mut d = Detector::new();
@@ -21,7 +21,7 @@ fn detect_scheduled(data: &[u8], chunk: usize) -> Vec<(String, Option<String>, u
         .iter()
         .map(|c| {
             (
-                c.encoding.to_string(),
+                c.encoding.name().to_string(),
                 c.language.map(|l| l.to_string()),
                 c.confidence.to_bits(),
             )
@@ -63,7 +63,7 @@ fn sbcs_group_reports_group_confidence_after_shortcut() {
 fn cjk_japanese_confidence_uses_f64_narrowing() {
     let data = "日本語のテキストサンプルです。".repeat(60).into_bytes();
     let out = detect(&data);
-    assert_eq!(out[0].encoding, "UTF-8");
+    assert_eq!(out[0].encoding, Encoding::Utf8);
     assert_eq!(out[0].language, Some("ja"));
     assert_eq!(
         out[0].confidence.to_bits(),
@@ -97,7 +97,7 @@ fn big5_confidence_uses_f64_narrowing() {
     let pieced = detect_scheduled(&data, 1);
     assert_eq!(oneshot.len(), pieced.len());
     for (a, b) in oneshot.iter().zip(pieced.iter()) {
-        assert_eq!(a.encoding, b.0);
+        assert_eq!(a.encoding.name(), b.0);
     }
 }
 
@@ -117,7 +117,11 @@ fn utf8_segment_refeed_quirk_is_reproduced() {
     }
     data.extend_from_slice(b"  t"); // two ASCII bytes close the segment
     let out = detect(&data);
-    assert_eq!(out[0].encoding, "ISO-8859-5", "oracle's first candidate");
+    assert_eq!(
+        out[0].encoding,
+        Encoding::Iso8859_5,
+        "oracle's first candidate"
+    );
     assert_eq!(out[0].language, Some("ru"));
     assert_eq!(
         out[0].confidence.to_bits(),
@@ -135,7 +139,7 @@ fn utf8_segment_refeed_quirk_is_reproduced() {
 fn utf8_tail_path_is_a_single_call() {
     let data = "ж".repeat(1024).into_bytes();
     let out = detect(&data);
-    assert_eq!(out[0].encoding, "UTF-8");
+    assert_eq!(out[0].encoding, Encoding::Utf8);
     assert_eq!(out[0].language, Some("uk"));
     assert_eq!(
         out[0].confidence.to_bits(),
@@ -191,11 +195,11 @@ fn sbcs_dead_prober_frozen_confidence_is_not_reported() {
     assert_eq!(out.len(), 12, "oracle reports 12 candidates");
     assert!(
         out.iter()
-            .all(|c| c.encoding != "WINDOWS-1251" && c.encoding != "ISO-8859-5"),
+            .all(|c| c.encoding != Encoding::Windows1251 && c.encoding != Encoding::Iso8859_5),
         "no single-byte candidate may appear: {out:?}"
     );
     // First candidate pinned to the oracle's exact bits.
-    assert_eq!(out[0].encoding, "BIG5");
+    assert_eq!(out[0].encoding, Encoding::Big5);
     assert_eq!(out[0].language, Some("zh"));
     assert_eq!(out[0].confidence.to_bits(), 0x3f000000);
     // Byte-at-a-time feeding of the same input is also oracle-exact.
@@ -216,7 +220,7 @@ fn upstream_overflow_regime_stays_well_defined() {
     let pieced = detect_scheduled(&data, 700);
     assert_eq!(oneshot.len(), pieced.len());
     for (a, b) in oneshot.iter().zip(pieced.iter()) {
-        assert_eq!(a.encoding, b.0);
+        assert_eq!(a.encoding.name(), b.0);
         assert_eq!(a.language, b.1.as_deref());
         assert_eq!(a.confidence.to_bits(), b.2);
     }
