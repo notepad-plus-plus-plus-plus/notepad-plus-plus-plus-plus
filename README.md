@@ -125,7 +125,7 @@ This roadmap tracks everything mature desktop editors offer, as an honest invent
 - [x] Code folding (View menu: Fold All, Unfold All, Fold Level 1-8; gutter arrows on the editor)
 - [ ] Split view: two views side by side, clone document to another view
 - [ ] Synchronized vertical/horizontal scrolling between views
-- [ ] Document Map (minimap)
+- [x] Document Map (View → Document Map and the Preferences dialog: the overview column beside the editor draws one bar per line — the caret's line accented — with the editor's viewport as a translucent rectangle; a click or drag scrolls so the clicked spot reaches the viewport's centre, the map stays live with folds and word wrap through the editor's display rows, huge documents sample every Nth line to stay bounded, and the toggle persists)
 - [x] Function List panel (View → Function List: per-language symbol parsing ported from the reference's functionList engine — Rust, Python, JavaScript, TypeScript, C, C++, and TOML rule sets with comment zones, class grouping, and brace-balanced class bodies; rows jump to the symbol, a filter box narrows them, A-Z sorting toggles like the reference's "Sort functions (A to Z) by default", the panel refreshes on tab switch and language change with a manual Refresh for edits, and visibility/sorting persist in the session)
 - [x] Find results panel in the UI (bottom dock of the Find in Files / Replace in Files panels)
 - [x] Document Summary dialog (View → Summary: path and file timestamps when saved, characters without line endings, words, lines, document length, selection totals)
@@ -175,6 +175,7 @@ This roadmap tracks everything mature desktop editors offer, as an honest invent
 - [x] Shortcut Mapper editing (per-command reassignment: Modify opens the reference's ShortcutMapperSubDlg — Ctrl/Alt/Shift checkboxes and the named-key picker, the reference's isValid rule that letters, digits, spacebar, backspace, and enter need Ctrl or Alt, the live "CONFLICT FOUND!" warning, and Clear; a modified chord binds immediately through the later-binding-wins keymap rule, the old chord unbinds through the keymap's shadow marker, and the override persists — the reference's three Mapper tabs this build owns: Menu commands, Macro commands, and User commands, the last two editable by name; the Scintilla-keys and plugin tabs are not this application's to edit)
 - [ ] Style Configurator (per-language colors and fonts)
 - [x] Dark Mode / light theme switching (View → Dark Mode; System/Light/Dark preference applied at startup and persisted)
+- [x] Theme Gallery (View → Theme Gallery…: the built-in System, Light, and Dark schemes plus four embedded colour schemes — OLED Black, Fluent, Spatial, and Glass — each shown as a miniature card of its own surfaces; a click applies immediately and persists, and the editor's syntax colours follow each scheme through its highlight definitions)
 - [ ] Localization (~90 interface languages)
 - [x] Settings import/export (Settings → Export Settings… writes the current settings to a chosen file in the store's own format; Settings → Import Settings… loads a chosen file through the same validated store and applies the imported values to every open tab and persists them, like the Preferences dialog's OK)
 - [ ] Cloud settings sync

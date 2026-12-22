@@ -4,19 +4,17 @@
 mod char_panel;
 mod clipboard_history;
 mod shell;
+mod themes;
 mod watch;
 mod workspace;
 
 use std::env;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::component::theme::{Theme as UiTheme, ThemeMode};
 use gpui_kit::{assets::Assets, component::TitleBar, *};
 
 use npp_core::{Document, DocumentError};
-use npp_settings::{
-    LoadedSession, Preferences, PreferencesStore, SessionState, SessionStore, Theme,
-};
+use npp_settings::{LoadedSession, Preferences, PreferencesStore, SessionState, SessionStore};
 
 use shell::{
     APP_NAME, AppShell, LaunchCursor, MenuBarState, OpenedDocument, Startup, StartupDocument,
@@ -339,12 +337,10 @@ fn main() {
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         gpui_kit::init(cx);
         // The saved colour scheme applies from the first frame; System
-        // follows the operating system's light or dark preference.
-        match preferences.editor.theme {
-            Theme::Dark => UiTheme::change(ThemeMode::Dark, None, cx),
-            Theme::Light => UiTheme::change(ThemeMode::Light, None, cx),
-            Theme::System => UiTheme::sync_system_appearance(None, cx),
-        }
+        // follows the operating system's light or dark preference, and
+        // the Theme Gallery's named schemes register before it applies.
+        themes::install_builtin_themes(cx);
+        themes::apply_theme(preferences.editor.theme, cx);
         cx.activate(true);
         shell::register_keybindings(
             cx,

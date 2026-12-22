@@ -110,4 +110,4 @@ pub use document::Document;
 
 /// The rope text representation shared with the editor's GPUI Kit
 /// `EditorState`.
-pub use ropey::Rope;
+pub use ropey::{LineType, Rope};
