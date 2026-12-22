@@ -182,6 +182,11 @@ pub struct EditorPreferences {
     ///
     /// Default: `true`.
     pub indent_guides: bool,
+    /// Show the Document Map: the zoomed-out overview column beside the
+    /// editor with the viewport rectangle, click or drag to scroll.
+    ///
+    /// Default: `false`.
+    pub show_document_map: bool,
     /// Indent new lines like the line the caret left (the reference's
     /// Settings → Preferences → MISC "Auto-indent").
     ///
@@ -211,6 +216,7 @@ impl Default for EditorPreferences {
             word_wrap: false,
             show_whitespace: false,
             indent_guides: true,
+            show_document_map: false,
             smart_indent: true,
             zoom_level: 1.0,
             theme: Theme::System,
@@ -356,6 +362,14 @@ pub enum Theme {
     Light,
     /// Always dark.
     Dark,
+    /// Pure black surfaces on the OLED-style dark scheme.
+    OledBlack,
+    /// The light Windows desktop scheme.
+    Fluent,
+    /// The warm dark studio scheme.
+    Spatial,
+    /// The airy light scheme with soft indigo accents.
+    Glass,
 }
 
 /// Line-ending choice for new files and explicit normalization.

@@ -23,6 +23,11 @@ npp-core = { path = "../core" }
 npp-function-list = { path = "../function-list" }
 npp-search = { path = "../search" }
 npp-settings = { path = "../settings" }
+# The Theme Gallery parses its embedded JSON theme set; both crates are
+# already in the dependency graph through the GPUI stack, and serde_json
+# is the ecosystem's chosen JSON implementation.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 # The editor's rope helpers clamp offsets with sum_tree's Bias; the
 # version is pinned to the one the gpui stack resolves to.
 sum_tree = { version = "=0.3.0", package = "gpui_sum_tree" }

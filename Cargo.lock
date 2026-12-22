@@ -4380,6 +4380,8 @@ dependencies = [
  "npp-function-list",
  "npp-search",
  "npp-settings",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

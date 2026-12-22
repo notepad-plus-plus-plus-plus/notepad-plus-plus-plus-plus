@@ -6,9 +6,11 @@
 //! accepts an absolute or relative path and reports filesystem errors
 //! through a dialog.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -41,8 +43,8 @@ use sum_tree::Bias;
 
 use npp_core::{
     ColumnValue, DecimalSeparator, Detection, Document, DocumentStats, Encoding, IndentUnit,
-    LineEnding, LineEndingCensus, Rope, SortMode, SortOptions, SortOrder, ToolError, ascii_to_hex,
-    base64_decode, base64_encode, collapse_blank_lines, collect_marked_lines_text,
+    LineEnding, LineEndingCensus, LineType, Rope, SortMode, SortOptions, SortOrder, ToolError,
+    ascii_to_hex, base64_decode, base64_encode, collapse_blank_lines, collect_marked_lines_text,
     collect_word_candidates, convert_line_endings, dec_to_ipv4, decrease_indent, delete_lines,
     delete_marked_lines, document_stats, duplicate_lines, hex_color_to_rgb, hex_to_ascii,
     hex_to_ipv4, hex_to_ipv6, hsl_color_to_rgb, increase_indent, insert_blank_line_above,
@@ -116,6 +118,11 @@ actions!(
         ToggleShowWhitespace,
         ToggleIndentGuides,
         ToggleDarkMode,
+        // View → Document Map: the zoomed-out overview column beside the
+        // editor, click or drag to scroll.
+        ToggleDocumentMap,
+        // View → Theme Gallery: the colour-scheme card picker.
+        OpenThemeGallery,
         // View → Toggle Full Screen (F11): the window fills the screen and
         // comes back without losing layout state.
         ToggleFullScreen,
@@ -640,6 +647,22 @@ const ZOOM_MIN: f32 = 0.5;
 /// Largest allowed zoom level.
 const ZOOM_MAX: f32 = 2.0;
 
+/// Document Map column width in logical pixels.
+const DOCUMENT_MAP_WIDTH: f32 = 92.0;
+
+/// Most lines the Document Map draws bars for; larger documents sample
+/// every Nth line so the paint stays bounded.
+const DOCUMENT_MAP_MAX_LINES: usize = 4096;
+
+/// Inner margin between the Document Map's edge and its bars.
+const DOCUMENT_MAP_BAR_MARGIN: f32 = 5.0;
+
+/// The Document Map viewport rectangle's translucency.
+const DOCUMENT_MAP_VIEWPORT_ALPHA: f32 = 0.18;
+
+/// Smallest Document Map viewport rectangle height in logical pixels.
+const DOCUMENT_MAP_VIEWPORT_MIN: f32 = 6.0;
+
 /// Everything the dynamic parts of the menu bar show.
 ///
 /// The menus are rebuilt whenever one of these changes: the recent-file
@@ -1062,10 +1085,12 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                 }),
                 MenuItem::separator(),
                 MenuItem::action("Dark Mode", ToggleDarkMode),
+                MenuItem::action("Theme Gallery…", OpenThemeGallery),
                 MenuItem::action("Summary…", ShowSummary),
                 MenuItem::separator(),
                 MenuItem::action("Folder as Workspace", ToggleWorkspacePanel),
                 MenuItem::action("Function List", ToggleFunctionList),
+                MenuItem::action("Document Map", ToggleDocumentMap),
             ],
         },
         Menu {
@@ -2151,6 +2176,20 @@ fn whole_pixel(value: Pixels) -> i32 {
     }
 }
 
+/// The Document Map's click target: the vertical scroll offset that puts
+/// the document position at `ratio` of the content in the viewport's
+/// centre, as the negative offset the editor's `set_scroll_y_f64` takes
+/// (0.0 is the top). Documents shorter than the viewport have nothing to
+/// scroll, and the target clamps to the scrollable range so the map's
+/// edges stop at the first and last lines.
+fn document_map_target_scroll(ratio: f64, content_height: f64, viewport_height: f64) -> f64 {
+    if content_height <= viewport_height || content_height <= 0.0 {
+        return 0.0;
+    }
+    let max_scroll = content_height - viewport_height;
+    -(ratio * content_height - viewport_height / 2.0).clamp(0.0, max_scroll)
+}
+
 /// Converts the window's current placement into the session's whole-pixel
 /// copy, the reference's remembered window position. A degenerate
 /// rectangle — a zero-sized window, or dimensions that do not survive the
@@ -2598,6 +2637,8 @@ enum DialogKind {
     About,
     /// The Settings menu's Shortcut Mapper list.
     ShortcutMapper,
+    /// The View menu's colour-scheme card picker.
+    ThemeGallery,
 }
 
 impl DialogKind {
@@ -2630,6 +2671,7 @@ impl DialogKind {
             DialogKind::OpenWorkspaceRoot => "Open Folder as Workspace",
             DialogKind::CharacterPanel => "Character Panel",
             DialogKind::ClipboardHistory => "Clipboard History",
+            DialogKind::ThemeGallery => "Theme Gallery",
         }
     }
 
@@ -2662,6 +2704,7 @@ impl DialogKind {
             DialogKind::ImportSettings => "Import",
             DialogKind::About => "Close",
             DialogKind::ShortcutMapper => "Close",
+            DialogKind::ThemeGallery => "Close",
         }
     }
 }
@@ -8099,6 +8142,285 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Toggles the Document Map, the zoomed-out overview column beside the
+    /// editor (View → Document Map). The choice persists like the other
+    /// view toggles.
+    fn toggle_document_map(&mut self, cx: &mut Context<Self>) {
+        self.preferences.editor.show_document_map = !self.preferences.editor.show_document_map;
+        self.persist_preferences();
+        cx.notify();
+    }
+
+    /// Opens the Theme Gallery card picker (View → Theme Gallery…).
+    fn open_theme_gallery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_dialog(DialogKind::ThemeGallery, window, cx);
+    }
+
+    /// Applies a Theme Gallery pick immediately and persists it, the
+    /// reference's Theme Gallery behaviour.
+    fn apply_gallery_theme(&mut self, theme: npp_settings::Theme, cx: &mut Context<Self>) {
+        self.preferences.editor.theme = theme;
+        self.persist_preferences();
+        crate::themes::apply_theme(theme, cx);
+        cx.notify();
+    }
+
+    /// One Theme Gallery card: a miniature of the scheme — title bar,
+    /// tab strip, editor with syntax bars — above its name and a
+    /// one-line description. A click applies the scheme.
+    #[allow(clippy::too_many_arguments)]
+    fn theme_gallery_card(
+        &self,
+        settings: npp_settings::Theme,
+        name: &str,
+        description: &str,
+        background: Hsla,
+        chrome: Hsla,
+        tab: Hsla,
+        editor: Hsla,
+        accent: Hsla,
+        selected: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let mut border = cx.theme().border;
+        if selected {
+            border = cx.theme().accent;
+        }
+        let syntax = crate::themes::gallery()
+            .iter()
+            .find(|entry| entry.settings == settings)
+            .map(|entry| entry.syntax)
+            .unwrap_or([
+                cx.theme().link,
+                cx.theme().foreground.opacity(0.55),
+                cx.theme().muted,
+            ]);
+        let card = div()
+            .id(name.to_string())
+            .w(px(148.))
+            .flex()
+            .flex_col()
+            .rounded_md()
+            .border_1()
+            .border_color(border)
+            .overflow_hidden();
+        let card = if selected { card.shadow_sm() } else { card };
+        card.hover(|card| card.opacity(0.85))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.apply_gallery_theme(settings, cx);
+            }))
+            .child(
+                div()
+                    .h(px(78.))
+                    .flex()
+                    .flex_col()
+                    .bg(background)
+                    .child(
+                        div()
+                            .h(px(12.))
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .px_1()
+                            .bg(chrome)
+                            .child(div().size(px(4.)).rounded_sm().bg(accent))
+                            .child(div().flex_1())
+                            .child(div().w(px(3.)).h(px(3.)).rounded_sm().bg(border)),
+                    )
+                    .child(
+                        div()
+                            .h(px(10.))
+                            .flex()
+                            .items_end()
+                            .gap_1()
+                            .px_1()
+                            .bg(chrome)
+                            .child(div().w(px(34.)).h(px(7.)).rounded_t_sm().bg(tab))
+                            .child(div().w(px(24.)).h(px(5.)).rounded_t_sm().bg(background)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .p_2()
+                            .bg(editor)
+                            .child(div().w(px(76.)).h(px(2.)).rounded_sm().bg(syntax[0]))
+                            .child(div().w(px(52.)).h(px(2.)).rounded_sm().bg(syntax[1]))
+                            .child(div().w(px(64.)).h(px(2.)).rounded_sm().bg(syntax[2]))
+                            .child(
+                                div()
+                                    .w(px(30.))
+                                    .h(px(2.))
+                                    .rounded_sm()
+                                    .bg(accent.opacity(0.5)),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .px_2()
+                    .py(px(5.))
+                    .bg(cx.theme().background)
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(if selected {
+                                cx.theme().accent
+                            } else {
+                                cx.theme().foreground
+                            })
+                            .child(name.to_string()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(cx.theme().muted)
+                            .child(description.to_string()),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The Document Map column beside the editor: one bar per line — its
+    /// width follows the line's own length, the caret's line carries the
+    /// accent — and the editor's viewport as a translucent rectangle over
+    /// the region it shows. Clicking or dragging a spot scrolls the
+    /// document so that spot reaches the viewport's centre.
+    ///
+    /// The bars and the rectangle are painted from the live editor state
+    /// in the canvas's paint closure, so they track scrolling without
+    /// waiting for a shell redraw; the painted bounds are shared with the
+    /// mouse handlers through the cell the prepaint closure fills.
+    fn document_map(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if !self.preferences.editor.show_document_map || self.post_it {
+            return None;
+        }
+        let editor = self.editor().clone();
+        let bounds_cell = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let click_bounds = bounds_cell.clone();
+        let drag_bounds = bounds_cell.clone();
+        let prepaint_bounds = bounds_cell.clone();
+        let map_width = px(DOCUMENT_MAP_WIDTH);
+        Some(
+            div()
+                .id("document-map")
+                .w(map_width)
+                .h_full()
+                .flex_none()
+                .overflow_hidden()
+                .bg(cx.theme().input)
+                .border_l_1()
+                .border_color(cx.theme().border)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        this.document_map_scroll_to(event.position, click_bounds.get(), cx);
+                    }),
+                )
+                .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                    // A drag only scrolls while the button stays down;
+                    // releasing outside the map simply stops.
+                    if event.pressed_button == Some(MouseButton::Left) {
+                        this.document_map_scroll_to(event.position, drag_bounds.get(), cx);
+                    }
+                }))
+                .child(canvas(
+                    move |bounds, _window, _cx| {
+                        prepaint_bounds.set(bounds);
+                    },
+                    move |bounds, _state, window, cx| {
+                        let state = editor.read(cx);
+                        let theme = cx.theme();
+                        let bar_color = theme.muted;
+                        let caret_color = theme.accent;
+                        let mut viewport_color = theme.accent;
+                        viewport_color.a = DOCUMENT_MAP_VIEWPORT_ALPHA;
+                        let height = bounds.size.height;
+                        let total_rows = state.display_map().display_row_count().max(1);
+                        let row_y =
+                            |row: usize| bounds.top() + height * (row as f32 / total_rows as f32);
+                        // One bar per line, sampled when the document is
+                        // huge so the paint stays bounded.
+                        let rope = state.text();
+                        let line_count = rope.len_lines(LineType::LF);
+                        let stride = line_count.div_ceil(DOCUMENT_MAP_MAX_LINES);
+                        let row_height = height / total_rows as f32;
+                        let bar_height = (row_height * 0.6).max(px(1.5));
+                        let caret_line = state.cursor_position().line as usize;
+                        let mut widths: Vec<(usize, f32, bool)> = Vec::new();
+                        let mut max_len = 1usize;
+                        for line in (0..line_count).step_by(stride) {
+                            let len = rope.line(line, LineType::LF).len_chars();
+                            if len == 0 {
+                                continue;
+                            }
+                            max_len = max_len.max(len);
+                            widths.push((line, len as f32, line == caret_line));
+                        }
+                        let usable = (map_width - px(DOCUMENT_MAP_BAR_MARGIN * 2.0)).max(px(2.0));
+                        for (line, len, is_caret) in widths {
+                            let map = state.display_map();
+                            if map.is_buffer_line_hidden(line) {
+                                continue;
+                            }
+                            let row = map.buffer_line_to_display_row(line);
+                            let top = row_y(row) + (row_height - bar_height) * 0.5;
+                            let bar = (usable * (len / max_len as f32)).max(px(1.0));
+                            window.paint_quad(fill(
+                                Bounds::new(
+                                    point(bounds.left() + px(DOCUMENT_MAP_BAR_MARGIN), top),
+                                    size(bar, bar_height),
+                                ),
+                                if is_caret { caret_color } else { bar_color },
+                            ));
+                        }
+                        // The viewport rectangle over the visible rows.
+                        if let Some(visible) = state.visible_row_range() {
+                            let top = row_y(visible.start.min(total_rows));
+                            let bottom = row_y(visible.end.min(total_rows));
+                            let rect_height = (bottom - top).max(px(DOCUMENT_MAP_VIEWPORT_MIN));
+                            window.paint_quad(fill(
+                                Bounds::new(
+                                    point(bounds.left() + px(1.0), top),
+                                    size(map_width - px(2.0), rect_height),
+                                ),
+                                viewport_color,
+                            ));
+                        }
+                    },
+                ))
+                .size_full()
+                .into_any_element(),
+        )
+    }
+
+    /// Scrolls the active editor so the document position at `ratio` of
+    /// the content reaches the viewport's centre, the Document Map's
+    /// click and drag target.
+    fn document_map_scroll_to(
+        &mut self,
+        position: Point<Pixels>,
+        bounds: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let height = f32::from(bounds.size.height);
+        if height <= 0.0 {
+            return;
+        }
+        let ratio = f64::from((f32::from(position.y - bounds.top()) / height).clamp(0.0, 1.0));
+        self.editor().update(cx, |state, cx| {
+            let content = state.content_height_f64();
+            let viewport = f64::from(f32::from(state.input_bounds().size.height));
+            state.set_scroll_y_f64(document_map_target_scroll(ratio, content, viewport), cx);
+        });
+    }
+
     /// Applies a multiplicative zoom step, clamped to the allowed range.
     fn zoom_by(&mut self, factor: f32, window: &mut Window, cx: &mut Context<Self>) {
         let next = (self.zoom_level * factor).clamp(ZOOM_MIN, ZOOM_MAX);
@@ -9931,11 +10253,12 @@ impl AppShell {
             // The About box's confirm button just closes the dialog; the
             // Character Panel inserts happen on row click, and the
             // Clipboard History pastes on row click with Clear History on
-            // its own button.
+            // its own button. The Theme Gallery applies on card click.
             DialogKind::About
             | DialogKind::CharacterPanel
             | DialogKind::ClipboardHistory
-            | DialogKind::ShortcutMapper => {}
+            | DialogKind::ShortcutMapper
+            | DialogKind::ThemeGallery => {}
             DialogKind::DocumentSwitcher => {
                 let index = self
                     .switcher_selection
@@ -10180,6 +10503,96 @@ impl AppShell {
                 .into_any_element()
         };
         match self.dialog {
+            Some(DialogKind::ThemeGallery) => {
+                // The card grid: the three built-in modes plus the
+                // embedded named schemes, each card a miniature of the
+                // scheme's own colours. A click applies immediately, like
+                // the reference's Theme Gallery, and the choice persists.
+                let current = self.preferences.editor.theme;
+                let theme = cx.theme();
+                // The built-in modes' card colours; System previews the
+                // scheme the operating system picks, the other two use
+                // the default schemes' own surfaces.
+                let system = [
+                    theme.background,
+                    theme.title_bar,
+                    theme.secondary,
+                    theme.input,
+                    theme.accent,
+                ];
+                let light = [
+                    rgba(0xfafafaff).into(),
+                    rgba(0xf0f0f0ff).into(),
+                    rgba(0xffffffff).into(),
+                    rgba(0xffffffff).into(),
+                    rgba(0x0a0a0aff).into(),
+                ];
+                let dark = [
+                    rgba(0x0a0a0aff).into(),
+                    rgba(0x171717ff).into(),
+                    rgba(0x262626ff).into(),
+                    rgba(0x000000ff).into(),
+                    rgba(0xfafafaff).into(),
+                ];
+                let mut cards: Vec<AnyElement> = Vec::new();
+                let built_ins = [
+                    (
+                        npp_settings::Theme::System,
+                        "System",
+                        "Follow the operating system",
+                        system,
+                    ),
+                    (
+                        npp_settings::Theme::Light,
+                        "Light",
+                        "The default light scheme",
+                        light,
+                    ),
+                    (
+                        npp_settings::Theme::Dark,
+                        "Dark",
+                        "The default dark scheme",
+                        dark,
+                    ),
+                ];
+                for (settings, name, description, colors) in built_ins {
+                    cards.push(self.theme_gallery_card(
+                        settings,
+                        name,
+                        description,
+                        colors[0],
+                        colors[1],
+                        colors[2],
+                        colors[3],
+                        colors[4],
+                        settings == current,
+                        cx,
+                    ));
+                }
+                for entry in crate::themes::gallery() {
+                    cards.push(self.theme_gallery_card(
+                        entry.settings,
+                        entry.name,
+                        entry.description,
+                        entry.background,
+                        entry.chrome,
+                        entry.tab,
+                        entry.editor,
+                        entry.accent,
+                        entry.settings == current,
+                        cx,
+                    ));
+                }
+                vec![
+                    div()
+                        .id("theme-gallery")
+                        .flex()
+                        .flex_wrap()
+                        .gap_3()
+                        .children(cards)
+                        .into_any_element(),
+                ]
+            }
             Some(DialogKind::ColumnEditor) => vec![
                 div()
                     .flex()
@@ -10362,6 +10775,12 @@ impl AppShell {
                                 "Show indent guides",
                                 pending.editor.indent_guides,
                                 |prefs, value| prefs.editor.indent_guides = value,
+                            ),
+                            check(
+                                "prefs-docmap",
+                                "Show Document Map",
+                                pending.editor.show_document_map,
+                                |prefs, value| prefs.editor.show_document_map = value,
                             ),
                             check(
                                 "prefs-smart-indent",
@@ -11604,6 +12023,12 @@ impl Render for AppShell {
                 this.toggle_indent_guides(window, cx)
             }))
             .on_action(cx.listener(|this, _: &ToggleDarkMode, _, cx| this.toggle_dark_mode(cx)))
+            .on_action(
+                cx.listener(|this, _: &ToggleDocumentMap, _, cx| this.toggle_document_map(cx)),
+            )
+            .on_action(cx.listener(|this, _: &OpenThemeGallery, window, cx| {
+                this.open_theme_gallery(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleFullScreen, window, cx| {
                 this.toggle_full_screen(window, cx)
             }))
@@ -11911,7 +12336,9 @@ impl Render for AppShell {
                         div()
                             .flex_1()
                             .overflow_hidden()
-                            .child(Editor::new(self.editor())),
+                            .flex_row()
+                            .child(Editor::new(self.editor()))
+                            .children(self.document_map(cx)),
                     ),
             )
             .children(chrome.bottom)
@@ -12779,8 +13206,9 @@ mod tests {
 
     use super::{
         BackupOnSave, BackupPreferences, CaseKind, FunctionListRow, LanguageChoice, LaunchCursor,
-        LineEnding, ParsedFunction, Rope, TextOperation, backup_file_path, file_is_read_only,
-        function_list_language, function_list_rows, launch_cursor_offset, parse_filter_globs,
+        LineEnding, ParsedFunction, Rope, TextOperation, backup_file_path,
+        document_map_target_scroll, file_is_read_only, function_list_language, function_list_rows,
+        launch_cursor_offset, parse_filter_globs,
     };
 
     #[test]
@@ -12871,6 +13299,25 @@ mod tests {
         let euro = Rope::from_str("a\u{20ac}b");
         assert_eq!(launch_cursor_offset(LaunchCursor::Position(2), &euro), 4);
         assert_eq!(launch_cursor_offset(LaunchCursor::Position(1), &euro), 1);
+    }
+
+    #[test]
+    fn document_map_targets_centre_then_clamp() {
+        // A document that fits the viewport never scrolls.
+        assert_eq!(document_map_target_scroll(0.9, 500.0, 600.0), 0.0);
+        // A degenerate height is treated the same way.
+        assert_eq!(document_map_target_scroll(0.5, 0.0, 600.0), 0.0);
+        // Clicking the very top centres the first screenful: no offset is
+        // more positive than zero, the scroll's top.
+        assert_eq!(document_map_target_scroll(0.0, 3000.0, 600.0), 0.0);
+        // The middle click centres the middle of the content.
+        assert_eq!(document_map_target_scroll(0.5, 3000.0, 600.0), -1200.0);
+        // Clicking the very bottom centres the last screenful: no offset
+        // is more negative than the scrollable maximum.
+        assert_eq!(document_map_target_scroll(1.0, 3000.0, 600.0), -2400.0);
+        // A mid-document click inside a short scrollable range centres it
+        // between the clamps.
+        assert_eq!(document_map_target_scroll(0.5, 1000.0, 800.0), -100.0);
     }
 
     #[test]
