@@ -13,7 +13,7 @@ repository.workspace = true
 edit = ["dep:notepadrust-edit"]
 
 [dependencies]
-notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "62d09c0500a5fd1311a4428731f0e989d5ef62ea", optional = true }
+notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "f1659575dc81c81851e7e49ba24854d1ea3478bc", optional = true }
 
 [lints]
 workspace = true
