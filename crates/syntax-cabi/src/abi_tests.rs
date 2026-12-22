@@ -6,12 +6,14 @@
 //! it exercises the object layout, the 28 method thunks, the document
 //! adapter and release, the same path a C++ host would take at runtime.
 //!
-//! Real MSVC vtable layout verification against a Windows Scintilla host
-//! remains pending (see README).
+//! The complement from the real compiler side is
+//! `crates/syntax-cabi/host/host_roundtrip.cxx`: a C++ program whose ABI
+//! declarations are transcribed from the reference headers, run in CI
+//! against the built shared library on Linux and Windows (see README).
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 
-use crate::{CreateLexer, GetLexerCount, GetLexerName, LexerNameFromID};
+use crate::{CreateLexer, GetLexerCount, GetLexerFactory, GetLexerName, LexerNameFromID};
 
 // ---------------------------------------------------------------------------
 // Fake C++ IDocument implementation
@@ -684,6 +686,46 @@ fn create_unknown_returns_null() {
     let name = c"nosuchlexer".as_ptr();
     assert!(unsafe { CreateLexer(name) }.is_null());
     assert!(unsafe { CreateLexer(std::ptr::null()) }.is_null());
+}
+
+/// Every catalogue index must yield a working factory whose lexer answers
+/// the catalogue identity. This is the regression test for the 18-of-138
+/// gap: `GetLexerFactory` once carried only 18 thunks and returned null
+/// for every later index while claiming full coverage.
+#[test]
+fn factory_for_every_entry() {
+    let count = GetLexerCount();
+    assert!(count > 18, "catalogue unexpectedly small: {count}");
+    for index in 0..count as u32 {
+        let factory = GetLexerFactory(index)
+            .unwrap_or_else(|| panic!("no factory for catalogue index {index}"));
+        let lexer = unsafe { factory() };
+        assert!(!lexer.is_null(), "factory for index {index} returned null");
+        let vtable = unsafe { vtable_of(lexer) };
+        let created_name = cstr(unsafe { (vtable.get_name)(lexer) });
+        let mut expected = [0 as c_char; 64];
+        unsafe { GetLexerName(index, expected.as_mut_ptr(), 64) };
+        assert_eq!(
+            created_name,
+            cstr(expected.as_ptr()),
+            "factory identity mismatch at index {index}"
+        );
+        let identifier = unsafe { (vtable.get_identifier)(lexer) };
+        let from_id = LexerNameFromID(identifier);
+        assert!(
+            !from_id.is_null(),
+            "identifier {identifier} of index {index} maps to no name"
+        );
+        assert_eq!(
+            cstr(from_id),
+            created_name,
+            "id round trip at index {index}"
+        );
+        unsafe { (vtable.release)(lexer) };
+    }
+    // Out-of-range indices report null, like the C++ catalogue.
+    assert!(GetLexerFactory(count as u32).is_none());
+    assert!(GetLexerFactory(u32::MAX).is_none());
 }
 
 #[test]

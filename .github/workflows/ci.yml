@@ -61,6 +61,11 @@ jobs:
             }
           done
 
+      - name: C++ host round-trip
+        run: |
+          g++ -std=c++17 -Wall -Wextra crates/syntax-cabi/host/host_roundtrip.cxx -ldl -o host_roundtrip
+          ./host_roundtrip target/debug/libLexilla.so
+
       - name: Benchmarks (quick run, recorded as an artifact)
         run: cargo bench -p notepadrust-syntax --bench lexing -- --quick --json | tee bench-results.jsonl
 
@@ -96,3 +101,20 @@ jobs:
           if (-not (Test-Path target/debug/Lexilla.dll)) {
             Write-Error "Lexilla.dll was not produced by the build"
           }
+
+      - name: C++ host round-trip against Lexilla.dll
+        shell: pwsh
+        run: |
+          # Compile the host with MSVC, then run it against the DLL through
+          # the reference Lexilla.h/ILexer.h ABI (entry points, vtable
+          # dispatch, styling and folding).
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { Write-Error "no Visual Studio C++ tools found"; exit 1 }
+          Import-Module (Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64"
+          cl /nologo /std:c++17 /EHsc /W4 crates/syntax-cabi/host/host_roundtrip.cxx
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $dll = (Resolve-Path target/debug/Lexilla.dll).Path
+          & .\host_roundtrip.exe $dll
+          if ($LASTEXITCODE -ne 0) { exit 1 }

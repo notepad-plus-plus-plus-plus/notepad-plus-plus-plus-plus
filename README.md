@@ -245,14 +245,21 @@ these lexers directly).
    no C++ toolchain.
 3. **ABI round trip.** The C ABI tests fabricate a host `IDocument` object
    and drive `CreateLexer`, the `ILexer5` method table, styling, folding, and
-   release exactly as a C++ host would.
+   release exactly as a C++ host would. On top of that, a real C++ host
+   program (`crates/syntax-cabi/host/host_roundtrip.cxx`, interface
+   declarations transcribed from the reference `Lexilla.h`/`ILexer.h`)
+   loads the built shared library, resolves all eight entry points, checks
+   the catalogue (names, identifiers, a factory for every entry), and
+   lexes and folds documents through genuine virtual dispatch — CI runs it
+   on Linux against `liblexilla.so` and on Windows with MSVC against
+   `Lexilla.dll`.
 
 ## Supported systems
 
 | Platform | Status |
 | --- | --- |
-| Linux x64 | Development and testing platform; cdylib builds |
-| Windows x64 | Delivery target (with Notepad); builds are exercised in CI, `Lexilla.dll` runtime verification against a C++ host is pending |
+| Linux x64 | Development and testing platform; cdylib builds, C++ host round-trip in CI |
+| Windows x64 | Delivery target (with Notepad); builds and the MSVC C++ host round-trip against `Lexilla.dll` are exercised in CI |
 
 ## Building
 
@@ -350,6 +357,7 @@ crates/syntax/           the lexer library
   tests/differential.rs  byte-for-byte comparison against those fixtures
   tests/edit_integration.rs  Edit-driven lexing parity (`edit` feature)
 crates/syntax-cabi/      Lexilla.h compatible C ABI (Lexilla.dll)
+  host/host_roundtrip.cxx  C++ host round-trip against the built library
 tools/                   fixture and table generators
 ```
 

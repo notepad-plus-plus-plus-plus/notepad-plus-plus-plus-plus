@@ -42,6 +42,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 cargo build -p notepadrust-syntax-cabi   # liblexilla.so / Lexilla.dll
 cargo bench -p notepadrust-syntax --bench lexing  # throughput benchmarks (informational)
+# C++ host round-trip against the built library (Linux; see the host
+# file header for the MSVC command):
+g++ -std=c++17 -Wall -Wextra crates/syntax-cabi/host/host_roundtrip.cxx -ldl -o host_roundtrip
+./host_roundtrip target/debug/libLexilla.so
 ```
 
 ## Licensing
