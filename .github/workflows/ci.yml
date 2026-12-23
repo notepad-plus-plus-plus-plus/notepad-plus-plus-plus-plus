@@ -86,6 +86,15 @@ jobs:
             Write-Host "fxc.exe not found; continuing without GPUI_FXC_PATH"
           }
 
+      - name: Build the plugin bridge conformance plugins
+        # The M1 acceptance test loads real DLLs: the original C
+        # conformance plugins compiled with the MSVC toolchain the
+        # Rust build already uses. The test skips itself when the
+        # tree is absent, so developer machines without MSVC still
+        # pass; CI always builds it.
+        shell: cmd
+        run: tools\conformance\build.cmd target\conformance
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 

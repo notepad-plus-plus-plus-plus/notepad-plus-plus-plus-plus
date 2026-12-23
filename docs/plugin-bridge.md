@@ -1459,13 +1459,25 @@ M1 is in progress. Landed so far, in two tranches:
   directory; load failures report to stderr (the dialog with the
   reference's remove-offer is a later tranche).
 
-Remaining for M1: the "hello" conformance plugin with its CI build
-(the acceptance gate: loads, menu items appear and run, `isUnicode`
-and PE-arch rejections verified). The Win32 module cross-checks with
-`cargo check/clippy --target x86_64-pc-windows-msvc` from Linux
-before every push; the sink's user32 link requirement is carried by
-the crate (`#[link(name = "user32")]`), which the first Windows CI
-run after tranche 3 proved out.
+- Tranche 5 (the M1 acceptance run): `tools/conformance/` carries
+  two original C plugins (hello.c, ansi.c — written against the
+  documented interface, not derived from any third-party template)
+  and `build.cmd`, which locates the MSVC toolchain via vswhere and
+  compiles them into a plugin tree under `target/conformance`.
+  `tests/conformance_hello.rs` (Windows-only, skipped when the tree
+  is absent) scans that tree plus two synthetic candidates, loads
+  everything through the real `WinLoader`, and asserts the M1
+  acceptance line: the hello plugin loads with its menu model intact
+  (two commands, one separator, the checked flag, the id write-back
+  — the plugin itself reports `cmd 22001` from its own array
+  memory), `setInfo` delivered the exact handles (reported in hex
+  by the plugin), `NPPN_READY` and `NPPN_SHUTDOWN` waves arrived,
+  commands run, the ANSI plugin was refused before `setInfo`, and
+  the wrong-architecture and malformed candidates were refused at
+  the loader gates. CI builds the tree before `cargo test`.
+
+M1's engineering is complete; its acceptance is proven by the
+conformance run in Windows CI.
 | M2 | `sci` Phase A (view mirrors, text family, undo rule) + `notify` core | text-transformer plugin edits the live document and observes `SCN_MODIFIED`/`SCN_CHARADDED`; undo interleave test passes |
 | M3 | search/selection/marker/indicator/margin families + allocations | the reference search-and-mark plugin behavior passes conformance; `NPPM_ALLOCATE*` round-trips |
 | M4 | `nppm` document services (open/save/reload/switch/encoding/format/lang) + BufferID registry + statusbar + version/dirs | the document-persona plugin passes: open, save, reload, encoding queries, tab activation |

@@ -82,11 +82,9 @@ impl PluginBridge {
     pub fn attach_sinks(&mut self, window: &mut Window) -> bool {
         #[cfg(windows)]
         {
-            use raw_window_handle::HasWindowHandle;
-
             // The inherent `Window::window_handle` returns the GPUI
             // handle; the raw handle comes from the trait, spelled out
-            // to avoid the name collision.
+            // (fully qualified) to avoid the name collision.
             let raw = match raw_window_handle::HasWindowHandle::window_handle(window) {
                 Ok(raw) => raw,
                 Err(_) => return false,
@@ -94,7 +92,7 @@ impl PluginBridge {
             let raw_window_handle::RawWindowHandle::Win32(win32) = raw.as_raw() else {
                 return false;
             };
-            let main = win32.hwnd.get() as isize;
+            let main = win32.hwnd.get();
 
             let attached = match npp_plugin_bridge::sink::win::attach(main, &mut self.plugins) {
                 Ok(attached) => attached,
