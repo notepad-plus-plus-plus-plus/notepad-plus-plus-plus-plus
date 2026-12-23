@@ -71,8 +71,10 @@ fn hello_conformance_run() {
     // SAFETY: no other thread reads or writes the environment here.
     unsafe { std::env::set_var("BRIDGE_HELLO_MARKER", &marker) };
 
-    // The tree carries four plugins: two real (the Unicode hello
-    // plugin and the ANSI rejection plugin) and two synthetic
+    // The tree carries five plugins: three real (the Unicode hello
+    // plugin, the ANSI rejection plugin, and the M2 transform
+    // plugin this test leaves to its own conformance run) and two
+    // synthetic
     // candidates this test writes (a wrong-architecture PE and a
     // non-PE file), proving the load gates at the DLL level.
     let wrong_arch = root.join("I386Bridge/I386Bridge.dll");
@@ -86,7 +88,13 @@ fn hello_conformance_run() {
     let names: Vec<&str> = candidates.iter().map(|c| c.folder_name.as_str()).collect();
     assert_eq!(
         names,
-        ["AnsiBridge", "HelloBridge", "I386Bridge", "NotPeBridge"],
+        [
+            "AnsiBridge",
+            "HelloBridge",
+            "I386Bridge",
+            "NotPeBridge",
+            "TransformBridge"
+        ],
         "the scan finds the conformance tree in name order"
     );
 
