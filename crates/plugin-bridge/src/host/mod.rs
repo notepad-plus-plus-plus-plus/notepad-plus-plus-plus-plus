@@ -476,6 +476,22 @@ impl PluginSet {
         }
     }
 
+    /// The module of plugin `index` as a raw pointer — the pump's
+    /// no-borrow-spans-a-plugin-call delivery (§4.4): the set's
+    /// borrow ends when this returns, so the plugin can be invoked
+    /// while a reentrant message re-derives the set's state through
+    /// the window procedures. `None` when `index` is out of range.
+    ///
+    /// SAFETY contract for callers: the pointer is valid while the
+    /// set lives and the entry is not removed (entries are only
+    /// removed at shutdown, when the pump is sealed and delivery
+    /// has stopped).
+    pub fn module_ptr(&mut self, index: usize) -> Option<*mut dyn PluginModule> {
+        self.plugins
+            .get_mut(index)
+            .map(|entry| entry.module.as_mut() as *mut dyn PluginModule)
+    }
+
     /// The plugin id allocators (`NPPM_ALLOCATECMDID`,
     /// `NPPM_ALLOCATEMARKER`, `NPPM_ALLOCATEINDICATOR`).
     pub fn allocators_mut(&mut self) -> &mut BridgeAllocators {

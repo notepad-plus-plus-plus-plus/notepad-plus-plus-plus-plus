@@ -1518,10 +1518,27 @@ M2 is in progress. Landed so far:
   reference outcome), plugin-undo-to-patches, the text-family
   buffer conventions, `Sci_TextRange`/`Sci_TextToFind` round trips,
   the flag filter, the seal, and re-binding. Remaining for M2: the
-  Windows shell (the `SciCompat` window procedure routes through
-  the gateway over real plugin memory), the application adapter
-  implementing `BridgeHost`, and the text-transformer conformance
-  plugin in Windows CI.
+  application adapter implementing `BridgeHost`, and the
+  text-transformer conformance plugin in Windows CI.
+
+- Tranche 2 (the Windows shell): `sci::win` (cfg(windows)) —
+  `WinCallMemory` reads and writes the caller's buffers through
+  `VirtualQuery`-probed accesses (a wild pointer is an unreadable
+  buffer, not a host crash), and the SciCompat window procedure now
+  routes the engine's message space (the 2000-range `SCI_*` numbers
+  and the 4000-range lexer properties) through the gateway's four
+  steps over real plugin memory, falling back to the default
+  procedure for window-manager traffic exactly as before. The sink
+  state gained the core and host pointers (re-derived per message,
+  the every-dispatch rule); `attach_bridge` is the M2 entry while
+  the M1 `attach` delegates with the gateway unwired. The two
+  children now carry control ids 0 and 1 — the `idFrom` the
+  notification headers report. The pump's delivery was hardened to
+  the design's §4.4 no-borrow-spans-a-plugin-call rule: each
+  notification copy is delivered through the module's raw pointer
+  with the plugin-set borrow already closed, so a plugin that
+  reenters the message loop from inside `beNotified` re-derives the
+  set's state cleanly.
 | M2 | `sci` Phase A (view mirrors, text family, undo rule) + `notify` core | text-transformer plugin edits the live document and observes `SCN_MODIFIED`/`SCN_CHARADDED`; undo interleave test passes |
 | M3 | search/selection/marker/indicator/margin families + allocations | the reference search-and-mark plugin behavior passes conformance; `NPPM_ALLOCATE*` round-trips |
 | M4 | `nppm` document services (open/save/reload/switch/encoding/format/lang) + BufferID registry + statusbar + version/dirs | the document-persona plugin passes: open, save, reload, encoding queries, tab activation |

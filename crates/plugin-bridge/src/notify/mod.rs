@@ -262,21 +262,44 @@ impl Pump {
             if let Some(bytes) = text.as_ref() {
                 notification.text = bytes.as_ptr() as *const core::ffi::c_void;
             }
-            if notification.code == SCN_MODIFIED {
-                // The per-plugin flag filter: only plugins whose mask
-                // intersects the modification type see the event.
-                for index in 0..plugins.plugin_count() {
-                    if notification.modification_type as u32 & self.scn_modified_mask(index) != 0 {
-                        plugins.deliver_scn_copy(index, &notification);
-                    }
-                }
-            } else {
-                for index in 0..plugins.plugin_count() {
-                    plugins.deliver_scn_copy(index, &notification);
+            // The flag filter decides which plugins see an
+            // SCN_MODIFIED; everything else goes to every plugin.
+            let deliver = |index: usize, notification: &SCNotification| {
+                notification.code != SCN_MODIFIED
+                    || notification.modification_type as u32 & self.scn_modified_mask(index) != 0
+            };
+            for index in 0..plugins.plugin_count() {
+                if deliver(index, &notification) {
+                    self.deliver_one(index, &notification, plugins);
                 }
             }
         }
         self.depth -= 1;
+    }
+
+    /// Delivers one notification copy to plugin `index` without a
+    /// `PluginSet` borrow spanning the plugin call (§4.4's
+    /// no-borrow-spans-a-plugin-call rule): the module pointer is
+    /// taken, the set's borrow ends, and only then is the plugin
+    /// invoked — a plugin that reenters the message loop from inside
+    /// `beNotified` re-derives the set's state cleanly through the
+    /// window procedures.
+    ///
+    /// SAFETY contract: `plugins` points at a live set whose entry
+    /// `index` is valid (checked by the caller), and no other
+    /// exclusive borrow of the set outlives the module call.
+    #[allow(unsafe_code)]
+    fn deliver_one(&self, index: usize, notification: &SCNotification, plugins: &mut PluginSet) {
+        let Some(module) = plugins.module_ptr(index) else {
+            return;
+        };
+        let mut copy = *notification;
+        // SAFETY: the pointer came from `module_ptr`'s completed
+        // borrow; the set stays alive and unchanged for the
+        // duration of this call (the reentrancy contract above).
+        unsafe {
+            (*module).notify(&mut copy);
+        }
     }
 
     /// Drains the reentrant queue, bounded by [`MAX_DRAIN_ROUNDS`].
