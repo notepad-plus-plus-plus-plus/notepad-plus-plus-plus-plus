@@ -39,6 +39,8 @@ use std::cell::RefCell;
 
 use crate::abi::consts::{ID_PLUGINS_CMD, ID_PLUGINS_CMD_DYNAMIC};
 use crate::host::PluginSet;
+use crate::interop::BridgeHost;
+use crate::sci::Bridge;
 use crate::sink::SinkRegistry;
 use crate::sink::Target;
 use crate::sink::ViewId;
@@ -153,6 +155,14 @@ struct SinkState {
     /// The application-owned plugin set (raw: procedures re-derive
     /// access per message; the app keeps the set alive until detach).
     plugins: *mut PluginSet,
+    /// The bridge core (the sci gateway and pump; null under the M1
+    /// wiring, which routes no editor messages).
+    core: *mut Bridge,
+    /// The application's host services (raw: as `plugins`; `None`
+    /// under the M1 wiring — a null trait-object pointer cannot be
+    /// constructed directly, so the gateway wiring is `Some` and
+    /// the M1 wiring is `None`).
+    host: Option<*mut dyn BridgeHost>,
     /// The HWND-to-target registry.
     registry: SinkRegistry,
     /// The main window's original procedure.
@@ -209,13 +219,30 @@ impl Drop for Attached {
         });
     }
 }
-/// Attaches the sinks to the application's main window.
+/// Attaches the sinks to the application's main window (the M1
+/// wiring: no editor-message routing).
 ///
 /// `plugins` is the application-owned plugin set; it must outlive the
 /// returned `Attached` and must not be moved. The editor handles are
 /// available on the token and through [`PluginSet::set_npp_data`]
 /// before any plugin loads.
 pub fn attach(main_window: isize, plugins: &mut PluginSet) -> Result<Attached, SinkError> {
+    attach_bridge(main_window, plugins, core::ptr::null_mut(), None)
+}
+
+/// Attaches the sinks with the M2 gateway wiring: the SciCompat
+/// children's engine-range messages route through the bridge core
+/// (the Scintilla gateway) over the application's host services.
+///
+/// `core` and `host` must outlive the returned [`Attached`] and must
+/// not move; the sink state re-derives both on every message (the
+/// design's every-dispatch-re-derives-its-state rule).
+pub fn attach_bridge(
+    main_window: isize,
+    plugins: &mut PluginSet,
+    core: *mut Bridge,
+    host: Option<*mut dyn BridgeHost>,
+) -> Result<Attached, SinkError> {
     // 1. Register the SciCompat class once.
     let class = Wndclassexw {
         cb_size: core::mem::size_of::<Wndclassexw>() as u32,
@@ -238,10 +265,12 @@ pub fn attach(main_window: isize, plugins: &mut PluginSet) -> Result<Attached, S
         return Err(SinkError::ClassRegistrationFailed);
     }
 
-    // 2. Create the two hidden editor children.
-    let create = |parent: isize| -> Result<isize, SinkError> {
+    // 2. Create the two hidden editor children, with the control
+    //    ids the notification headers carry (`idFrom`).
+    let create = |parent: isize, control_id: usize| -> Result<isize, SinkError> {
         // SAFETY: the class was just registered in this process; the
         // child is created hidden and zero-sized on the main window.
+        // For WS_CHILD windows the menu parameter is the control id.
         let handle = unsafe {
             CreateWindowExW(
                 0,
@@ -253,7 +282,7 @@ pub fn attach(main_window: isize, plugins: &mut PluginSet) -> Result<Attached, S
                 0,
                 0,
                 parent,
-                core::ptr::null_mut(),
+                control_id as *mut c_void,
                 instance(),
                 core::ptr::null_mut(),
             )
@@ -264,8 +293,8 @@ pub fn attach(main_window: isize, plugins: &mut PluginSet) -> Result<Attached, S
             Ok(handle)
         }
     };
-    let sci_main = create(main_window)?;
-    let sci_second = match create(main_window) {
+    let sci_main = create(main_window, 0)?;
+    let sci_second = match create(main_window, 1) {
         Ok(handle) => handle,
         Err(error) => {
             // Roll back the first child and the class on failure.
@@ -279,7 +308,9 @@ pub fn attach(main_window: isize, plugins: &mut PluginSet) -> Result<Attached, S
     };
 
     // 3. Register the children and install the state the procedures
-    //    re-derive from.
+    //    re-derive from. The application sets the pump's view
+    //    handles after the attach returns (it owns the bridge core;
+    //    the sink never dereferences the caller's pointers).
     let mut registry = SinkRegistry::new();
     debug_assert!(registry.register(sci_main, Target::View(ViewId::Main)));
     debug_assert!(registry.register(sci_second, Target::View(ViewId::Sub)));
@@ -303,6 +334,8 @@ pub fn attach(main_window: isize, plugins: &mut PluginSet) -> Result<Attached, S
     SINK.with(|sink| {
         *sink.borrow_mut() = Some(SinkState {
             plugins: plugins as *mut PluginSet,
+            core,
+            host,
             registry,
             original_proc: previous,
         });
@@ -381,11 +414,12 @@ unsafe extern "system" fn npp_main_proc(
     result
 }
 
-/// The SciCompat editor-child procedure: a registry lookup plus
-/// default handling. The SCI gateway (M2) replaces the body of the
-/// view routing; until then the children are real, addressable
-/// windows whose messages get default treatment (Scintilla itself
-/// answers nothing to `WM_GETTEXT`, and neither do we).
+/// The SciCompat editor-child procedure: engine-range messages
+/// route through the Scintilla gateway (the live-state mirror, the
+/// engine, the patches, the notification pump); everything else
+/// takes the default path — the same M1 behavior for
+/// window-manager traffic (upstream Scintilla's window answers
+/// nothing to `WM_GETTEXT` either).
 ///
 /// SAFETY: registered by [`attach`] as the class procedure; Windows
 /// calls it with the child windows' messages.
@@ -395,14 +429,37 @@ unsafe extern "system" fn scicompat_proc(
     w_param: usize,
     l_param: isize,
 ) -> isize {
-    // The registry knows the target behind this window; M2's gateway
-    // routes SCI traffic by it. Access is read-only bookkeeping.
-    let target = SINK.with(|sink| {
-        sink.borrow()
-            .as_ref()
-            .and_then(|state| state.registry.target(window))
+    // Snapshot the routing state; the slot is Some between attach
+    // and detach on this thread.
+    let state = SINK.with(|sink| {
+        sink.borrow().as_ref().map(|state| {
+            (
+                state.plugins,
+                state.core,
+                state.host,
+                state.registry.target(window),
+            )
+        })
     });
-    let _ = target;
+    let Some((plugins, core, host, target)) = state else {
+        // Detached or foreign thread: pure default handling.
+        // SAFETY: DefWindowProcW is valid for any message.
+        return unsafe { DefWindowProcW(window, message, w_param, l_param) };
+    };
+
+    // The M2 wiring routes the engine's message space through the
+    // gateway when the core and host are attached.
+    if !core.is_null()
+        && let Some(host) = host
+        && crate::sci::win::routeable(message)
+        && let Some(view) = crate::sci::win::view_of(target)
+    {
+        // SAFETY: the pointers are the sink state's, live and
+        // unaliased for this dispatch (the re-derivation rule).
+        return unsafe {
+            crate::sci::win::route(core, host, plugins, view, message, w_param, l_param)
+        };
+    }
 
     // SAFETY: DefWindowProcW is valid for any message.
     unsafe { DefWindowProcW(window, message, w_param, l_param) }

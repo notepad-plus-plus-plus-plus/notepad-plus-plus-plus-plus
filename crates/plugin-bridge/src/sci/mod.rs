@@ -57,6 +57,10 @@ use crate::notify::Pump;
 use crate::notify::SourceEvent;
 use crate::sink::ViewId;
 
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub mod win;
+
 // Engine message numbers used by the interception points (the
 // numbers are the engine enum's locked discriminants; spelled as
 // constants so the match sites stay readable).
