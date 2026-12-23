@@ -25,4 +25,8 @@
 //! original (see `docs/plugin-bridge.md` §13).
 
 pub mod abi;
+pub mod alloc;
+pub mod discovery;
 pub mod marshal;
+pub mod menu;
+pub mod pe;

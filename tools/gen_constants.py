@@ -228,6 +228,10 @@ def main() -> int:
         "ID_PLUGINS_CMD_LIMIT",
         "ID_PLUGINS_CMD_DYNAMIC",
         "ID_PLUGINS_CMD_DYNAMIC_LIMIT",
+        "MARKER_PLUGINS",
+        "MARKER_PLUGINS_LIMIT",
+        "INDICATOR_PLUGINS",
+        "INDICATOR_PLUGINS_LIMIT",
     ):
         emit_base(res_def, name, f"{name} range bound")
 

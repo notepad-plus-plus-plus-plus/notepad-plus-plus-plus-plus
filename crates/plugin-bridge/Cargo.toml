@@ -18,3 +18,7 @@ unsafe_code = "deny"
 # The ABI mirrors model C structs with bool fields and pointer pairs
 # whose shape is fixed by the plugin interface.
 struct_excessive_bools = "allow"
+
+[dev-dependencies]
+# Directory trees for discovery tests.
+tempfile = "3"
