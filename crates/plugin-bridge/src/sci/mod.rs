@@ -75,6 +75,14 @@ const SCI_REDO: u32 = 2011;
 const SCI_START_RECORD: u32 = 3001;
 const SCI_STOP_RECORD: u32 = 3000;
 const SCI_SET_MOD_EVENT_MASK: u32 = 2359;
+const SCI_CAN_UNDO: u32 = 2174;
+const SCI_CAN_REDO: u32 = 2016;
+
+/// The undo-pairing replay's step bound: one transaction can span at
+/// most this many engine undo steps before the replay gives up (a
+/// pathological group; the engine's own stack bounds it well below
+/// this in practice).
+const MAX_UNDO_STEPS: usize = 16;
 
 /// The upper bound for one NUL-terminated input read (64 MiB): the
 /// reference reads until the terminator without a bound; the bridge
@@ -512,12 +520,41 @@ impl Bridge {
                 .last()
                 .is_some_and(|entry| entry.undo_edits == batch.edits);
             if matches_top {
-                let action = v.ledger.pop().expect("checked").engine_action;
-                let mut io = MessageIO::new(&[], &mut []);
-                v.engine.dispatch(action, 0, 0, &mut io);
+                let entry = v.ledger.pop().expect("checked");
+                // The replay's target text: the engine's current
+                // text with the widget's undo edits applied — where
+                // the widget already is. A transaction may span
+                // several engine undo steps (a target-range replace
+                // is one delete step plus one insert step), so the
+                // replay steps until it reaches the target, bounded
+                // by the engine's own stack.
+                let mut target = view_text(v);
+                for edit in &entry.undo_edits {
+                    let end = edit.old_end.min(target.len());
+                    let start = edit.start.min(end);
+                    target.splice(start..end, edit.text.iter().copied());
+                }
+                let can_step = if entry.engine_action == SCI_UNDO {
+                    SCI_CAN_UNDO
+                } else {
+                    SCI_CAN_REDO
+                };
+                let mut events = Vec::new();
+                for _ in 0..MAX_UNDO_STEPS {
+                    if view_text(v) == target {
+                        break;
+                    }
+                    let mut io = MessageIO::new(&[], &mut []);
+                    let can = v.engine.dispatch(can_step, 0, 0, &mut io) != 0;
+                    if !can {
+                        break;
+                    }
+                    let mut io = MessageIO::new(&[], &mut []);
+                    v.engine.dispatch(entry.engine_action, 0, 0, &mut io);
+                    events.extend(v.engine.take_notifications());
+                }
                 // The replay's events are real engine notifications
                 // (SC_PERFORMED_UNDO/REDO flagged): publish them.
-                let events = v.engine.take_notifications();
                 if !events.is_empty() {
                     let mask = v.event_mask;
                     self.notify
@@ -870,6 +907,12 @@ impl Bridge {
                 .publish(SourceEvent::EngineMacroRecord { view, step }, plugins);
         }
     }
+}
+
+/// One view's engine text (the ledger replay's target computation).
+fn view_text(v: &ScintillaView) -> Vec<u8> {
+    let len = v.engine.document().len();
+    v.engine.document().slice_copy(0..len).unwrap_or_default()
 }
 
 /// Resolves one text-out message's capacity and write-back plan
