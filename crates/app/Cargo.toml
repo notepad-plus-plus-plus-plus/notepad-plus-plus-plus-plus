@@ -23,6 +23,9 @@ npp-core = { path = "../core" }
 npp-function-list = { path = "../function-list" }
 npp-search = { path = "../search" }
 npp-settings = { path = "../settings" }
+# The Notepad++ plugin bridge: window sinks, the plugin loader, and the
+# compatibility surface.
+npp-plugin-bridge = { path = "../plugin-bridge" }
 # The update system: service thread, verification, and the installer.
 npp-updater = { path = "../updater" }
 # The Theme Gallery parses its embedded JSON theme set; both crates are
@@ -33,6 +36,9 @@ serde_json = "1"
 # The editor's rope helpers clamp offsets with sum_tree's Bias; the
 # version is pinned to the one the gpui stack resolves to.
 sum_tree = { version = "=0.3.0", package = "gpui_sum_tree" }
+# The plugin bridge reads the main window's native handle (the HWND it
+# subclasses) through gpui's own window-handle type.
+raw-window-handle = "0.6"
 
 [dev-dependencies]
 # The file-watcher tests create temporary files to watch.

@@ -3,6 +3,7 @@
 
 mod char_panel;
 mod clipboard_history;
+mod plugin_bridge;
 mod shell;
 mod syntax_bridge;
 mod themes;
@@ -369,6 +370,9 @@ fn main() {
                 has_recorded_macro: false,
                 macros: preferences.automation.macros.clone(),
                 run_commands: preferences.automation.run_commands.clone(),
+                // The plugin submenus appear when the off-thread scan
+                // completes and refresh_menus rebuilds the state.
+                plugin_menus: Vec::new(),
             },
             cx,
         );
@@ -393,7 +397,7 @@ fn main() {
         gpui_kit::open_window(options, cx, move |window, cx| {
             let session_store = SessionStore::user_default().ok();
             let backup = npp_settings::BackupStore::user_default().ok();
-            cx.new(|cx| {
+            let shell = cx.new(|cx| {
                 AppShell::new(
                     Startup {
                         documents: startup,
@@ -406,7 +410,13 @@ fn main() {
                     window,
                     cx,
                 )
-            })
+            });
+            // The plugin bridge starts after the shell entity exists:
+            // the window sinks hold the plugin set's address, which is
+            // stable only at the entity's field. The bridge is inert
+            // where the plugin ABI does not exist.
+            shell.update(cx, |shell, cx| shell.start_plugin_bridge(window, cx));
+            shell
         })
         .detach_and_log_err(cx);
     });

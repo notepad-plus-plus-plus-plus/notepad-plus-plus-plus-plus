@@ -1441,11 +1441,31 @@ M1 is in progress. Landed so far, in two tranches:
   no-borrow-spans-a-plugin-call hardening belongs to the M2
   notification core.
 
-Remaining for M1: the app `BridgeHost` implementation and startup
-wiring (attach, off-thread scan, load, the Plugins menu, shutdown
-ordering), and the "hello" conformance plugin with its CI build. The
-Win32 module cross-checks with `cargo check/clippy --target
-x86_64-pc-windows-msvc` from Linux before every push.
+- Tranche 4 (the application wiring, design §11 steps 1–3):
+  `crates/app/src/plugin_bridge.rs` is the adapter — the only new app
+  file. The window-open callback starts the bridge after the shell
+  entity exists: `create()` places the plugin set at its final
+  address (the entity field — the sinks hold the set's address, so
+  the set must never move after attach), `attach_sinks()` subclasses
+  the main window and creates the editor children with the handles
+  from gpui's raw window handle, the scan runs on the background
+  executor, and the load finishes on the UI thread with the Plugins
+  menu rebuilt and `NPPN_READY` delivered. `RunPluginCommand`
+  actions carry the bridge's command ids from the menu into
+  `PluginSet::run_command` (the same ids the WM_COMMAND router
+  recognizes). `prepare_exit` owns the shutdown ordering:
+  `NPPN_SHUTDOWN`, sink detach, module release — before the window
+  is destroyed. M1 scan scope is the installation tree's `plugins`
+  directory; load failures report to stderr (the dialog with the
+  reference's remove-offer is a later tranche).
+
+Remaining for M1: the "hello" conformance plugin with its CI build
+(the acceptance gate: loads, menu items appear and run, `isUnicode`
+and PE-arch rejections verified). The Win32 module cross-checks with
+`cargo check/clippy --target x86_64-pc-windows-msvc` from Linux
+before every push; the sink's user32 link requirement is carried by
+the crate (`#[link(name = "user32")]`), which the first Windows CI
+run after tranche 3 proved out.
 | M2 | `sci` Phase A (view mirrors, text family, undo rule) + `notify` core | text-transformer plugin edits the live document and observes `SCN_MODIFIED`/`SCN_CHARADDED`; undo interleave test passes |
 | M3 | search/selection/marker/indicator/margin families + allocations | the reference search-and-mark plugin behavior passes conformance; `NPPM_ALLOCATE*` round-trips |
 | M4 | `nppm` document services (open/save/reload/switch/encoding/format/lang) + BufferID registry + statusbar + version/dirs | the document-persona plugin passes: open, save, reload, encoding queries, tab activation |
