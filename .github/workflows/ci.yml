@@ -360,6 +360,8 @@ jobs:
             release-notes.sig
 
       - name: Verify the published release like the application does
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: cargo run --release -p npp-updater --bin release-sign -- verify --tag "${{ steps.tag.outputs.tag }}"
 
   release-stable:
@@ -497,6 +499,8 @@ jobs:
             release-notes.sig
 
       - name: Verify the published release like the application does
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: cargo run --release -p npp-updater --bin release-sign -- verify --tag "${{ steps.tag.outputs.tag }}"
 
   workflow-validation:
