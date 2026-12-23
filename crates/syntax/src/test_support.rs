@@ -261,9 +261,8 @@ impl Document for TestDocument {
 
     fn set_style_for(&mut self, length: SciPosition, style: u8) -> bool {
         let start = self.end_styled as usize;
-        for i in 0..length as usize {
-            self.text_styles[start + i] = style;
-        }
+        let end = start + length as usize;
+        self.text_styles[start..end].fill(style);
         self.end_styled += length;
         true
     }

@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] — 2026-12-23
+
+Roadmap Phase 6, step 1: the first measured performance batch
+(`docs/benchmarks.md`, "Phase 6, step 1"). Every change is
+behaviour-preserving and re-verified byte-exact by the differential
+suite.
+
+- The style flush no longer copies the 4,000-byte buffer per flush
+  (one allocation + copy removed per flush of every lexer); the
+  segment fill and `set_style_for` write vectorised.
+- The word-class identifier path no longer builds lossy `String`s (and
+  a heap `Vec` in python) per identifier for keyword lookups — byte
+  slices go straight to `WordList::in_list` (python, bash, html, cpp,
+  ruby, r, lua, gdscript); `WordClassifier::value_for` is byte-keyed
+  like the reference's `ValueFor(const char *)`.
+- The line-fill loops of tcmd, batch and sinex read each byte once
+  instead of twice (the `AtEOL` re-read is gone; lookahead only for
+  `\r`).
+- Head-to-head on the 589-case tree: aggregate **0.753× → 0.817×**
+  (ours 69.7 → 75.5 MB/s), median 0.719 → 0.752, verdicts
+  2W/11T/125L → 5W/19T/114L; tcmd 0.471× → 0.704×, python 0.737× →
+  0.902×, batch and sinex now win outright.
+
 ## [0.5.0] — 2026-12-23
 
 Roadmap Phase 3 complete: the capacity-clamp audit and the last

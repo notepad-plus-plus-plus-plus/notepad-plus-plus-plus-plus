@@ -1604,7 +1604,7 @@ impl Lexer5 for LexerCPP {
                             let sub_style = self
                                 .sub_styles
                                 .classifier(classifier_identifiers_base)
-                                .value_for(&current_text);
+                                .value_for(&current_text_bytes);
                             if sub_style >= 0 {
                                 sc.change_state(sub_style | activity_set);
                             }
@@ -1787,7 +1787,7 @@ impl Lexer5 for LexerCPP {
                                 let sub_style_cdkw = self
                                     .sub_styles
                                     .classifier(classifier_doc_keywords_base)
-                                    .value_for(&current_suffix);
+                                    .value_for(current_suffix.as_bytes());
                                 if sub_style_cdkw >= 0 {
                                     sc.change_state(sub_style_cdkw | activity_set);
                                 } else {
@@ -1814,7 +1814,7 @@ impl Lexer5 for LexerCPP {
                             let sub_style_cdkw = self
                                 .sub_styles
                                 .classifier(classifier_doc_keywords_base)
-                                .value_for(&suffix);
+                                .value_for(suffix.as_bytes());
                             if sub_style_cdkw >= 0 {
                                 sc.change_state(sub_style_cdkw | activity_set);
                             } else {

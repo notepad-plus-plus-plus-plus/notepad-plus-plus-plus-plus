@@ -42,12 +42,6 @@ fn is_alphabetic(ch: i32) -> bool {
     is_ascii_char(ch) && is_upper_or_lower_case(ch)
 }
 
-/// `AtEOL`.
-fn at_eol(styler: &mut LexAccessor<'_>, i: usize) -> bool {
-    let ch = styler.char_at(i as isize);
-    ch == b'\n' || (ch == b'\r' && styler.safe_get_char_at(i as isize + 1, b' ') != b'\n')
-}
-
 // Tests for BATCH Operators
 /// `IsBOperator`.
 fn is_b_operator(ch: u8) -> bool {
@@ -243,11 +237,14 @@ fn colourise_tcmd_line(
         }
         // Copy word from Line Buffer into Word Buffer
         wbl = 0;
-        while offset < length_line
-            && (wbl < 259)
-            && !isspacechar(i32::from(lb(line_buffer, offset)))
-        {
-            word_buffer[wbl] = make_lower_case_byte(lb(line_buffer, offset));
+        while offset < length_line && (wbl < 259) {
+            // Read each byte once (the loop bound keeps the index in
+            // range; `lb` would re-check it per read).
+            let ch = line_buffer[offset];
+            if isspacechar(i32::from(ch)) {
+                break;
+            }
+            word_buffer[wbl] = make_lower_case_byte(ch);
             wbl += 1;
             offset += 1;
         }
@@ -736,7 +733,11 @@ impl LexerTcmd {
             let ch = styler.char_at(i as isize);
             if refined {
                 line_vec.push(ch);
-                if at_eol(&mut styler, i) {
+                // Inline `AtEOL` on the already-read byte (single read per
+                // byte; the \r case alone needs the lookahead).
+                let eol = ch == b'\n'
+                    || (ch == b'\r' && styler.safe_get_char_at(i as isize + 1, b' ') != b'\n');
+                if eol {
                     // End of line met, colourise it
                     line_vec.push(0);
                     colourise_tcmd_line(
@@ -753,7 +754,11 @@ impl LexerTcmd {
             } else {
                 line_buffer[line_pos] = ch;
                 line_pos += 1;
-                if at_eol(&mut styler, i) || (line_pos >= LINE_BUFFER_SIZE - 1) {
+                // Inline `AtEOL` on the already-read byte (single read
+                // per byte; the \r case alone needs the lookahead).
+                let eol = ch == b'\n'
+                    || (ch == b'\r' && styler.safe_get_char_at(i as isize + 1, b' ') != b'\n');
+                if eol || (line_pos >= LINE_BUFFER_SIZE - 1) {
                     // End of line (or of line buffer) met, colourise it
                     line_buffer[line_pos] = 0;
                     colourise_tcmd_line(

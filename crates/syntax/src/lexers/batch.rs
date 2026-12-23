@@ -237,11 +237,6 @@ fn find_first_of(line: &[u8], from: usize, set: &[u8]) -> Option<usize> {
         .map(|p| p + from)
 }
 
-fn at_eol(styler: &mut LexAccessor<'_>, i: SciPosition) -> bool {
-    styler.char_at(i) == b'\n'
-        || (styler.char_at(i) == b'\r' && styler.safe_get_char_at(i + 1, b' ') != b'\n')
-}
-
 /// The batch lexer (`LexerBatch`).
 pub struct LexerBatch {
     keywords: WordList,
@@ -838,8 +833,13 @@ impl Lexer5 for LexerBatch {
         let end = start_pos as SciPosition + length;
         while i < end as usize {
             // All testing is performed on a lower case version of the line since batch is case-insensitive
-            line_buffer.push(make_lower_case_byte(styler.char_at(i as SciPosition)));
-            if at_eol(&mut styler, i as SciPosition) || i == end as usize - 1 {
+            let ch = make_lower_case_byte(styler.char_at(i as SciPosition));
+            line_buffer.push(ch);
+            // Inline `AtEOL` on the already-read byte (single read
+            // per byte; the \r case alone needs the lookahead).
+            let eol = ch == b'\n'
+                || (ch == b'\r' && styler.safe_get_char_at(i as SciPosition + 1, b' ') != b'\n');
+            if eol || i == end as usize - 1 {
                 // End of line (or of line buffer) (or End of Last Line) met, colourise it
                 let end_pos = i;
                 self.colourise_batch_line(

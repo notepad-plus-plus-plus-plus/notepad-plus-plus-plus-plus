@@ -12,7 +12,9 @@ pub struct WordClassifier {
     base_style: i32,
     first_style: i32,
     len_styles: i32,
-    word_to_style: BTreeMap<String, i32>,
+    // Byte keys, like the reference's `std::map<std::string, ...>` of
+    // C strings: lookups never allocate or validate UTF-8.
+    word_to_style: BTreeMap<Vec<u8>, i32>,
 }
 
 impl WordClassifier {
@@ -68,7 +70,7 @@ impl WordClassifier {
 
     /// Style bound to word `s`, or -1 (`ValueFor`).
     #[must_use]
-    pub fn value_for(&self, s: &str) -> i32 {
+    pub fn value_for(&self, s: &[u8]) -> i32 {
         self.word_to_style.get(s).copied().unwrap_or(-1)
     }
 
@@ -101,7 +103,7 @@ impl WordClassifier {
                     })
                     .collect();
             }
-            self.word_to_style.insert(word, style);
+            self.word_to_style.insert(word.into_bytes(), style);
         }
     }
 }
@@ -302,11 +304,11 @@ mod tests {
         wc.allocate(KEY, 2);
         wc.set_identifiers(KEY, "else if then", false);
         wc.set_identifiers(TYPE, "double float int long", false);
-        assert_eq!(wc.value_for("if"), KEY);
-        assert_eq!(wc.value_for("double"), TYPE);
-        assert!(wc.value_for("fish") < 0);
+        assert_eq!(wc.value_for(b"if"), KEY);
+        assert_eq!(wc.value_for(b"double"), TYPE);
+        assert!(wc.value_for(b"fish") < 0);
         wc.remove_style(TYPE);
-        assert!(wc.value_for("double") < 0);
+        assert!(wc.value_for(b"double") < 0);
     }
 
     #[test]
@@ -341,8 +343,8 @@ mod tests {
         assert_eq!(sub_styles.last_allocated(), STYLE_FIRST + 3 - 1);
         sub_styles.set_identifiers(STYLE_FIRST, "int long size_t", false);
         let wc = sub_styles.classifier(BASE);
-        assert_eq!(wc.value_for("int"), STYLE_FIRST);
-        assert!(wc.value_for("double") < 0);
+        assert_eq!(wc.value_for(b"int"), STYLE_FIRST);
+        assert!(wc.value_for(b"double") < 0);
 
         // Add second set of substyles which shouldn't affect first
         let start_second_set = sub_styles.allocate(BASE2, 2);

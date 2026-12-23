@@ -611,7 +611,7 @@ impl Lexer5 for LexerGDScript {
                         let sub_style = self
                             .sub_styles
                             .classifier(i32::from(STYLE_SUBABLE[0]))
-                            .value_for(&identifier_str);
+                            .value_for(identifier_str.as_bytes());
                         if sub_style >= 0 {
                             style = sub_style;
                         }

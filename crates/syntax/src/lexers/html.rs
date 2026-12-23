@@ -413,14 +413,13 @@ fn classify_attrib_html(
         if keywords.in_list(&s) {
             ch_attr = SCE_H_ATTRIBUTE;
         } else {
-            let s_str = String::from_utf8_lossy(&s).into_owned();
-            let mut sub_style = classifier.value_for(&s_str);
+            let mut sub_style = classifier.value_for(&s);
             if sub_style < 0 {
                 // Didn't find attribute, check for tag.attribute
                 let mut tag_attribute = tag.to_vec();
                 tag_attribute.push(b'.');
                 tag_attribute.extend_from_slice(&s);
-                sub_style = classifier.value_for(&String::from_utf8_lossy(&tag_attribute));
+                sub_style = classifier.value_for(&tag_attribute);
             }
             if sub_style >= 0 {
                 ch_attr = sub_style;
@@ -499,7 +498,7 @@ fn classify_tag_html(
     } else if !is_xml && is_html_custom_element(tag) {
         ch_attr = SCE_H_TAG;
     } else {
-        let sub_style = classifier.value_for(&tag_str);
+        let sub_style = classifier.value_for(tag_str.as_bytes());
         if sub_style >= 0 {
             ch_attr = sub_style;
         }
@@ -556,11 +555,10 @@ fn classify_word_htjs(
         } else if keywords.in_list(&s) {
             ch_attr = SCE_HJ_KEYWORD;
         } else {
-            let s_str = String::from_utf8_lossy(&s).into_owned();
             let sub_style = if in_script_type == ScriptMode::NonHtmlScript {
-                classifier.value_for(&s_str)
+                classifier.value_for(&s)
             } else {
-                classifier_server.value_for(&s_str)
+                classifier_server.value_for(&s)
             };
             if sub_style >= 0 {
                 ch_attr = sub_style;
@@ -592,7 +590,7 @@ fn classify_word_htvb(
                 ch_attr = SCE_HB_COMMENTLINE;
             }
         } else {
-            let sub_style = classifier.value_for(&String::from_utf8_lossy(&s));
+            let sub_style = classifier.value_for(&s);
             if sub_style >= 0 {
                 ch_attr = sub_style;
             }
@@ -630,7 +628,7 @@ fn classify_word_htpy(
     } else if is_mako && s == b"block" {
         ch_attr = SCE_HP_WORD;
     } else {
-        let sub_style = classifier.value_for(&String::from_utf8_lossy(&s));
+        let sub_style = classifier.value_for(&s);
         if sub_style >= 0 {
             ch_attr = sub_style;
         }
@@ -659,7 +657,7 @@ fn classify_word_htphp(
         if keywords.in_list(&s) {
             ch_attr = SCE_HPHP_WORD;
         } else {
-            let sub_style = classifier.value_for(&String::from_utf8_lossy(&s));
+            let sub_style = classifier.value_for(&s);
             if sub_style >= 0 {
                 ch_attr = sub_style;
             }

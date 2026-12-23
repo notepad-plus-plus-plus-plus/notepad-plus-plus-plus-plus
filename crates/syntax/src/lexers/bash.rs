@@ -862,7 +862,7 @@ impl LexerBash {
                         let sub_style = self
                             .sub_styles
                             .classifier(classifier_identifiers_base)
-                            .value_for(&String::from_utf8_lossy(&identifier_bytes));
+                            .value_for(&identifier_bytes);
                         if sub_style >= 0 {
                             identifier_style = sub_style | inside_command;
                         }
@@ -940,7 +940,7 @@ impl LexerBash {
                         let sub_style = self
                             .sub_styles
                             .classifier(classifier_identifiers_base)
-                            .value_for(&String::from_utf8_lossy(&identifier_bytes));
+                            .value_for(&identifier_bytes);
                         if sub_style >= 0 {
                             sc.change_state(sub_style | inside_command);
                         }
@@ -1100,7 +1100,7 @@ impl LexerBash {
                         let sub_style = self
                             .sub_styles
                             .classifier(classifier_scalars_base)
-                            .value_for(&String::from_utf8_lossy(&identifier_bytes[1..])); // skip the $
+                            .value_for(&identifier_bytes[1..]); // skip the $
                         if sub_style >= 0 {
                             sc.change_state(sub_style | inside_command);
                         }

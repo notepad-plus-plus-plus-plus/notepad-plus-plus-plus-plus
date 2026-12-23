@@ -351,10 +351,10 @@ fn get_next_non_whitespace_char(
 fn is_match_or_case_identifier(
     sc_current_pos: usize,
     sc_line_end: SciPosition,
-    symbol: &str,
+    symbol: &[u8],
     styler: &mut LexAccessor<'_>,
 ) -> bool {
-    if symbol != "match" && symbol != "case" {
+    if symbol != b"match" && symbol != b"case" {
         return false;
     }
 
@@ -950,15 +950,14 @@ impl Lexer5 for LexerPython {
                 }
             } else if sc.state == SCE_P_IDENTIFIER {
                 if (sc.ch == i32::from(b'.')) || (!is_a_word_char(sc.ch, unicode_identifiers)) {
-                    let mut identifier = vec![0u8; 100];
+                    let mut identifier = [0u8; 100];
                     sc.get_current(&mut identifier);
                     let identifier = &identifier[..identifier
                         .iter()
                         .position(|b| *b == 0)
                         .unwrap_or(identifier.len())];
-                    let identifier_str = String::from_utf8_lossy(identifier).to_string();
                     let mut style = SCE_P_IDENTIFIER;
-                    if (kw_last == KwType::Import) && (identifier_str == "as") {
+                    if (kw_last == KwType::Import) && (identifier == b"as") {
                         style = SCE_P_WORD;
                     } else if self.keywords.in_list(identifier)
                         && !{
@@ -967,7 +966,7 @@ impl Lexer5 for LexerPython {
                             is_match_or_case_identifier(
                                 current_pos,
                                 line_end,
-                                &identifier_str,
+                                identifier,
                                 &mut sc.styler,
                             )
                         }
@@ -1010,7 +1009,7 @@ impl Lexer5 for LexerPython {
                         let sub_style = self
                             .sub_styles
                             .classifier(i32::from(STYLE_SUBABLE[0]))
-                            .value_for(&identifier_str);
+                            .value_for(identifier);
                         if sub_style >= 0 {
                             style = sub_style;
                         }
@@ -1084,17 +1083,17 @@ impl Lexer5 for LexerPython {
                     sc.change_state(style);
                     sc.set_state(SCE_P_DEFAULT);
                     if style == SCE_P_WORD {
-                        if identifier_str == "class" {
+                        if identifier == b"class" {
                             kw_last = KwType::Class;
-                        } else if identifier_str == "def" {
+                        } else if identifier == b"def" {
                             kw_last = KwType::Def;
-                        } else if identifier_str == "import" {
+                        } else if identifier == b"import" {
                             kw_last = KwType::Import;
-                        } else if identifier_str == "cdef" {
+                        } else if identifier == b"cdef" {
                             kw_last = KwType::CDef;
-                        } else if identifier_str == "cpdef" {
+                        } else if identifier == b"cpdef" {
                             kw_last = KwType::CPDef;
-                        } else if identifier_str == "cimport" {
+                        } else if identifier == b"cimport" {
                             kw_last = KwType::Import;
                         } else if kw_last != KwType::CDef && kw_last != KwType::CPDef {
                             kw_last = KwType::Other;

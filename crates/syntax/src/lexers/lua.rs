@@ -625,7 +625,7 @@ impl Lexer5 for LexerLua {
                             let sub_style = self
                                 .sub_styles
                                 .classifier(i32::from(STYLE_SUBABLE[0]))
-                                .value_for(&String::from_utf8_lossy(&ident));
+                                .value_for(&ident);
                             if sub_style >= 0 {
                                 new_style = sub_style;
                             }

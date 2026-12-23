@@ -440,7 +440,7 @@ impl LexerR {
                             let sub_style = self
                                 .sub_styles
                                 .classifier(SCE_R_IDENTIFIER)
-                                .value_for(&identifier_str);
+                                .value_for(identifier_str.as_bytes());
                             if sub_style >= 0 {
                                 sc.change_state(sub_style);
                             }

@@ -218,7 +218,7 @@ fn classify_word_rb(
                 style = SCE_RB_WORD_DEMOTED;
             } else {
                 style = SCE_RB_IDENTIFIER;
-                let sub_style = id_classer.value_for(&word);
+                let sub_style = id_classer.value_for(word.as_bytes());
                 if sub_style >= 0 {
                     style = sub_style;
                 }
@@ -242,7 +242,7 @@ fn classify_word_rb(
                 *prev_word = word.clone();
             }
         } else {
-            let sub_style = id_classer.value_for(&word);
+            let sub_style = id_classer.value_for(word.as_bytes());
             if sub_style >= 0 {
                 style = sub_style;
             }

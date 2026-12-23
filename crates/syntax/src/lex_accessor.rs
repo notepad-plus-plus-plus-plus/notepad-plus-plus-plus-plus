@@ -341,8 +341,13 @@ impl<'a> LexAccessor<'a> {
     /// Send any buffered styles to the document (`Flush`).
     pub fn flush(&mut self) {
         if self.valid_len > 0 {
-            let styles = self.style_buf[..self.valid_len as usize].to_vec();
-            self.p_access.set_styles(self.valid_len, &styles);
+            // Borrow the stack buffer directly like the reference's
+            // `pAccess->SetStyles(validLen, styleBuf)`; a temporary copy
+            // here would allocate (up to BUFFER_SIZE bytes) on every
+            // flush of every lexer.
+            let len = self.valid_len;
+            self.p_access
+                .set_styles(len, &self.style_buf[..len as usize]);
             self.start_pos_styling += self.valid_len;
             self.valid_len = 0;
         }
@@ -390,10 +395,11 @@ impl<'a> LexAccessor<'a> {
             let attr = (ch_attr & 0xff) as u8;
             self.start_seg += len;
             if self.valid_len + (len as SciPosition) < BUFFER_SIZE {
-                for _ in 0..len {
-                    self.style_buf[self.valid_len as usize] = attr;
-                    self.valid_len += 1;
-                }
+                // Same bytes as the reference's per-byte write loop,
+                // vectorised.
+                let valid = self.valid_len as usize;
+                self.style_buf[valid..valid + len].fill(attr);
+                self.valid_len += len as SciPosition;
             } else {
                 // Too big for buffer so send directly
                 self.p_access.set_style_for(len as SciPosition, attr);

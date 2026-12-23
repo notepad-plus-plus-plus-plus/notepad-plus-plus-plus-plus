@@ -221,8 +221,12 @@ impl LexerSinex {
         let end = start_pos as isize + length;
         let mut i = start_pos as isize;
         while i < end {
-            line_buffer.push(styler.char_at(i));
-            if at_eol(&mut styler, i) {
+            let ch = styler.char_at(i);
+            line_buffer.push(ch);
+            // Inline `AtEOL` on the already-read byte (single read
+            // per byte; the \r case alone needs the lookahead).
+            let eol = ch == b'\n' || (ch == b'\r' && styler.safe_get_char_at(i + 1, b' ') != b'\n');
+            if eol {
                 // End of line met, colourise it
                 colourise_sinex_line(&line_buffer, start_line, i, &mut styler);
                 line_buffer.clear();
