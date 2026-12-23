@@ -102,31 +102,31 @@ impl WordList {
     }
 
     /// Check whether `s` is in the list, honouring `^` prefixes.
+    ///
+    /// The reference compares NUL-terminated C strings, so a NUL in `s`
+    /// truncates it: the effective key is the bytes before the first NUL.
+    /// The exact-match scan then reduces to a slice equality (length plus
+    /// `memcmp`), and the `^` scan to `starts_with` — byte for byte the
+    /// reference's loop outcomes.
     #[must_use]
     pub fn in_list(&self, s: &[u8]) -> bool {
-        if self.words.is_empty() || s.is_empty() {
+        if self.words.is_empty() {
             return false;
         }
-        // Byte reader that yields 0 past the end, mirroring the NUL
-        // terminator semantics of the reference C string algorithm.
-        fn at(bytes: &[u8], i: usize) -> u8 {
-            bytes.get(i).copied().unwrap_or(0)
+        let end = s.iter().position(|&b| b == 0).unwrap_or(s.len());
+        if end == 0 {
+            // The empty C string: no word starts with the NUL byte, so
+            // only the (pathological) bare `^` element could match; the
+            // reference's `^` loop requires at least one prefix byte.
+            return false;
         }
-        let first = s[0];
+        let key = &s[..end];
+        let first = key[0];
         let mut j = self.starts[first as usize];
         if j >= 0 {
             while self.words[j as usize].first() == Some(&first) {
-                let word = &self.words[j as usize];
-                if at(s, 1) == at(word, 1) {
-                    let mut a = 1usize;
-                    let mut b = 1usize;
-                    while at(word, a) != 0 && at(word, a) == at(s, b) {
-                        a += 1;
-                        b += 1;
-                    }
-                    if at(word, a) == 0 && at(s, b) == 0 {
-                        return true;
-                    }
+                if self.words[j as usize].as_slice() == key {
+                    return true;
                 }
                 j += 1;
                 if j as usize >= self.words.len() {
@@ -139,7 +139,7 @@ impl WordList {
         if j >= 0 {
             while self.words[j as usize].first() == Some(&b'^') {
                 let prefix = &self.words[j as usize][1..];
-                if s.starts_with(prefix) {
+                if key.starts_with(prefix) {
                     return true;
                 }
                 j += 1;

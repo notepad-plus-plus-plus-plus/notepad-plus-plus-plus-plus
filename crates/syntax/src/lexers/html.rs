@@ -196,7 +196,21 @@ fn contains_sub(s: &[u8], search: &[u8]) -> bool {
     if search.len() > s.len() {
         return false;
     }
-    s.windows(search.len()).any(|w| w == search)
+    let first = search[0];
+    let last = s.len() - search.len();
+    let mut i = 0;
+    while i <= last {
+        let p = match s[i..=last].iter().position(|&b| b == first) {
+            Some(p) => p,
+            None => return false,
+        };
+        i += p;
+        if s[i..].starts_with(search) {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 fn seg_is_scripting_indicator(

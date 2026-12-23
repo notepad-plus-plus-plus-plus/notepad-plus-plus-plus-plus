@@ -135,14 +135,16 @@ impl<'a> LexAccessor<'a> {
     }
 
     /// Byte at `position`, or 0 outside the document (`operator[]`).
+    ///
+    /// The hot path is two compares and one index; the refill lives in a
+    /// `#[cold]` never-inlined tail so the inliner can fold this into
+    /// per-byte read loops exactly like the reference's header-inline
+    /// `operator[]`.
     #[must_use]
+    #[inline]
     pub fn char_at(&mut self, position: SciPosition) -> u8 {
         if position < self.start_pos || position >= self.end_pos {
-            self.fill(position);
-            if position < self.start_pos || position >= self.end_pos {
-                // Position is outside range of document
-                return 0;
-            }
+            return self.char_at_slow(position, 0);
         }
         self.buf[(position - self.start_pos) as usize]
     }
@@ -150,13 +152,23 @@ impl<'a> LexAccessor<'a> {
     /// Byte at `position`, or `ch_default` outside the document
     /// (`SafeGetCharAt`).
     #[must_use]
+    #[inline]
     pub fn safe_get_char_at(&mut self, position: SciPosition, ch_default: u8) -> u8 {
         if position < self.start_pos || position >= self.end_pos {
-            self.fill(position);
-            if position < self.start_pos || position >= self.end_pos {
-                // Position is outside range of document
-                return ch_default;
-            }
+            return self.char_at_slow(position, ch_default);
+        }
+        self.buf[(position - self.start_pos) as usize]
+    }
+
+    /// Refill-and-read tail shared by the byte readers (never inlined;
+    /// keeps the hot readers small enough to fold into read loops).
+    #[cold]
+    #[inline(never)]
+    fn char_at_slow(&mut self, position: SciPosition, ch_default: u8) -> u8 {
+        self.fill(position);
+        if position < self.start_pos || position >= self.end_pos {
+            // Position is outside range of document
+            return ch_default;
         }
         self.buf[(position - self.start_pos) as usize]
     }

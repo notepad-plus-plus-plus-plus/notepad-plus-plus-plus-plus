@@ -4,6 +4,36 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.6.2] — 2026-12-23
+
+Roadmap Phase 6, step 3 (`docs/benchmarks.md`, "Phase 6, step 3").
+Every change is behaviour-preserving and re-verified byte-exact by the
+differential suite; the before/after numbers are an interleaved A/B
+pair on one machine state.
+
+- The accessor byte readers (`char_at`, `safe_get_char_at`) keep only
+  two compares and one index in their hot bodies; the refill moved to
+  a `#[cold]` never-inlined tail. Previously the refill branch kept
+  the readers out of per-byte read loops — every lexer paid a call per
+  byte read. `StyleContext`'s per-byte methods carry `#[inline]` like
+  the reference's header class (dropping `forward_set_state`'s hint
+  alone cost clarion 17%).
+- `WordList::in_list` compares with one length check + `memcmp` after
+  truncating at the first NUL — the exact C-string semantics of the
+  reference overload the hot lexers call.
+- errorlist, html, metapost and raku searched substrings through
+  per-position slice comparisons; they now scan for the first byte
+  (autovectorised) and `starts_with`, like `string_view::find`.
+  errorlist's recogniser runs ~10 substring tests per line:
+  0.489x -> 0.887x.
+- Interleaved head-to-head: aggregate **0.839x -> 0.887x** (ours
+  77.9 -> 82.4 MB/s), median 0.780 -> 0.825, wins 6 -> 8; tcmd
+  0.681x -> 1.037x (wins), errorlist 0.489x -> 0.887x, ihex/srec now
+  win, xml 1.05x -> 1.38x, ruby 0.620x -> 0.809x, python
+  0.936x -> 0.984x. Thirty lexers gain more than 0.1x; a band of
+  about nineteen moves down 0.05-0.22x with the new code layout and
+  is documented as such.
+
 ## [0.6.1] — 2026-12-23
 
 Roadmap Phase 6, step 2 (`docs/benchmarks.md`, "Phase 6, step 2").

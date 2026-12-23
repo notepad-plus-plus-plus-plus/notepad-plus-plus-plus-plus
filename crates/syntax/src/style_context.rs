@@ -138,6 +138,7 @@ impl<'a> StyleContext<'a> {
         ctx
     }
 
+    #[inline]
     fn get_next_char(&mut self) {
         if self.multi_byte_access {
             let mut width_next = 1;
@@ -189,6 +190,7 @@ impl<'a> StyleContext<'a> {
     }
 
     /// Advance one character (`Forward`).
+    #[inline]
     pub fn forward(&mut self) {
         if self.current_pos < self.end_pos {
             self.at_line_start = self.at_line_end;
@@ -212,6 +214,7 @@ impl<'a> StyleContext<'a> {
     }
 
     /// Advance `nb` characters (`Forward`).
+    #[inline]
     pub fn forward_by(&mut self, nb: SciPosition) {
         for _ in 0..nb {
             self.forward();
@@ -219,6 +222,7 @@ impl<'a> StyleContext<'a> {
     }
 
     /// Advance `nb` bytes, stopping at the end (`ForwardBytes`).
+    #[inline]
     pub fn forward_bytes(&mut self, nb: SciPosition) {
         let forward_pos = self.current_pos as SciPosition + nb;
         while forward_pos > self.current_pos as SciPosition {
@@ -246,6 +250,7 @@ impl<'a> StyleContext<'a> {
 
     /// [`StyleContext::forward`] followed by [`StyleContext::set_state`]
     /// (`ForwardSetState`).
+    #[inline]
     pub fn forward_set_state(&mut self, state_: i32) {
         self.forward();
         let end = self.style_end_position();

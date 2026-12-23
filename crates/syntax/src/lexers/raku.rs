@@ -215,7 +215,23 @@ fn contains_q_to(start: SciPosition, end: SciPosition, styler: &mut LexAccessor<
         }
     }
     // std::string::find(":to") != npos
-    adverb.windows(3).any(|w| w == b":to")
+    if adverb.len() < 3 {
+        return false;
+    }
+    let last = adverb.len() - 3;
+    let mut i = 0;
+    while i <= last {
+        let p = match adverb[i..=last].iter().position(|&b| b == b':') {
+            Some(p) => p,
+            None => return false,
+        };
+        i += p;
+        if adverb[i..].starts_with(b":to") {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// `GetBracketCloseChar`

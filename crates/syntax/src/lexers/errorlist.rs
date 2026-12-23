@@ -393,7 +393,21 @@ fn find_from(text: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     if text.len() < needle.len() {
         return None;
     }
-    (from..=text.len() - needle.len()).find(|&i| &text[i..i + needle.len()] == needle)
+    // First-byte scan (autovectorises) plus `memcmp`, the shape the
+    // reference's `string_view::find` compiles to; the old per-position
+    // slice comparison dominated every `Contains` in the recogniser.
+    let last = text.len() - needle.len();
+    let first = needle[0];
+    let mut i = from;
+    while i <= last {
+        let p = text[i..=last].iter().position(|&b| b == first)?;
+        i += p;
+        if text[i..].starts_with(needle) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 /// `Contains`.

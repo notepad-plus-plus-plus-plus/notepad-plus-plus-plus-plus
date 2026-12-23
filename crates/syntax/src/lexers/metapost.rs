@@ -678,7 +678,24 @@ fn get_lot_line_state(line: &[u8]) -> i32 {
 
 /// `std::string::find(...) != npos`.
 fn find_sub(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack.windows(needle.len()).any(|w| w == needle)
+    if needle.len() > haystack.len() {
+        return false;
+    }
+    let first = needle[0];
+    let last = haystack.len() - needle.len();
+    let mut i = 0;
+    while i <= last {
+        let p = match haystack[i..=last].iter().position(|&b| b == first) {
+            Some(p) => p,
+            None => return false,
+        };
+        i += p;
+        if haystack[i..].starts_with(needle) {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// The MPT LOT test-result lexer (`lot`).
