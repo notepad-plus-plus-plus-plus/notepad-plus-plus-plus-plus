@@ -149,25 +149,32 @@ impl Encoding {
         }
     }
 
-    /// Maps a candidate name reported by the EncodeDetect engine
+    /// Maps a typed candidate from the first-party EncodeDetect engine
     /// (`encode_detect::Candidate::encoding`) to this crate's supported
-    /// encodings. Names outside the supported set yield `None` and the
-    /// caller keeps its own fallback.
-    pub fn from_detector_name(name: &str) -> Option<Self> {
-        // Names match the EncodeDetect engine's charset labels.
-        match name {
-            "UTF-8" => Some(Encoding::Utf8),
-            "UTF-16LE" => Some(Encoding::Utf16Le),
-            "UTF-16BE" => Some(Encoding::Utf16Be),
-            "ISO-8859-1" | "ISO-8859-2" => Some(Encoding::Latin1),
-            "WINDOWS-1252" => Some(Encoding::Windows1252),
-            "WINDOWS-1250" => Some(Encoding::Windows1250),
-            "WINDOWS-1251" => Some(Encoding::Windows1251),
-            "KOI8-R" => Some(Encoding::Koi8R),
-            "SHIFT_JIS" => Some(Encoding::ShiftJis),
-            "EUC-KR" => Some(Encoding::EucKr),
-            "GBK" | "GB18030" => Some(Encoding::Gbk),
-            "BIG5" => Some(Encoding::Big5),
+    /// encodings. Values outside the supported set — the Unicode formats
+    /// this crate classifies itself, and the charsets it cannot decode —
+    /// yield `None` and the caller keeps its own fallback.
+    pub fn from_detect_encoding(encoding: encode_detect::Encoding) -> Option<Self> {
+        use encode_detect::Encoding as Detected;
+        match encoding {
+            // The Unicode forms never reach this mapping: BOMs and strict
+            // UTF-8 are answered before the engine is consulted, and the
+            // registry's endianness-agnostic `Utf16` is special-cased by
+            // the caller.
+            Detected::Ascii | Detected::Utf8 | Detected::Utf16 | Detected::Utf32 => None,
+            Detected::Iso8859_1 | Detected::Iso8859_2 => Some(Encoding::Latin1),
+            Detected::Windows1252 => Some(Encoding::Windows1252),
+            Detected::Windows1250 => Some(Encoding::Windows1250),
+            Detected::Windows1251 => Some(Encoding::Windows1251),
+            Detected::Koi8R => Some(Encoding::Koi8R),
+            Detected::ShiftJis => Some(Encoding::ShiftJis),
+            // The Korean prober reports the EUC-KR family extension; the
+            // encoding this crate decodes covers that repertoire.
+            Detected::Uhc => Some(Encoding::EucKr),
+            Detected::Gb18030 => Some(Encoding::Gbk),
+            Detected::Big5 => Some(Encoding::Big5),
+            // The remaining registry values are charsets this crate does
+            // not decode; a candidate for them is not actionable.
             _ => None,
         }
     }
@@ -263,42 +270,34 @@ pub fn detect_encoding(bytes: &[u8]) -> Detection {
         };
     }
 
-    // Not valid UTF-8 and no BOM. Decide between a BOM-less UTF-16 pattern
-    // and a legacy single-byte guess. In UTF-16-encoded text the low byte of
-    // most code units in the ASCII and Latin ranges is NUL, so the NUL bytes
-    // pile up on one parity of the byte offsets (odd for little-endian, even
-    // for big-endian). A confident UTF-16 verdict without a BOM is still not
-    // possible, so any such guess stays `confident: false`.
-    let (nul_even, nul_odd) = count_nul_parities(bytes);
-    let nul_total = nul_even.saturating_add(nul_odd);
-    let odd_dominates = nul_odd >= nul_even.saturating_mul(4);
-    let even_dominates = nul_even >= nul_odd.saturating_mul(4);
-    if nul_total >= 4 && odd_dominates {
-        return Detection {
-            encoding: Encoding::Utf16Le,
-            had_bom: false,
-            confident: false,
-        };
-    }
-    if nul_total >= 4 && even_dominates {
-        return Detection {
-            encoding: Encoding::Utf16Be,
-            had_bom: false,
-            confident: false,
-        };
-    }
-
-    // BOM-less legacy bytes: ask the first-party EncodeDetect engine for a
-    // ranked list instead of guessing Latin-1. The result stays
-    // unconfirmed (only a BOM or strict UTF-8 earn confidence), but the
-    // suggested legacy encoding now reflects the detected language family.
-    for candidate in encode_detect::detect(bytes) {
-        // Strict UTF-8 was already rejected above, so a UTF-8 candidate
-        // here is not actionable; try the next ranked legacy candidate.
-        if candidate.encoding == "UTF-8" {
-            continue;
+    // Not valid UTF-8 and no BOM. Ask the first-party EncodeDetect engine:
+    // Modern mode arms the Unicode-stage correctness layers — the typed
+    // registry, the byte-evidence tie-breaks for the single-byte pairs the
+    // language models cannot separate — and, opt-in, the BOM-less
+    // UTF-16/32 heuristic. The verdict is still a guess: only a BOM or
+    // strict UTF-8 earn confidence above.
+    let mut detector = encode_detect::Detector::modern();
+    detector.set_bomless_utf16_32(true);
+    detector.feed(bytes);
+    detector.finish();
+    for candidate in detector.candidates() {
+        // The registry's BOM-less UTF-16 answer is endianness-agnostic by
+        // design; the NUL parity the heuristic measured picks the concrete
+        // codec this crate decodes with.
+        if candidate.encoding == encode_detect::Encoding::Utf16 {
+            let (nul_even, nul_odd) = count_nul_parities(bytes);
+            let encoding = if nul_odd >= nul_even {
+                Encoding::Utf16Le
+            } else {
+                Encoding::Utf16Be
+            };
+            return Detection {
+                encoding,
+                had_bom: false,
+                confident: false,
+            };
         }
-        if let Some(encoding) = Encoding::from_detector_name(candidate.encoding) {
+        if let Some(encoding) = Encoding::from_detect_encoding(candidate.encoding) {
             return Detection {
                 encoding,
                 had_bom: false,
@@ -314,6 +313,12 @@ pub fn detect_encoding(bytes: &[u8]) -> Detection {
     }
 }
 
+/// The NUL bytes of `bytes` split by the parity of their offsets, the
+/// endianness evidence for a BOM-less UTF-16 verdict.
+///
+/// The first-party engine decides *whether* the bytes are BOM-less UTF-16;
+/// its registry answer is endianness-agnostic, so this count only selects
+/// between the little- and big-endian codecs the verdict already chose.
 fn count_nul_parities(bytes: &[u8]) -> (usize, usize) {
     let mut even = 0usize;
     let mut odd = 0usize;

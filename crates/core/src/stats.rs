@@ -1,9 +1,9 @@
 //! Document statistics computed in one streaming pass.
 //!
 //! [`document_stats`] counts the lines, words, characters, and
-//! non-whitespace characters of a [`Rope`] the way an editor's status bar
-//! wants them: walking the rope's chunks once, keeping only a handful of
-//! counters live, and never materializing the text.
+//! non-whitespace characters of the engine document the way an editor's
+//! status bar wants them: walking the document's lines once, keeping only
+//! a handful of counters live, and never materializing the text.
 //!
 //! # Counting rules
 //!
@@ -17,21 +17,21 @@
 //!   in mind: scripts that do not use spaces between words, like CJK text,
 //!   count as one word per run, so `"日本語の文章"` is a single word. This
 //!   is the same convention most editors use for the word count.
-//! - **Characters** is the rope's character count ([`Rope::len_chars`]),
-//!   line terminators included, matching what the editor's cursor positions
-//!   measure.
+//! - **Characters** is the engine document's character count
+//!   ([`crate::char_count`]), line terminators included, matching what the
+//!   editor's cursor positions measure.
 //! - **Non-whitespace characters** excludes every
 //!   [`char::is_whitespace`](char::is_whitespace) character, terminators
 //!   included.
 
-use ropey::Rope;
-
+use crate::EngineDocument;
 use crate::line_ending::CensusScanner;
+use crate::text::LineIter;
 
 /// Counts of a document's lines, words, and characters.
 ///
-/// All counters are produced by one streaming pass over the rope's chunks;
-/// see the [module documentation](self) for the exact counting rules.
+/// All counters are produced by one streaming pass over the document's
+/// lines; see the [module documentation](self) for the exact counting rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DocumentStats {
     /// Number of lines, per the [`crate::LineEndingCensus`] counting rules.
@@ -46,21 +46,23 @@ pub struct DocumentStats {
     pub chars_no_whitespace: usize,
 }
 
-/// Computes [`DocumentStats`] for `text` in one pass over its chunks.
+/// Computes [`DocumentStats`] for `text` in one pass over its lines.
 ///
 /// The pass keeps only fixed-size counters alive — a line-ending scanner, a
 /// word-run flag, and tallies — so memory stays bounded no matter how large
 /// the document is.
-pub fn document_stats(text: &Rope) -> DocumentStats {
+pub fn document_stats(text: &EngineDocument) -> DocumentStats {
     let mut scanner = CensusScanner::new();
     let mut words = 0usize;
     let mut chars_no_whitespace = 0usize;
     let mut in_word = false;
-    for chunk in text.chunks() {
+    let mut chars = 0usize;
+    for (content, terminator) in LineIter::new(text) {
         // The scanner is byte-based and counts line breaks exactly like the
-        // document census, CRLF pairs across chunk boundaries included.
-        scanner.push_chunk(chunk);
-        for ch in chunk.chars() {
+        // document census, CRLF pairs across line boundaries included.
+        scanner.push_chunk(&content);
+        for ch in content.chars() {
+            chars += 1;
             if ch.is_whitespace() {
                 in_word = false;
             } else {
@@ -71,11 +73,19 @@ pub fn document_stats(text: &Rope) -> DocumentStats {
                 }
             }
         }
+        if let Some(style) = terminator {
+            let ending = style.as_str();
+            scanner.push_chunk(ending);
+            chars += ending.chars().count();
+            // A terminator is whitespace: it ends any open word run, the
+            // way the single character stream did.
+            in_word = false;
+        }
     }
     DocumentStats {
         lines: scanner.finish().lines as usize,
         words,
-        chars: text.len_chars(),
+        chars,
         chars_no_whitespace,
     }
 }
@@ -85,7 +95,7 @@ mod tests {
     use super::*;
 
     fn stats_of(text: &str) -> DocumentStats {
-        document_stats(&Rope::from_str(text))
+        document_stats(&crate::text::from_str(text))
     }
 
     #[test]
@@ -135,10 +145,13 @@ mod tests {
     #[test]
     fn char_counts_are_consistent() {
         let text = "alpha beta\r\ngamma\t日本語 \n \n";
-        let stats = document_stats(&Rope::from_str(text));
+        let stats = document_stats(&crate::text::from_str(text));
         let whitespace = text.chars().filter(|ch| ch.is_whitespace()).count();
         assert_eq!(stats.chars, text.chars().count());
-        assert_eq!(stats.chars, Rope::from_str(text).len_chars());
+        assert_eq!(
+            stats.chars,
+            crate::text::char_count(&crate::text::from_str(text))
+        );
         assert_eq!(
             stats.chars,
             stats.chars_no_whitespace + whitespace,
@@ -177,14 +190,17 @@ mod tests {
                 source.push('\n');
             }
         }
-        let roped = Rope::from_str(&source);
-        assert!(roped.chunks().count() > 1, "the input spans several chunks");
+        let roped = crate::text::from_str(&source);
+        assert!(
+            roped.len() > 8 * 1024,
+            "the input spans several engine segments"
+        );
         let stats = document_stats(&roped);
 
         assert_eq!(stats.lines, 30_000);
         // Words: 20k non-blank lines, every fourth of them carrying two.
         assert_eq!(stats.words, 20_000 + 20_000 / 4);
-        assert_eq!(stats.chars, roped.len_chars());
+        assert_eq!(stats.chars, crate::text::char_count(&roped));
         assert_eq!(stats.chars_no_whitespace, {
             let plain: usize = source.chars().filter(|ch| !ch.is_whitespace()).count();
             plain

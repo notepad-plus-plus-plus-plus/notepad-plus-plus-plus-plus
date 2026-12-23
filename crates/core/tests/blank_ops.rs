@@ -1,27 +1,27 @@
 //! Integration tests for the public blank-operation API.
 //!
 //! Everything goes through `npp_core`'s public interface: the four blank
-//! operations, [`Rope`], and — for verifying terminator state — a
+//! operations, and — for verifying terminator state — a
 //! [`Document`] built with [`Document::from_rope`], whose
 //! [`LineEndingCensus`] counts lines exactly the way the operations pair
 //! them.
 
 use npp_core::{
-    Document, Rope, collapse_blank_lines, remove_blank_lines, trim_all_whitespace,
+    EngineDocument, collapse_blank_lines, remove_blank_lines, trim_all_whitespace,
     trim_leading_whitespace,
 };
 
-fn rope(text: &str) -> Rope {
-    Rope::from_str(text)
+fn rope(text: &str) -> EngineDocument {
+    npp_core::from_str(text)
 }
 
-fn text_of(roped: &Rope) -> String {
-    roped.to_string()
+fn text_of(roped: &EngineDocument) -> String {
+    npp_core::to_string(roped)
 }
 
 /// Counts terminators through the public document API, like a caller would.
-fn lines_of(roped: &Rope) -> u64 {
-    Document::from_rope(roped.clone()).line_endings().lines
+fn lines_of(roped: &EngineDocument) -> u64 {
+    npp_core::line_ending_census(roped).lines
 }
 
 #[test]
@@ -157,14 +157,14 @@ fn collapse_keeps_the_run_first_terminator_style_in_mixed_documents() {
 
 #[test]
 fn blank_operations_handle_empty_and_all_blank_documents() {
-    let empty = Rope::new();
-    assert_eq!(trim_leading_whitespace(&empty).len_chars(), 0);
-    assert_eq!(trim_all_whitespace(&empty).len_chars(), 0);
-    assert_eq!(remove_blank_lines(&empty).len_chars(), 0);
-    assert_eq!(collapse_blank_lines(&empty).len_chars(), 0);
+    let empty = EngineDocument::new();
+    assert_eq!(npp_core::char_count(&trim_leading_whitespace(&empty)), 0);
+    assert_eq!(npp_core::char_count(&trim_all_whitespace(&empty)), 0);
+    assert_eq!(npp_core::char_count(&remove_blank_lines(&empty)), 0);
+    assert_eq!(npp_core::char_count(&collapse_blank_lines(&empty)), 0);
 
     let all_blank = rope(" \n\t\n  \r\n \n");
-    assert_eq!(remove_blank_lines(&all_blank).len_chars(), 0);
+    assert_eq!(npp_core::char_count(&remove_blank_lines(&all_blank)), 0);
     // The whole document is one blank run, so collapsing leaves a single
     // empty line with the run's first style (LF).
     assert_eq!(text_of(&collapse_blank_lines(&all_blank)), "\n");
@@ -208,7 +208,10 @@ fn large_document_stays_bounded_end_to_end() {
         }
     }
     let input = rope(&source);
-    assert!(input.chunks().count() > 1, "the input spans several chunks");
+    assert!(
+        input.len() > 8 * 1024,
+        "the input spans several engine segments"
+    );
     assert_eq!(lines_of(&input), 30_000);
 
     // Removing blanks leaves the 15k content lines, terminator intact.

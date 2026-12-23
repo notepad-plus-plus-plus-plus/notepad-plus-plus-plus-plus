@@ -1,4 +1,4 @@
-//! Word completion over a [`Rope`]: the candidate collection the reference
+//! Word completion over the engine document: the candidate collection the reference
 //! application's `AutoCompletion::showWordComplete` performs.
 //!
 //! The reference scans the whole document with
@@ -8,15 +8,16 @@
 //! case-sensitively, and caps both each word's length (a 256-byte buffer)
 //! and the list it shows. Numbers are skipped when the "Ignore numbers"
 //! preference is set and the prefix is all digits. This module ports those
-//! rules onto a ropey rope without materializing the document: candidate
-//! words stream out of the rope's chunks.
+//! rules onto the engine's document without materializing it: candidate
+//! words stream out of the document's lines.
 //!
 //! The separators are the reference's exact set, so underscore, hyphen,
 //! slash, and other code punctuation count as word characters here just as
 //! there — `left-pad`, `snake_case`, and `CamelCase` are whole words, and
 //! UTF-8 sequences are never split (every byte above 0x7F is a word byte).
 
-use ropey::Rope;
+use crate::EngineDocument;
+use crate::text::LineIter;
 
 /// The longest word the collector will return, the reference's 256-byte
 /// stack buffer. Longer words are skipped, never truncated.
@@ -67,15 +68,15 @@ const fn is_word_byte(byte: u8) -> bool {
 /// right, and a caret between two separator bytes is the empty word at
 /// that offset. Callers slice their own prefix (`start..caret`) and
 /// exclude word (`start..end`) out of the range.
-pub fn word_range(text: &Rope, caret: usize) -> (usize, usize) {
+pub fn word_range(text: &EngineDocument, caret: usize) -> (usize, usize) {
     let len = text.len();
     let caret = caret.min(len);
     let mut start = caret;
-    while start > 0 && is_word_byte(text.byte(start - 1)) {
+    while start > 0 && is_word_byte(text.byte_at(start - 1)) {
         start -= 1;
     }
     let mut end = caret;
-    while end < len && is_word_byte(text.byte(end)) {
+    while end < len && is_word_byte(text.byte_at(end)) {
         end += 1;
     }
     (start, end)
@@ -97,7 +98,7 @@ fn all_digits(bytes: &[u8]) -> bool {
 /// reference's "Ignore numbers" checkbox; `prefix` empty yields nothing,
 /// like the reference's `curPos == startPos` guard.
 pub fn collect_word_candidates(
-    text: &Rope,
+    text: &EngineDocument,
     prefix: &[u8],
     exclude: &[u8],
     ignore_numbers: bool,
@@ -111,16 +112,15 @@ pub fn collect_word_candidates(
     let mut words: Vec<String> = Vec::new();
     let mut word = Vec::with_capacity(WORD_MAX_BYTES);
     let mut too_long = false;
-    for chunk in text.chunks() {
-        for byte in chunk.bytes() {
-            if is_word_byte(byte) {
-                if word.len() < WORD_MAX_BYTES {
-                    word.push(byte);
-                } else {
-                    too_long = true;
-                }
-            } else if !word.is_empty() {
-                flush_word(&mut word, &mut too_long, prefix, exclude, &mut words);
+    for (content, terminator) in LineIter::new(text) {
+        for byte in content.bytes() {
+            feed_word_byte(byte, &mut word, &mut too_long, prefix, exclude, &mut words);
+        }
+        if let Some(style) = terminator {
+            // A terminator is a separator set member, so it closes any
+            // open word exactly the way the byte stream did.
+            for byte in style.as_str().bytes() {
+                feed_word_byte(byte, &mut word, &mut too_long, prefix, exclude, &mut words);
             }
         }
     }
@@ -130,6 +130,26 @@ pub fn collect_word_candidates(
     words.sort_unstable();
     words.truncate(CANDIDATES_MAX);
     words
+}
+
+/// Feeds one document byte to the word collector.
+fn feed_word_byte(
+    byte: u8,
+    word: &mut Vec<u8>,
+    too_long: &mut bool,
+    prefix: &[u8],
+    exclude: &[u8],
+    words: &mut Vec<String>,
+) {
+    if is_word_byte(byte) {
+        if word.len() < WORD_MAX_BYTES {
+            word.push(byte);
+        } else {
+            *too_long = true;
+        }
+    } else if !word.is_empty() {
+        flush_word(word, too_long, prefix, exclude, words);
+    }
 }
 
 /// Offers one finished word to the candidate list: not over the length
@@ -161,26 +181,26 @@ fn flush_word(
 mod tests {
     use super::*;
 
-    fn rope(text: &str) -> Rope {
-        Rope::from_str(text)
+    fn rope(text: &str) -> EngineDocument {
+        crate::text::from_str(text)
     }
 
     #[test]
     fn the_reference_separators_shape_words() {
         let text = rope("foo_bar snake-case a/b:c?d!e'f\"g");
         let (start, end) = word_range(&text, 3);
-        assert_eq!(text.slice(start..end).as_str().unwrap(), "foo_bar");
+        assert_eq!(text.slice_str(start..end).unwrap_or_default(), "foo_bar");
         let (start, end) = word_range(&text, 8);
-        assert_eq!(text.slice(start..end).as_str().unwrap(), "snake-case");
+        assert_eq!(text.slice_str(start..end).unwrap_or_default(), "snake-case");
         // Slash and hyphen are NOT in the reference's separator set —
         // "a/b" and "snake-case" are whole words — while the punctuation
         // that is in the set breaks them.
         let (start, end) = word_range(&text, 21);
-        assert_eq!(text.slice(start..end).as_str().unwrap(), "a/b");
+        assert_eq!(text.slice_str(start..end).unwrap_or_default(), "a/b");
         let (start, end) = word_range(&text, 24);
-        assert_eq!(text.slice(start..end).as_str().unwrap(), "c");
+        assert_eq!(text.slice_str(start..end).unwrap_or_default(), "c");
         let (start, end) = word_range(&text, 30);
-        assert_eq!(text.slice(start..end).as_str().unwrap(), "f");
+        assert_eq!(text.slice_str(start..end).unwrap_or_default(), "f");
     }
 
     #[test]
@@ -193,11 +213,11 @@ mod tests {
         // to its right, the reference's WORD*POSITION pair.
         let text = rope("abc def");
         let (start, end) = word_range(&text, 3);
-        assert_eq!(text.slice(start..end).as_str().unwrap(), "abc");
+        assert_eq!(text.slice_str(start..end).unwrap_or_default(), "abc");
         let (start, end) = word_range(&text, 4);
-        assert_eq!(text.slice(start..end).as_str().unwrap(), "def");
+        assert_eq!(text.slice_str(start..end).unwrap_or_default(), "def");
         let (start, end) = word_range(&text, 7);
-        assert_eq!(text.slice(start..end).as_str().unwrap(), "def");
+        assert_eq!(text.slice_str(start..end).unwrap_or_default(), "def");
         assert_eq!(
             word_range(&text, 100),
             (4, 7),

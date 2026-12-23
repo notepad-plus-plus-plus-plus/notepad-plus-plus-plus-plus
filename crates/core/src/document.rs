@@ -1,15 +1,16 @@
-//! The [`Document`] type: decoded text in a Ropey [`Rope`], with encoding and
-//! line-ending metadata, plus a safe atomic save.
+//! The [`Document`] type: decoded text in the first-party editing engine's
+//! [`EngineDocument`], with encoding and line-ending metadata, plus a safe
+//! atomic save.
 //!
-//! # Rope as the single text representation
+//! # The engine document as the single text representation
 //!
-//! A `Document` holds one [`Rope`]; that rope *is* the document text. The
-//! editor's GPUI Kit `EditorState` owns a Ropey-backed buffer of the same
-//! type, so a rope can be moved into or out of an editor with
-//! [`Document::from_rope`] / [`Document::into_rope`] without the document
-//! core keeping a second full copy. Loading decodes bytes straight into the
-//! rope, and saving streams the rope's chunks through an encoder; neither
-//! path materializes the whole document a second time.
+//! A `Document` holds one [`EngineDocument`] built by the first-party
+//! editing engine; that document *is* the text. The editor widget keeps its
+//! own buffer, and the application hands its text to the document core
+//! through [`crate::text::from_chunks`] when a document-level operation
+//! needs the engine's view. Loading decodes bytes straight into the engine
+//! document, and saving streams the document's lines through an encoder;
+//! neither path materializes the whole document a second time.
 //!
 //! # Atomic save protocol
 //!
@@ -38,11 +39,11 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ropey::Rope;
-
+use crate::EngineDocument;
 use crate::encoding::{Detection, Encoding, decode_strict, detect_encoding, strip_bom};
 use crate::error::DocumentError;
-use crate::line_ending::{CensusScanner, LineEnding, LineEndingCensus, Normalizer};
+use crate::line_ending::{LineEnding, LineEndingCensus, Normalizer};
+use crate::text::LineIter;
 
 /// Size of the buffered writer and the transcoder output buffer used while
 /// saving.
@@ -53,12 +54,12 @@ const TEMP_NAME_ATTEMPTS: u32 = 8;
 
 /// A decoded document.
 ///
-/// The text lives in exactly one place: the rope returned by
-/// [`Document::rope`]. Encoding metadata records how the text was loaded and
+/// The text lives in exactly one place: the engine document returned by
+/// [`Document::text`]. Encoding metadata records how the text was loaded and
 /// how it should be saved; see [`Document::detection`] and
 /// [`Document::selected_encoding`].
 pub struct Document {
-    rope: Rope,
+    text: EngineDocument,
     detection: Detection,
     selected: Option<Encoding>,
 }
@@ -98,19 +99,18 @@ impl Document {
         Self::decode(bytes, encoding, Some(encoding))
     }
 
-    /// Wrap an existing rope (for example one moved out of an editor buffer)
-    /// as a document.
+    /// Wrap an engine document as a new document.
     ///
-    /// Rope content is always valid UTF-8, so the document is recorded as
+    /// The engine stores valid UTF-8, so the document is recorded as
     /// confidently UTF-8 without a BOM. If the text began with a BOM before
-    /// it entered the rope, the caller must strip it and remember that fact;
-    /// a `Document` built this way will save without a BOM. To rebuild a
-    /// document with the format metadata it was loaded with — so saving
+    /// it reached the engine, the caller must strip it and remember that
+    /// fact; a `Document` built this way will save without a BOM. To rebuild
+    /// a document with the format metadata it was loaded with — so saving
     /// preserves the file's original format — use
-    /// [`Document::from_rope_with`].
-    pub fn from_rope(rope: Rope) -> Document {
+    /// [`Document::from_engine_with`].
+    pub fn from_engine(text: EngineDocument) -> Document {
         Document {
-            rope,
+            text,
             detection: Detection {
                 encoding: Encoding::Utf8,
                 had_bom: false,
@@ -120,20 +120,19 @@ impl Document {
         }
     }
 
-    /// Wrap an existing rope (for example one moved out of an editor buffer)
-    /// as a document with explicit format metadata.
+    /// Wrap an engine document with explicit format metadata.
     ///
     /// `detection` records what was found in the bytes the text came from;
     /// `selected` is the encoding a user explicitly chose, if any. The BOM
-    /// is never part of the rope: a `had_bom: true` document re-emits the
+    /// is never part of the text: a `had_bom: true` document re-emits the
     /// BOM on save, exactly as a document decoded from bytes does.
-    pub fn from_rope_with(
-        rope: Rope,
+    pub fn from_engine_with(
+        text: EngineDocument,
         detection: Detection,
         selected: Option<Encoding>,
     ) -> Document {
         Document {
-            rope,
+            text,
             detection,
             selected,
         }
@@ -145,9 +144,9 @@ impl Document {
         selected: Option<Encoding>,
     ) -> Result<Document, DocumentError> {
         let (had_bom, payload) = strip_bom(bytes, encoding);
-        let rope = match encoding {
+        let text = match encoding {
             Encoding::Utf8 => match std::str::from_utf8(payload) {
-                Ok(text) => Rope::from_str(text),
+                Ok(text) => crate::text::from_str(text),
                 Err(err) => {
                     return Err(DocumentError::InvalidEncoding {
                         encoding,
@@ -161,10 +160,10 @@ impl Document {
                 for &byte in payload {
                     text.push(byte as char);
                 }
-                Rope::from_str(&text)
+                crate::text::from_str(&text)
             }
-            Encoding::Utf16Le => Rope::from_str(&decode_strict(payload, Encoding::Utf16Le)?),
-            Encoding::Utf16Be => Rope::from_str(&decode_strict(payload, Encoding::Utf16Be)?),
+            Encoding::Utf16Le => crate::text::from_str(&decode_strict(payload, Encoding::Utf16Le)?),
+            Encoding::Utf16Be => crate::text::from_str(&decode_strict(payload, Encoding::Utf16Be)?),
             Encoding::Windows1252
             | Encoding::Windows1250
             | Encoding::Windows1251
@@ -172,10 +171,10 @@ impl Document {
             | Encoding::ShiftJis
             | Encoding::EucKr
             | Encoding::Gbk
-            | Encoding::Big5 => Rope::from_str(&decode_strict(payload, encoding)?),
+            | Encoding::Big5 => crate::text::from_str(&decode_strict(payload, encoding)?),
         };
         Ok(Document {
-            rope,
+            text,
             detection: Detection {
                 encoding,
                 had_bom,
@@ -185,15 +184,15 @@ impl Document {
         })
     }
 
-    /// The document text, as the single authoritative rope representation.
-    pub fn rope(&self) -> &Rope {
-        &self.rope
+    /// The document text, as the single authoritative engine document.
+    pub fn text(&self) -> &EngineDocument {
+        &self.text
     }
 
-    /// Consume the document and return its rope, e.g. to hand the buffer to
-    /// an editor without copying it.
-    pub fn into_rope(self) -> Rope {
-        self.rope
+    /// Consume the document and return its engine document, e.g. to keep
+    /// operating on it with the engine's API.
+    pub fn into_text(self) -> EngineDocument {
+        self.text
     }
 
     /// What encoding detection found in the original bytes.
@@ -217,15 +216,13 @@ impl Document {
     /// Count every line terminator in the document and the total number of
     /// lines.
     ///
-    /// The rope is scanned chunk by chunk; the full text is never
-    /// materialized. CRLF pairs split across chunk boundaries are counted
-    /// once, and a trailing final newline does not add an extra empty line.
+    /// The engine's own line index drives the count: every line after the
+    /// first carries its terminator, read byte by byte without copying, and
+    /// a trailing final terminator does not add an extra empty line. CRLF
+    /// pairs are one line break in the engine's index, so they are counted
+    /// once.
     pub fn line_endings(&self) -> LineEndingCensus {
-        let mut scanner = CensusScanner::new();
-        for chunk in self.rope.chunks() {
-            scanner.push_chunk(chunk);
-        }
-        scanner.finish()
+        line_ending_census(&self.text)
     }
 
     /// Save the document to `path` in `encoding`.
@@ -246,7 +243,7 @@ impl Document {
     /// terminator exactly, mixed endings included; `Some(style)` rewrites all
     /// of them to `style`.
     ///
-    /// Encoding is streaming: the rope's chunks pass through a single
+    /// Encoding is streaming: the document's lines pass through a single
     /// transcoder into a buffered writer, so the document is never
     /// materialized as a second full copy. If a character cannot be
     /// represented in the target encoding the save fails with
@@ -302,12 +299,45 @@ impl Document {
     }
 }
 
+/// Counts every line terminator in an engine document and the total number
+/// of lines, the census rules of
+/// [`Document::line_endings`](Document::line_endings) over any borrowed
+/// engine document.
+pub fn line_ending_census(text: &EngineDocument) -> LineEndingCensus {
+    let lines = text.line_count();
+    // The engine's index always has one line; a document that ends with
+    // a terminator carries a final empty line that is no line of text.
+    let last = lines.saturating_sub(1);
+    let ends_with_terminator = lines > 1 && text.line_length(last) == Ok(0);
+    let mut census = LineEndingCensus::default();
+    for line in 0..last {
+        // The terminator of `line` sits between the line's content end
+        // and the next line's start.
+        let start = text.line_end_position(line).unwrap_or_default();
+        let next = text.position_from_line(line + 1);
+        let width = next - start;
+        match (width, text.byte_at(start)) {
+            (2, b'\r') => census.crlf += 1,
+            (1, b'\n') => census.lf += 1,
+            (1, b'\r') => census.cr += 1,
+            // The engine's line model only produces these three
+            // terminators; anything else is not counted.
+            _ => {}
+        }
+    }
+    // Terminators end their lines; a non-terminated final line with
+    // content is a line of its own; an empty document has none.
+    let trailing_content = !text.is_empty() && !ends_with_terminator;
+    census.lines = census.total_endings() + u64::from(trailing_content);
+    census
+}
+
 impl fmt::Debug for Document {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Never dump the text.
         f.debug_struct("Document")
-            .field("chars", &self.rope.len_chars())
-            .field("bytes", &self.rope.len())
+            .field("chars", &crate::text::char_count(&self.text))
+            .field("bytes", &self.text.len())
             .field("detection", &self.detection)
             .field("selected_encoding", &self.selected)
             .finish()
@@ -411,17 +441,28 @@ fn write_document(
     let mut encoder = OutputEncoder::new(encoding);
     match normalize {
         None => {
-            for chunk in document.rope.chunks() {
-                encoder.push(chunk, false, &mut writer)?;
+            for (content, terminator) in LineIter::new(document.text()) {
+                encoder.push(&content, false, &mut writer)?;
+                if let Some(style) = terminator {
+                    encoder.push(style.as_str(), false, &mut writer)?;
+                }
             }
         }
         Some(target) => {
+            // The normalizer refills `segment` per chunk, so each pushed
+            // chunk is written before the next clears it.
             let mut normalizer = Normalizer::new(target);
             let mut segment = String::new();
-            for chunk in document.rope.chunks() {
-                normalizer.push_chunk(chunk, &mut segment);
+            for (content, terminator) in LineIter::new(document.text()) {
+                normalizer.push_chunk(&content, &mut segment);
                 if !segment.is_empty() {
                     encoder.push(&segment, false, &mut writer)?;
+                }
+                if let Some(style) = terminator {
+                    normalizer.push_chunk(style.as_str(), &mut segment);
+                    if !segment.is_empty() {
+                        encoder.push(&segment, false, &mut writer)?;
+                    }
                 }
             }
             if normalizer.take_pending(&mut segment) {
@@ -776,7 +817,7 @@ mod tests {
         bytes.extend_from_slice("first\r\nsecond\r\n".as_bytes());
         let doc = Document::from_bytes(&bytes).expect("utf-8 with bom decodes");
         assert!(doc.detection().had_bom);
-        assert_eq!(doc.rope().to_string(), "first\r\nsecond\r\n");
+        assert_eq!(crate::text::to_string(doc.text()), "first\r\nsecond\r\n");
 
         let path = guard.path().join("out.txt");
         doc.save_to(&path, Encoding::Utf8, None).expect("save");
@@ -793,7 +834,7 @@ mod tests {
         let doc = Document::from_bytes(&bytes).expect("utf-16 le with bom decodes");
         assert_eq!(doc.detection().encoding, Encoding::Utf16Le);
         assert!(doc.detection().had_bom);
-        assert_eq!(doc.rope().to_string(), text);
+        assert_eq!(crate::text::to_string(doc.text()), text);
 
         let path = guard.path().join("out.txt");
         doc.save_to(&path, Encoding::Utf16Le, None).expect("save");
@@ -810,7 +851,7 @@ mod tests {
         let doc = Document::from_bytes(&bytes).expect("utf-16 be with bom decodes");
         assert_eq!(doc.detection().encoding, Encoding::Utf16Be);
         assert!(doc.detection().had_bom);
-        assert_eq!(doc.rope().to_string(), text);
+        assert_eq!(crate::text::to_string(doc.text()), text);
 
         let path = guard.path().join("out.txt");
         doc.save_to(&path, Encoding::Utf16Be, None).expect("save");
@@ -838,7 +879,7 @@ mod tests {
         assert_eq!(doc.detection().encoding, Encoding::Utf16Le);
         assert!(!doc.detection().had_bom);
         assert_eq!(doc.selected_encoding(), Some(Encoding::Utf16Le));
-        assert_eq!(doc.rope().to_string(), text);
+        assert_eq!(crate::text::to_string(doc.text()), text);
 
         let path = guard.path().join("out.txt");
         doc.save_to(&path, Encoding::Utf16Le, None).expect("save");
@@ -866,7 +907,7 @@ mod tests {
             .expect("explicit latin-1 decodes");
         assert_eq!(doc.selected_encoding(), Some(Encoding::Latin1));
         assert!(!doc.detection().had_bom);
-        assert_eq!(doc.rope().to_string(), "café naïve\r\nrésumé\n");
+        assert_eq!(crate::text::to_string(doc.text()), "café naïve\r\nrésumé\n");
 
         let path = guard.path().join("out.txt");
         doc.save_to(&path, Encoding::Latin1, None).expect("save");
@@ -886,7 +927,7 @@ mod tests {
         assert!(!detection.confident);
         let doc = Document::from_bytes_with_encoding(&bytes, Encoding::Windows1252)
             .expect("explicit windows-1252 decodes");
-        assert_eq!(doc.rope().to_string(), text);
+        assert_eq!(crate::text::to_string(doc.text()), text);
 
         let path = guard.path().join("out.txt");
         doc.save_to(&path, Encoding::Windows1252, None)
@@ -903,7 +944,7 @@ mod tests {
 
         let doc = Document::from_bytes_with_encoding(&bytes, Encoding::ShiftJis)
             .expect("explicit shift-jis decodes");
-        assert_eq!(doc.rope().to_string(), text);
+        assert_eq!(crate::text::to_string(doc.text()), text);
 
         let path = guard.path().join("out.txt");
         doc.save_to(&path, Encoding::ShiftJis, None).expect("save");
@@ -1177,20 +1218,16 @@ mod tests {
     }
 
     #[test]
-    fn rope_is_the_single_representation() {
+    fn the_engine_document_is_the_single_representation() {
         let text = "one\r\ntwo\nthree\r\n";
         let doc = Document::from_bytes(text.as_bytes()).expect("decodes");
         // Content is reachable through the rope only.
-        assert_eq!(doc.rope().to_string(), text);
-        let mut joined = String::new();
-        for chunk in doc.rope().chunks() {
-            joined.push_str(chunk);
-        }
-        assert_eq!(joined, text);
-        // Moving the rope in and out preserves it without a second document.
-        let rope = doc.into_rope();
-        let doc2 = Document::from_rope(rope);
-        assert_eq!(doc2.rope().to_string(), text);
+        assert_eq!(crate::text::to_string(doc.text()), text);
+        assert_eq!(crate::text::to_string(doc.text()), text);
+        // Moving the engine document in and out preserves it without a second copy.
+        let engine = doc.into_text();
+        let doc2 = Document::from_engine(engine);
+        assert_eq!(crate::text::to_string(doc2.text()), text);
         assert_eq!(doc2.detection().encoding, Encoding::Utf8);
         assert_eq!(doc2.selected_encoding(), None);
     }
@@ -1210,7 +1247,7 @@ mod tests {
         assert_eq!(census.lf, count as u64);
         assert_eq!(census.crlf, 0);
         assert_eq!(census.cr, 0);
-        assert_eq!(doc.rope().len_chars(), data.chars().count());
+        assert_eq!(crate::text::char_count(doc.text()), data.chars().count());
 
         let path = guard.path().join("large.txt");
         doc.save_to(&path, Encoding::Utf8, None).expect("save");
@@ -1233,7 +1270,7 @@ mod tests {
     }
 
     #[test]
-    fn rope_round_trip_with_format_metadata_for_every_encoding() {
+    fn engine_round_trip_with_format_metadata_for_every_encoding() {
         let guard = TempDirGuard::new("rope-metadata");
         // Latin-1-representable on purpose, so the same text serves every
         // encoding case; it is still multi-byte in UTF-8 and UTF-16.
@@ -1241,8 +1278,8 @@ mod tests {
 
         // UTF-8 with a BOM: the BOM is not in the rope, but saving re-emits
         // it and the reloaded document reports it again.
-        let doc = Document::from_rope_with(
-            Rope::from_str(text),
+        let doc = Document::from_engine_with(
+            crate::text::from_str(text),
             Detection {
                 encoding: Encoding::Utf8,
                 had_bom: true,
@@ -1258,11 +1295,11 @@ mod tests {
         let reloaded = Document::from_bytes(&guard.read("utf8-bom.txt")).expect("reload");
         assert_eq!(reloaded.detection(), doc.detection());
         assert_eq!(reloaded.selected_encoding(), None);
-        assert_eq!(reloaded.rope().to_string(), text);
+        assert_eq!(crate::text::to_string(reloaded.text()), text);
 
         // UTF-8 without a BOM: no BOM is written.
-        let doc = Document::from_rope_with(
-            Rope::from_str(text),
+        let doc = Document::from_engine_with(
+            crate::text::from_str(text),
             Detection {
                 encoding: Encoding::Utf8,
                 had_bom: false,
@@ -1275,11 +1312,11 @@ mod tests {
         assert_eq!(guard.read("utf8-nobom.txt"), text.as_bytes());
         let reloaded = Document::from_bytes(&guard.read("utf8-nobom.txt")).expect("reload");
         assert!(!reloaded.detection().had_bom);
-        assert_eq!(reloaded.rope().to_string(), text);
+        assert_eq!(crate::text::to_string(reloaded.text()), text);
 
         // UTF-16 LE: saving always emits a BOM for UTF-16 output.
-        let doc = Document::from_rope_with(
-            Rope::from_str(text),
+        let doc = Document::from_engine_with(
+            crate::text::from_str(text),
             Detection {
                 encoding: Encoding::Utf16Le,
                 had_bom: true,
@@ -1295,11 +1332,11 @@ mod tests {
         let reloaded = Document::from_bytes(&guard.read("utf16le.txt")).expect("reload");
         assert_eq!(reloaded.detection().encoding, Encoding::Utf16Le);
         assert!(reloaded.detection().had_bom);
-        assert_eq!(reloaded.rope().to_string(), text);
+        assert_eq!(crate::text::to_string(reloaded.text()), text);
 
         // UTF-16 BE, likewise.
-        let doc = Document::from_rope_with(
-            Rope::from_str(text),
+        let doc = Document::from_engine_with(
+            crate::text::from_str(text),
             Detection {
                 encoding: Encoding::Utf16Be,
                 had_bom: true,
@@ -1315,13 +1352,13 @@ mod tests {
         let reloaded = Document::from_bytes(&guard.read("utf16be.txt")).expect("reload");
         assert_eq!(reloaded.detection().encoding, Encoding::Utf16Be);
         assert!(reloaded.detection().had_bom);
-        assert_eq!(reloaded.rope().to_string(), text);
+        assert_eq!(crate::text::to_string(reloaded.text()), text);
 
         // Latin-1: an explicit user choice, saved without a BOM; reloading
         // requires the same explicit selection because detection is
         // ambiguous for legacy bytes.
-        let doc = Document::from_rope_with(
-            Rope::from_str(text),
+        let doc = Document::from_engine_with(
+            crate::text::from_str(text),
             Detection {
                 encoding: Encoding::Latin1,
                 had_bom: false,
@@ -1339,7 +1376,7 @@ mod tests {
         assert_eq!(reloaded.detection().encoding, Encoding::Latin1);
         assert!(!reloaded.detection().had_bom);
         assert_eq!(reloaded.selected_encoding(), Some(Encoding::Latin1));
-        assert_eq!(reloaded.rope().to_string(), text);
+        assert_eq!(crate::text::to_string(reloaded.text()), text);
     }
 
     #[test]
@@ -1355,8 +1392,8 @@ mod tests {
         assert!(doc.detection().had_bom);
         let detection = doc.detection();
         let selected = doc.selected_encoding();
-        let rope = doc.into_rope();
-        let rebuilt = Document::from_rope_with(rope, detection, selected);
+        let engine = doc.into_text();
+        let rebuilt = Document::from_engine_with(engine, detection, selected);
 
         let path = guard.path().join("out.txt");
         rebuilt.save_to(&path, Encoding::Utf8, None).expect("save");
@@ -1367,8 +1404,8 @@ mod tests {
     fn rope_round_trip_preserves_mixed_endings_and_normalizes_on_demand() {
         let guard = TempDirGuard::new("rope-endings");
         let mixed = "crlf\r\nlf\ncr\rend\r\n";
-        let doc = Document::from_rope_with(
-            Rope::from_str(mixed),
+        let doc = Document::from_engine_with(
+            crate::text::from_str(mixed),
             Detection {
                 encoding: Encoding::Utf8,
                 had_bom: false,
@@ -1393,8 +1430,8 @@ mod tests {
     #[test]
     fn rope_round_trip_latin1_save_rejects_unencodable_characters() {
         let guard = TempDirGuard::new("rope-latin1");
-        let doc = Document::from_rope_with(
-            Rope::from_str("café € euro\n"),
+        let doc = Document::from_engine_with(
+            crate::text::from_str("café € euro\n"),
             Detection {
                 encoding: Encoding::Latin1,
                 had_bom: false,
@@ -1426,8 +1463,8 @@ mod tests {
             had_bom: true,
             confident: true,
         };
-        let doc = Document::from_rope_with(
-            Rope::from_str("metadata\r\n"),
+        let doc = Document::from_engine_with(
+            crate::text::from_str("metadata\r\n"),
             detection,
             Some(Encoding::Utf16Be),
         );
@@ -1439,8 +1476,8 @@ mod tests {
             had_bom: false,
             confident: true,
         };
-        let doc = Document::from_rope_with(
-            Rope::from_str("metadata\r\n"),
+        let doc = Document::from_engine_with(
+            crate::text::from_str("metadata\r\n"),
             detection,
             Some(Encoding::Latin1),
         );

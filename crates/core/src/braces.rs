@@ -1,4 +1,4 @@
-//! Bracket matching over a [`Rope`].
+//! Bracket matching over the engine document.
 //!
 //! This is the Search menu's Go to Matching Brace command. The semantics
 //! follow the reference: the bracket immediately *before* the caret has
@@ -14,7 +14,7 @@
 //! brackets inside string literals participate in matching; the editor layer
 //! can refine that later if its highlighting integration allows.
 
-use ropey::Rope;
+use crate::EngineDocument;
 
 /// The bracket that pairs with `ch`, and whether the search from `ch` moves
 /// forward through the text. `None` when `ch` is not a bracket the command
@@ -38,7 +38,7 @@ fn pair_of(ch: char) -> Option<(char, bool)> {
 /// it, matching the reference's priority rule. Returns the byte offset of
 /// the bracket at the caret and the byte offset of its match; `None` when
 /// no bracket sits at the caret or the match is missing (unbalanced text).
-pub fn matching_brace(text: &Rope, caret: usize) -> Option<(usize, usize)> {
+pub fn matching_brace(text: &EngineDocument, caret: usize) -> Option<(usize, usize)> {
     let len = text.len();
     if len == 0 {
         return None;
@@ -46,25 +46,26 @@ pub fn matching_brace(text: &Rope, caret: usize) -> Option<(usize, usize)> {
     let caret = caret.min(len);
 
     // Priority to the bracket immediately before the caret, then the one
-    // under it — the reference's findMatchingBracePos order.
+    // under it — the reference's findMatchingBracePos order. Bracket bytes
+    // are ASCII, so a byte test is a character test.
     let before = (caret > 0)
-        .then(|| text.char_indices_at(caret).prev())
-        .flatten()
-        .filter(|(_, ch)| pair_of(*ch).is_some());
+        .then(|| {
+            let pos = text.position_before(caret);
+            (pos, text.byte_at(pos))
+        })
+        .filter(|&(_, byte)| pair_of(byte as char).is_some());
     let under = (caret < len)
-        .then(|| text.char_indices_at(caret).next())
-        .flatten()
-        .filter(|(_, ch)| pair_of(*ch).is_some());
+        .then(|| (caret, text.byte_at(caret)))
+        .filter(|&(_, byte)| pair_of(byte as char).is_some());
     let at = before.or(under).map(|(offset, _)| offset)?;
 
-    let (seek, forward) = pair_of(text.char_indices_at(at).next()?.1)?;
-    let open = text.char_indices_at(at).next()?.1;
+    let (seek, forward) = pair_of(text.byte_at(at) as char)?;
+    let open = text.byte_at(at) as char;
 
     let mut depth = 1usize;
     if forward {
-        let mut bytes = text.bytes_at(at + 1);
-        let mut position = at + 1;
-        while let Some(byte) = bytes.next() {
+        for position in at + 1..len {
+            let byte = text.byte_at(position);
             if byte == open as u8 {
                 depth += 1;
             } else if byte == seek as u8 {
@@ -73,14 +74,12 @@ pub fn matching_brace(text: &Rope, caret: usize) -> Option<(usize, usize)> {
                     return Some((at, position));
                 }
             }
-            position += 1;
         }
     } else {
-        // The stream starts at `at`, so the first `prev` reads the byte
-        // before the bracket itself.
-        let mut bytes = text.bytes_at(at);
+        // The scan starts just before the bracket itself.
         let mut position = at.checked_sub(1)?;
-        while let Some(byte) = bytes.prev() {
+        loop {
+            let byte = text.byte_at(position);
             if byte == open as u8 {
                 depth += 1;
             } else if byte == seek as u8 {
@@ -102,8 +101,8 @@ pub fn matching_brace(text: &Rope, caret: usize) -> Option<(usize, usize)> {
 mod tests {
     use super::*;
 
-    fn rope(text: &str) -> Rope {
-        Rope::from_str(text)
+    fn rope(text: &str) -> EngineDocument {
+        crate::text::from_str(text)
     }
 
     #[test]

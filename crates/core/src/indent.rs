@@ -13,9 +13,9 @@
 //! operations rewrite each line's leading whitespace and re-emit the line's
 //! own terminator untouched.
 
-use ropey::Rope;
-
-use crate::transform::{SegBuffer, collect_lines};
+use crate::EngineDocument;
+use crate::text::SegBuffer;
+use crate::transform::collect_lines;
 
 /// The whitespace one indent level consists of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +41,12 @@ impl IndentUnit {
 
 /// Adds one indent level to the start of every line from `from_line` to
 /// `to_line` (both inclusive, 0-based, clamped to the document).
-pub fn increase_indent(rope: &Rope, from_line: usize, to_line: usize, unit: IndentUnit) -> Rope {
+pub fn increase_indent(
+    rope: &EngineDocument,
+    from_line: usize,
+    to_line: usize,
+    unit: IndentUnit,
+) -> EngineDocument {
     let indent = unit.text();
     rewrite_lines(rope, from_line, to_line, |line| format!("{indent}{line}"))
 }
@@ -55,7 +60,12 @@ pub fn increase_indent(rope: &Rope, from_line: usize, to_line: usize, unit: Inde
 /// (one space in a four-space layout) loses just that space. For the tab
 /// unit, a space-indented line is trimmed by one tab width of spaces, the
 /// way the reference's BACKTAB works on space-indented text.
-pub fn decrease_indent(rope: &Rope, from_line: usize, to_line: usize, unit: IndentUnit) -> Rope {
+pub fn decrease_indent(
+    rope: &EngineDocument,
+    from_line: usize,
+    to_line: usize,
+    unit: IndentUnit,
+) -> EngineDocument {
     let spaces = match unit {
         // A tab unit removes one tab, or one tab width of spaces when the
         // line is space-indented; four is the reference's default width.
@@ -68,18 +78,18 @@ pub fn decrease_indent(rope: &Rope, from_line: usize, to_line: usize, unit: Inde
     })
 }
 
-/// Rebuilds the rope with `rewrite` applied to the content of every line
+/// Rebuilds the document with `rewrite` applied to the content of every line
 /// between `from_line` and `to_line` (inclusive, clamped). Terminators,
 /// including mixed ones, travel with their lines untouched.
 fn rewrite_lines(
-    rope: &Rope,
+    rope: &EngineDocument,
     from_line: usize,
     to_line: usize,
     rewrite: impl Fn(&str) -> String,
-) -> Rope {
+) -> EngineDocument {
     let lines = collect_lines(rope);
     if lines.is_empty() {
-        return Rope::new();
+        return EngineDocument::new();
     }
     let last = lines.len() - 1;
     let from_line = from_line.min(last);
@@ -127,7 +137,7 @@ fn tab_width(width: usize) -> usize {
 /// exactly like the tabbed text under the same tab width — round-tripping
 /// the other command's output reproduces the leading layout, while tabs
 /// inside a line keep the visual position of everything after them.
-pub fn tabs_to_spaces(rope: &Rope, width: usize) -> Rope {
+pub fn tabs_to_spaces(rope: &EngineDocument, width: usize) -> EngineDocument {
     let width = tab_width(width);
     rewrite_lines(rope, 0, usize::MAX, |line| {
         let mut out = String::with_capacity(line.len());
@@ -158,7 +168,7 @@ pub fn tabs_to_spaces(rope: &Rope, width: usize) -> Rope {
 /// space run that does not start on a tab stop cannot round-trip through a
 /// tab, so it is left as spaces — the conversion never shifts a following
 /// character onto a different column.
-pub fn spaces_to_tabs(rope: &Rope, width: usize, leading_only: bool) -> Rope {
+pub fn spaces_to_tabs(rope: &EngineDocument, width: usize, leading_only: bool) -> EngineDocument {
     let width = tab_width(width);
     rewrite_lines(rope, 0, usize::MAX, |line| {
         let mut out = String::with_capacity(line.len());
@@ -211,56 +221,79 @@ pub fn spaces_to_tabs(rope: &Rope, width: usize, leading_only: bool) -> Rope {
 mod tests {
     use super::*;
 
-    fn rope(text: &str) -> Rope {
-        Rope::from_str(text)
+    fn rope(text: &str) -> EngineDocument {
+        crate::text::from_str(text)
+    }
+
+    fn text_of(document: &EngineDocument) -> String {
+        crate::text::to_string(document)
     }
 
     #[test]
     fn increase_prefixes_every_line_in_range() {
-        let out = increase_indent(&rope("a\nb\nc\n"), 0, 1, IndentUnit::Tab).to_string();
+        let out = text_of(&increase_indent(&rope("a\nb\nc\n"), 0, 1, IndentUnit::Tab));
         assert_eq!(out, "\ta\n\tb\nc\n");
     }
 
     #[test]
     fn increase_with_spaces_uses_the_given_width() {
-        let out = increase_indent(&rope("a\nb\nc\n"), 1, 2, IndentUnit::Spaces(4)).to_string();
+        let out = text_of(&increase_indent(
+            &rope("a\nb\nc\n"),
+            1,
+            2,
+            IndentUnit::Spaces(4),
+        ));
         assert_eq!(out, "a\n    b\n    c\n");
     }
 
     #[test]
     fn increase_covers_blank_lines_and_preserves_endings() {
-        let out = increase_indent(&rope("a\r\n\r\n"), 0, 1, IndentUnit::Tab).to_string();
+        let out = text_of(&increase_indent(&rope("a\r\n\r\n"), 0, 1, IndentUnit::Tab));
         assert_eq!(out, "\ta\r\n\t\r\n");
     }
 
     #[test]
     fn increase_keeps_mixed_endings() {
-        let out = increase_indent(&rope("a\nb\r\nc\n"), 0, 2, IndentUnit::Tab).to_string();
+        let out = text_of(&increase_indent(
+            &rope("a\nb\r\nc\n"),
+            0,
+            2,
+            IndentUnit::Tab,
+        ));
         assert_eq!(out, "\ta\n\tb\r\n\tc\n");
     }
 
     #[test]
     fn increase_clamps_out_of_range_lines() {
-        let out = increase_indent(&rope("a\nb\n"), 4, 9, IndentUnit::Tab).to_string();
+        let out = text_of(&increase_indent(&rope("a\nb\n"), 4, 9, IndentUnit::Tab));
         assert_eq!(out, "a\n\tb\n");
     }
 
     #[test]
     fn increase_keeps_unterminated_final_line_unterminated() {
-        let out = increase_indent(&rope("a\nb"), 0, 1, IndentUnit::Tab).to_string();
+        let out = text_of(&increase_indent(&rope("a\nb"), 0, 1, IndentUnit::Tab));
         assert_eq!(out, "\ta\n\tb");
     }
 
     #[test]
     fn decrease_removes_one_tab() {
-        let out = decrease_indent(&rope("\ta\n\t\tb\nc\n"), 0, 2, IndentUnit::Tab).to_string();
+        let out = text_of(&decrease_indent(
+            &rope("\ta\n\t\tb\nc\n"),
+            0,
+            2,
+            IndentUnit::Tab,
+        ));
         assert_eq!(out, "a\n\tb\nc\n");
     }
 
     #[test]
     fn decrease_removes_one_space_level_from_space_indented_lines() {
-        let out =
-            decrease_indent(&rope("    a\n        b\n  c\n"), 0, 2, IndentUnit::Tab).to_string();
+        let out = text_of(&decrease_indent(
+            &rope("    a\n        b\n  c\n"),
+            0,
+            2,
+            IndentUnit::Tab,
+        ));
         assert_eq!(out, "a\n    b\nc\n");
     }
 
@@ -268,20 +301,24 @@ mod tests {
     fn decrease_with_space_unit_stops_at_the_width() {
         // Four spaces go away per line; the fifth space of the second line
         // and the two spaces of the third stay.
-        let out =
-            decrease_indent(&rope("    a\n     b\n  c\n"), 0, 2, IndentUnit::Spaces(4)).to_string();
+        let out = text_of(&decrease_indent(
+            &rope("    a\n     b\n  c\n"),
+            0,
+            2,
+            IndentUnit::Spaces(4),
+        ));
         assert_eq!(out, "a\n b\nc\n");
     }
 
     #[test]
     fn decrease_never_eats_line_content() {
-        let out = decrease_indent(&rope("a\nb\n"), 0, 1, IndentUnit::Tab).to_string();
+        let out = text_of(&decrease_indent(&rope("a\nb\n"), 0, 1, IndentUnit::Tab));
         assert_eq!(out, "a\nb\n");
     }
 
     #[test]
     fn decrease_leaves_lines_outside_the_range_alone() {
-        let out = decrease_indent(&rope("\ta\n\tb\n"), 0, 0, IndentUnit::Tab).to_string();
+        let out = text_of(&decrease_indent(&rope("\ta\n\tb\n"), 0, 0, IndentUnit::Tab));
         assert_eq!(out, "a\n\tb\n");
     }
 
@@ -290,53 +327,47 @@ mod tests {
         let text = rope("one\ntwo\nthree\n");
         let wider = increase_indent(&text, 0, 2, IndentUnit::Spaces(4));
         assert_eq!(
-            decrease_indent(&wider, 0, 2, IndentUnit::Spaces(4)).to_string(),
-            text.to_string()
+            text_of(&decrease_indent(&wider, 0, 2, IndentUnit::Spaces(4))),
+            text_of(&text)
         );
     }
 
     #[test]
     fn empty_document_is_left_alone() {
         let text = rope("");
-        assert_eq!(
-            increase_indent(&text, 0, 0, IndentUnit::Tab).to_string(),
-            ""
-        );
-        assert_eq!(
-            decrease_indent(&text, 0, 0, IndentUnit::Tab).to_string(),
-            ""
-        );
+        assert_eq!(text_of(&increase_indent(&text, 0, 0, IndentUnit::Tab)), "");
+        assert_eq!(text_of(&decrease_indent(&text, 0, 0, IndentUnit::Tab)), "");
     }
 
     #[test]
     fn tabs_expand_to_the_next_tab_stop() {
         // Width 4: a tab in column 0 covers four, one after two spaces
         // covers the remaining two.
-        let out = tabs_to_spaces(&rope("ab\tc\n\tx\n"), 4).to_string();
+        let out = text_of(&tabs_to_spaces(&rope("ab\tc\n\tx\n"), 4));
         assert_eq!(out, "ab  c\n    x\n");
     }
 
     #[test]
     fn tabs_expand_to_width_from_a_tab_stop() {
-        let out = tabs_to_spaces(&rope("\t\tx\n"), 4).to_string();
+        let out = text_of(&tabs_to_spaces(&rope("\t\tx\n"), 4));
         assert_eq!(out, "        x\n");
     }
 
     #[test]
     fn tab_expansion_preserves_line_endings() {
-        let out = tabs_to_spaces(&rope("\ta\r\n\tb\n"), 2).to_string();
+        let out = text_of(&tabs_to_spaces(&rope("\ta\r\n\tb\n"), 2));
         assert_eq!(out, "  a\r\n  b\n");
     }
 
     #[test]
     fn zero_tab_width_still_expands() {
-        let out = tabs_to_spaces(&rope("\tx\n"), 0).to_string();
+        let out = text_of(&tabs_to_spaces(&rope("\tx\n"), 0));
         assert_eq!(out, " x\n");
     }
 
     #[test]
     fn leading_space_runs_compress_to_tabs() {
-        let out = spaces_to_tabs(&rope("    a\n        b\n"), 4, true).to_string();
+        let out = text_of(&spaces_to_tabs(&rope("    a\n        b\n"), 4, true));
         assert_eq!(out, "\ta\n\t\tb\n");
     }
 
@@ -344,13 +375,13 @@ mod tests {
     fn partial_leading_runs_stay_spaces() {
         // Two spaces cannot reach the next tab stop from column 0, and the
         // two spaces after the tab start at column 2 — both stay spaces.
-        let out = spaces_to_tabs(&rope("  ab\n\t  c\n"), 4, true).to_string();
+        let out = text_of(&spaces_to_tabs(&rope("  ab\n\t  c\n"), 4, true));
         assert_eq!(out, "  ab\n\t  c\n");
     }
 
     #[test]
     fn space_to_tab_leading_leaves_interior_runs_alone() {
-        let out = spaces_to_tabs(&rope("    a    b\n"), 4, true).to_string();
+        let out = text_of(&spaces_to_tabs(&rope("    a    b\n"), 4, true));
         assert_eq!(out, "\ta    b\n");
     }
 
@@ -359,16 +390,16 @@ mod tests {
         // "ab\t    cd": after the tab the run starts on column 4, a tab
         // stop, so "all" compresses it; "leading" stops at the letter a
         // and leaves interior runs as spaces.
-        let all = spaces_to_tabs(&rope("ab\t    cd\n"), 4, false).to_string();
+        let all = text_of(&spaces_to_tabs(&rope("ab\t    cd\n"), 4, false));
         assert_eq!(all, "ab\t\tcd\n");
-        let leading = spaces_to_tabs(&rope("ab\t    cd\n"), 4, true).to_string();
+        let leading = text_of(&spaces_to_tabs(&rope("ab\t    cd\n"), 4, true));
         assert_eq!(leading, "ab\t    cd\n");
     }
 
     #[test]
     fn misaligned_interior_runs_stay_spaces_even_in_all_mode() {
         // "ab    " starts the run at column 2, not a tab stop.
-        let out = spaces_to_tabs(&rope("ab    cd\n"), 4, false).to_string();
+        let out = text_of(&spaces_to_tabs(&rope("ab    cd\n"), 4, false));
         assert_eq!(out, "ab    cd\n");
     }
 
@@ -376,8 +407,8 @@ mod tests {
     fn tab_space_conversion_round_trips_leading_layout() {
         let original = rope("\t\ta\n\tb\n");
         let as_spaces = tabs_to_spaces(&original, 4);
-        assert_eq!(as_spaces.to_string(), "        a\n    b\n");
+        assert_eq!(text_of(&as_spaces), "        a\n    b\n");
         let back = spaces_to_tabs(&as_spaces, 4, true);
-        assert_eq!(back.to_string(), original.to_string());
+        assert_eq!(text_of(&back), text_of(&original));
     }
 }

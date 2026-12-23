@@ -20,7 +20,7 @@
 //! The result type lives here so the module owns the whole walk; the
 //! crate re-exports it.
 
-use regex::Regex;
+use fancy_regex::Regex;
 
 use crate::{ClassRange, FunctionPattern, RuleSet};
 
@@ -95,7 +95,10 @@ pub(crate) fn parse(rules: &RuleSet, text: &str) -> Vec<crate::FunctionEntry> {
 fn comment_zones(comment: &Regex, text: &str) -> Vec<Zone> {
     comment
         .find_iter(text)
-        .map(|found| (found.start(), found.end()))
+        .map(|found| {
+            let found = found.expect("the comment pattern cannot fail");
+            (found.start(), found.end())
+        })
         .collect()
 }
 
@@ -137,13 +140,19 @@ fn body_close_pos(
     let end = text.len();
     let mut depth: u32 = 1;
     let mut search_from = begin;
-    while let Some(found) = open_close.find_at(text, search_from) {
+    while let Some(found) = open_close
+        .find_from_pos(text, search_from)
+        .expect("the body pattern cannot fail")
+    {
         let (start, stop) = (found.start(), found.end());
         if in_zones(start, comments) {
             search_from = stop;
             continue;
         }
-        if open.is_match(found.as_str()) {
+        if open
+            .is_match(found.as_str())
+            .expect("the open pattern cannot fail")
+        {
             depth += 1;
         } else {
             depth -= 1;
@@ -173,7 +182,11 @@ fn parse_unit(
     }
     let comments = comments.unwrap_or(&[]);
     let mut search_from = begin;
-    while let Some(whole) = pattern.main.find_at(text, search_from) {
+    while let Some(whole) = pattern
+        .main
+        .find_from_pos(text, search_from)
+        .expect("the unit pattern cannot fail")
+    {
         if whole.end() > end {
             break;
         }
@@ -236,7 +249,9 @@ fn sub_level(exprs: &[Regex], text: &str, (start, end): Zone) -> Option<(String,
     let mut range = (start, end);
     for expr in exprs {
         let haystack = text.get(range.0..range.1)?;
-        let found = expr.find(haystack)?;
+        let found = expr
+            .find(haystack)
+            .expect("the sub-level pattern cannot fail")?;
         range = (range.0 + found.start(), range.0 + found.end());
     }
     let matched = text.get(range.0..range.1)?;
@@ -258,7 +273,11 @@ fn parse_zone(
         return;
     }
     let mut search_from = begin;
-    while let Some(whole) = class.main.find_at(text, search_from) {
+    while let Some(whole) = class
+        .main
+        .find_from_pos(text, search_from)
+        .expect("the class pattern cannot fail")
+    {
         if whole.end() > end {
             break;
         }

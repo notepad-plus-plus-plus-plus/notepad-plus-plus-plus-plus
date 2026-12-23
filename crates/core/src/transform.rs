@@ -1,4 +1,4 @@
-//! Platform-independent text transformations over a [`Rope`].
+//! Platform-independent text transformations over the engine document.
 //!
 //! These are the operations an editor's Text menu needs: case changes,
 //! trailing-whitespace trimming, line sorting and deduplication, and line
@@ -9,7 +9,7 @@
 //!
 //! Nothing here materializes the document as a whole. Case mapping,
 //! trimming, and conversion stream the text chunk by chunk through small
-//! reusable segment buffers into a [`RopeBuilder`]; sorting and
+//! reusable segment buffers into the engine; sorting and
 //! deduplication materialize one line at a time — inherently, because a
 //! comparison needs a whole line as its unit — and rebuild the result line
 //! by line. All iteration is char-based, so a UTF-8 sequence is never split
@@ -37,136 +37,9 @@
 
 use std::borrow::Cow;
 
-use ropey::iter::Chars;
-use ropey::{Rope, RopeBuilder};
-
+use crate::EngineDocument;
 use crate::line_ending::{LineEnding, Normalizer};
-
-/// Output segment size at which the buffer is handed to the rope builder.
-///
-/// Small enough that memory stays bounded by a constant, large enough that
-/// the builder is not fed per-character or per-line fragments.
-const SEGMENT_FLUSH: usize = 8 * 1024;
-
-/// Accumulates output text and feeds the rope builder in large segments.
-pub(crate) struct SegBuffer {
-    builder: RopeBuilder,
-    buf: String,
-}
-
-impl SegBuffer {
-    pub(crate) fn new() -> SegBuffer {
-        SegBuffer {
-            builder: RopeBuilder::new(),
-            buf: String::new(),
-        }
-    }
-
-    pub(crate) fn push_str(&mut self, text: &str) {
-        self.buf.push_str(text);
-        if self.buf.len() >= SEGMENT_FLUSH {
-            self.flush();
-        }
-    }
-
-    pub(crate) fn push_char(&mut self, ch: char) {
-        self.buf.push(ch);
-        if self.buf.len() >= SEGMENT_FLUSH {
-            self.flush();
-        }
-    }
-
-    fn flush(&mut self) {
-        if !self.buf.is_empty() {
-            let segment = std::mem::take(&mut self.buf);
-            self.builder.append(&segment);
-        }
-    }
-
-    pub(crate) fn finish(mut self) -> Rope {
-        self.flush();
-        self.builder.finish()
-    }
-}
-
-/// A line of text and the terminator that followed it.
-///
-/// The terminator is `None` only for the final line of a text that does not
-/// end with a terminator. The pairing matches the counting rules of
-/// [`LineEndingCensus`]: a trailing terminator adds no extra empty line,
-/// and an empty document has no lines.
-pub(crate) type Line = (String, Option<LineEnding>);
-
-/// Iterates a rope line by line without materializing it as a whole.
-struct LineIter<'a> {
-    chars: Chars<'a>,
-    buf: String,
-    pending_cr: bool,
-    finished: bool,
-}
-
-impl<'a> LineIter<'a> {
-    fn new(text: &'a Rope) -> LineIter<'a> {
-        LineIter {
-            chars: text.chars(),
-            buf: String::new(),
-            pending_cr: false,
-            finished: false,
-        }
-    }
-}
-
-impl Iterator for LineIter<'_> {
-    type Item = Line;
-
-    fn next(&mut self) -> Option<Line> {
-        if self.finished {
-            return None;
-        }
-        while let Some(ch) = self.chars.next() {
-            if self.pending_cr {
-                // The previous CR stands alone as its own terminator; this
-                // character starts the next line — unless it is the LF of a
-                // CRLF pair, or another CR (a CR terminator followed by a
-                // pending CR terminator).
-                self.pending_cr = false;
-                match ch {
-                    '\n' => {
-                        return Some((std::mem::take(&mut self.buf), Some(LineEnding::Crlf)));
-                    }
-                    '\r' => {
-                        self.pending_cr = true;
-                        return Some((std::mem::take(&mut self.buf), Some(LineEnding::Cr)));
-                    }
-                    other => {
-                        // The character belongs to the NEXT line: close the
-                        // CR-terminated line first, then open a fresh buffer
-                        // with this character as its first content.
-                        let line = std::mem::take(&mut self.buf);
-                        self.buf.push(other);
-                        return Some((line, Some(LineEnding::Cr)));
-                    }
-                }
-            }
-            match ch {
-                '\r' => self.pending_cr = true,
-                '\n' => return Some((std::mem::take(&mut self.buf), Some(LineEnding::Lf))),
-                other => self.buf.push(other),
-            }
-        }
-        self.finished = true;
-        if self.pending_cr {
-            // A CR at the very end of the text is a real terminator.
-            self.pending_cr = false;
-            return Some((std::mem::take(&mut self.buf), Some(LineEnding::Cr)));
-        }
-        if !self.buf.is_empty() {
-            // Final line without a terminator.
-            return Some((std::mem::take(&mut self.buf), None));
-        }
-        None
-    }
-}
+use crate::text::{Line, LineIter, SegBuffer};
 
 /// Whether the last line carries a terminator, i.e. the text ends with one.
 pub(crate) fn ends_with_terminator(lines: &[Line]) -> bool {
@@ -186,7 +59,7 @@ pub(crate) fn fallback_style(lines: &[Line]) -> LineEnding {
 }
 
 /// Collects the rope's lines, preserving order and terminator styles.
-pub(crate) fn collect_lines(text: &Rope) -> Vec<Line> {
+pub(crate) fn collect_lines(text: &EngineDocument) -> Vec<Line> {
     LineIter::new(text).collect()
 }
 
@@ -226,7 +99,7 @@ pub(crate) fn append_lines(
 /// each character is mapped whole, so no sequence is ever split. Line
 /// terminators are unaffected and their final presence or absence is
 /// preserved.
-pub fn to_upper(text: &Rope) -> Rope {
+pub fn to_upper(text: &EngineDocument) -> EngineDocument {
     map_case(text, CaseDirection::Upper)
 }
 
@@ -236,7 +109,7 @@ pub fn to_upper(text: &Rope) -> Rope {
 /// combining dot); each character is mapped whole, so no sequence is ever
 /// split. Line terminators are unaffected and their final presence or
 /// absence is preserved.
-pub fn to_lower(text: &Rope) -> Rope {
+pub fn to_lower(text: &EngineDocument) -> EngineDocument {
     map_case(text, CaseDirection::Lower)
 }
 
@@ -245,20 +118,18 @@ enum CaseDirection {
     Lower,
 }
 
-fn map_case(text: &Rope, direction: CaseDirection) -> Rope {
+fn map_case(text: &EngineDocument, direction: CaseDirection) -> EngineDocument {
     let mut out = SegBuffer::new();
-    for chunk in text.chunks() {
-        for ch in chunk.chars() {
-            match direction {
-                CaseDirection::Upper => {
-                    for mapped_ch in ch.to_uppercase() {
-                        out.push_char(mapped_ch);
-                    }
+    for ch in crate::text::chars(text) {
+        match direction {
+            CaseDirection::Upper => {
+                for mapped_ch in ch.to_uppercase() {
+                    out.push_char(mapped_ch);
                 }
-                CaseDirection::Lower => {
-                    for mapped_ch in ch.to_lowercase() {
-                        out.push_char(mapped_ch);
-                    }
+            }
+            CaseDirection::Lower => {
+                for mapped_ch in ch.to_lowercase() {
+                    out.push_char(mapped_ch);
                 }
             }
         }
@@ -272,7 +143,7 @@ fn map_case(text: &Rope, direction: CaseDirection) -> Rope {
 /// themselves are left untouched, mixed styles included. Whitespace on the
 /// final line is removed even when that line has no terminator. Leading
 /// whitespace and interior spacing are never touched.
-pub fn trim_trailing_whitespace(text: &Rope) -> Rope {
+pub fn trim_trailing_whitespace(text: &EngineDocument) -> EngineDocument {
     let mut out = SegBuffer::new();
     for (content, terminator) in LineIter::new(text) {
         out.push_str(content.trim_end_matches([' ', '\t']));
@@ -351,10 +222,10 @@ pub struct SortOptions {
 /// mixed terminator styles keep their styles unless a reordering forces a
 /// separator where the unterminated final line used to be (see the module
 /// documentation).
-pub fn sort_lines(text: &Rope, options: &SortOptions) -> Rope {
+pub fn sort_lines(text: &EngineDocument, options: &SortOptions) -> EngineDocument {
     let lines = collect_lines(text);
     if lines.is_empty() {
-        return Rope::new();
+        return EngineDocument::new();
     }
     let ends_with_terminator = ends_with_terminator(&lines);
     let fallback = fallback_style(&lines);
@@ -458,10 +329,10 @@ fn shuffle(order: &mut [usize], seed: u64) {
 /// their first line; otherwise every line equal to an earlier one is
 /// dropped. The document's final terminator presence or absence is
 /// unchanged.
-pub fn remove_duplicate_lines(text: &Rope, consecutive_only: bool) -> Rope {
+pub fn remove_duplicate_lines(text: &EngineDocument, consecutive_only: bool) -> EngineDocument {
     let lines = collect_lines(text);
     if lines.is_empty() {
-        return Rope::new();
+        return EngineDocument::new();
     }
     let ends_with_terminator = ends_with_terminator(&lines);
     let fallback = fallback_style(&lines);
@@ -496,13 +367,17 @@ pub fn remove_duplicate_lines(text: &Rope, consecutive_only: bool) -> Rope {
 /// turned into two terminators, and the final terminator's presence or
 /// absence is unchanged: text without a trailing terminator stays without
 /// one, and a trailing CR becomes `target` like any other terminator.
-pub fn convert_line_endings(text: &Rope, target: LineEnding) -> Rope {
+pub fn convert_line_endings(text: &EngineDocument, target: LineEnding) -> EngineDocument {
     let mut out = SegBuffer::new();
     let mut normalizer = Normalizer::new(target);
     let mut converted = String::new();
-    for chunk in text.chunks() {
-        normalizer.push_chunk(chunk, &mut converted);
+    for (content, terminator) in LineIter::new(text) {
+        normalizer.push_chunk(&content, &mut converted);
         out.push_str(&converted);
+        if let Some(style) = terminator {
+            normalizer.push_chunk(style.as_str(), &mut converted);
+            out.push_str(&converted);
+        }
     }
     if normalizer.take_pending(&mut converted) {
         out.push_str(&converted);
@@ -672,13 +547,13 @@ pub enum DecimalSeparator {
 /// carries the 0-based index of the first such line and the input is left
 /// untouched.
 pub fn sort_lines_decimal(
-    text: &Rope,
+    text: &EngineDocument,
     order: SortOrder,
     separator: DecimalSeparator,
-) -> Result<Rope, usize> {
+) -> Result<EngineDocument, usize> {
     let lines = collect_lines(text);
     if lines.is_empty() {
-        return Ok(Rope::new());
+        return Ok(EngineDocument::new());
     }
     let ends_with_terminator = ends_with_terminator(&lines);
     let fallback = fallback_style(&lines);
@@ -815,11 +690,11 @@ fn push_lower(out: &mut SegBuffer, ch: char) {
 /// a single quote that itself follows a letter or digit keeps lowercase in
 /// force mode, so `don't` becomes `Don't`, not `Don'T`. Line terminators
 /// are ordinary non-alphanumeric characters and start new words.
-pub fn to_title_case(text: &Rope, blend: bool) -> Rope {
+pub fn to_title_case(text: &EngineDocument, blend: bool) -> EngineDocument {
     let mut out = SegBuffer::new();
     let mut previous: Option<char> = None;
     let mut before_previous: Option<char> = None;
-    for ch in text.chars() {
+    for ch in crate::text::chars(text) {
         if ch.is_alphabetic() {
             let after_quote = matches!((previous, before_previous), (Some(p), Some(p2)) if is_single_quote(p) && p2.is_alphanumeric());
             let word_start = previous.is_none_or(|p| !p.is_alphanumeric());
@@ -855,13 +730,13 @@ pub fn to_title_case(text: &Rope, blend: bool) -> Rope {
 /// break is not a boundary, so wrapped sentences keep going. A lone `i`
 /// between a space, `(` or quote before and a space or quote after becomes
 /// `I` even mid-sentence, the reference's personal-pronoun exception.
-pub fn to_sentence_case(text: &Rope, blend: bool) -> Rope {
+pub fn to_sentence_case(text: &EngineDocument, blend: bool) -> EngineDocument {
     let mut out = SegBuffer::new();
     let mut new_sentence = true;
     let mut was_eol_cr = false;
     let mut was_eol_lf = false;
     let mut previous: Option<char> = None;
-    let mut chars = text.chars().peekable();
+    let mut chars = crate::text::chars(text).peekable();
     while let Some(ch) = chars.next() {
         let next = chars.peek().copied();
         if ch.is_alphabetic() {
@@ -915,9 +790,9 @@ pub fn to_sentence_case(text: &Rope, blend: bool) -> Rope {
 
 /// Inverts the case of every cased character; uncased characters pass
 /// through. Notepad++'s "iNVERT cASE".
-pub fn to_invert_case(text: &Rope) -> Rope {
+pub fn to_invert_case(text: &EngineDocument) -> EngineDocument {
     let mut out = SegBuffer::new();
-    for ch in text.chars() {
+    for ch in crate::text::chars(text) {
         if ch.is_lowercase() {
             push_upper(&mut out, ch);
         } else {
@@ -933,10 +808,10 @@ pub fn to_invert_case(text: &Rope) -> Rope {
 /// The reference seeds from the clock; this core takes an explicit seed so
 /// the result is reproducible and testable, and the application passes a
 /// fresh seed for each invocation.
-pub fn to_random_case(text: &Rope, seed: u64) -> Rope {
+pub fn to_random_case(text: &EngineDocument, seed: u64) -> EngineDocument {
     let mut out = SegBuffer::new();
     let mut state = seed | 1;
-    for ch in text.chars() {
+    for ch in crate::text::chars(text) {
         if ch.is_alphabetic() {
             state ^= state << 13;
             state ^= state >> 7;
@@ -957,20 +832,19 @@ pub fn to_random_case(text: &Rope, seed: u64) -> Rope {
 mod tests {
     use super::*;
     use crate::line_ending::{CensusScanner, LineEndingCensus};
+    use crate::text;
 
-    fn rope(text: &str) -> Rope {
-        Rope::from_str(text)
+    fn rope(text: &str) -> EngineDocument {
+        text::from_str(text)
     }
 
-    fn text_of(roped: &Rope) -> String {
-        roped.to_string()
+    fn text_of(roped: &EngineDocument) -> String {
+        text::to_string(roped)
     }
 
-    fn census(roped: &Rope) -> LineEndingCensus {
+    fn census(roped: &EngineDocument) -> LineEndingCensus {
         let mut scanner = CensusScanner::new();
-        for chunk in roped.chunks() {
-            scanner.push_chunk(chunk);
-        }
+        scanner.push_chunk(&text_of(roped));
         scanner.finish()
     }
 
@@ -1281,17 +1155,17 @@ mod tests {
 
     #[test]
     fn empty_document_is_unchanged_by_every_operation() {
-        let empty = Rope::new();
-        assert_eq!(to_upper(&empty).len_chars(), 0);
-        assert_eq!(to_lower(&empty).len_chars(), 0);
-        assert_eq!(trim_trailing_whitespace(&empty).len_chars(), 0);
-        assert_eq!(sort_lines(&empty, &SortOptions::default()).len_chars(), 0);
-        assert_eq!(remove_duplicate_lines(&empty, true).len_chars(), 0);
-        assert_eq!(remove_duplicate_lines(&empty, false).len_chars(), 0);
-        assert_eq!(
-            convert_line_endings(&empty, LineEnding::Crlf).len_chars(),
-            0
-        );
+        fn chars(text: &EngineDocument) -> usize {
+            crate::text::char_count(text)
+        }
+        let empty = EngineDocument::new();
+        assert_eq!(chars(&to_upper(&empty)), 0);
+        assert_eq!(chars(&to_lower(&empty)), 0);
+        assert_eq!(chars(&trim_trailing_whitespace(&empty)), 0);
+        assert_eq!(chars(&sort_lines(&empty, &SortOptions::default())), 0);
+        assert_eq!(chars(&remove_duplicate_lines(&empty, true)), 0);
+        assert_eq!(chars(&remove_duplicate_lines(&empty, false)), 0);
+        assert_eq!(chars(&convert_line_endings(&empty, LineEnding::Crlf)), 0);
     }
 
     #[test]
@@ -1345,7 +1219,10 @@ mod tests {
             }
         }
         let input = rope(&source);
-        assert!(input.chunks().count() > 1, "the input spans several chunks");
+        assert!(
+            input.len() > 8 * 1024,
+            "the input spans several engine segments"
+        );
 
         let lowered = to_lower(&input);
         assert!(!text_of(&lowered).contains(['A', 'G']));
@@ -1371,7 +1248,7 @@ mod tests {
         }
 
         let deduped = remove_duplicate_lines(&sorted, false);
-        assert!(deduped.len_chars() < sorted.len_chars());
+        assert!(crate::text::char_count(&deduped) < crate::text::char_count(&sorted));
         assert_eq!(
             LineIter::new(&deduped).count(),
             30_000,
@@ -1513,12 +1390,16 @@ mod tests {
     #[test]
     fn decimal_sort_orders_by_leading_number() {
         let dot = rope("2.5 apples\n10.1 bananas\n3 pears\n1 orange\n");
-        let out = sort_lines_decimal(&dot, SortOrder::Ascending, DecimalSeparator::Dot).unwrap();
+        let out = text_of(
+            &sort_lines_decimal(&dot, SortOrder::Ascending, DecimalSeparator::Dot).unwrap(),
+        );
         assert_eq!(
             out.to_string(),
             "1 orange\n2.5 apples\n3 pears\n10.1 bananas\n"
         );
-        let out = sort_lines_decimal(&dot, SortOrder::Descending, DecimalSeparator::Dot).unwrap();
+        let out = text_of(
+            &sort_lines_decimal(&dot, SortOrder::Descending, DecimalSeparator::Dot).unwrap(),
+        );
         assert_eq!(
             out.to_string(),
             "10.1 bananas\n3 pears\n2.5 apples\n1 orange\n"
@@ -1528,24 +1409,29 @@ mod tests {
     #[test]
     fn decimal_comma_sort_treats_comma_as_separator() {
         let comma = rope("1,5\n0,5\n2\n");
-        let out =
-            sort_lines_decimal(&comma, SortOrder::Ascending, DecimalSeparator::Comma).unwrap();
-        assert_eq!(out.to_string(), "0,5\n1,5\n2\n");
+        let out = text_of(
+            &sort_lines_decimal(&comma, SortOrder::Ascending, DecimalSeparator::Comma).unwrap(),
+        );
+        assert_eq!(out, "0,5\n1,5\n2\n");
         // A dot sort sees only the integer prefix of comma lines: they
         // still sort, by the part before the comma.
-        let out = sort_lines_decimal(&comma, SortOrder::Ascending, DecimalSeparator::Dot).unwrap();
-        assert_eq!(out.to_string(), "0,5\n1,5\n2\n");
+        let out = text_of(
+            &sort_lines_decimal(&comma, SortOrder::Ascending, DecimalSeparator::Dot).unwrap(),
+        );
+        assert_eq!(out, "0,5\n1,5\n2\n");
     }
 
     #[test]
     fn decimal_sort_groups_empties_by_direction() {
         let text = rope("\n7\n  \n3\n");
-        let ascending =
-            sort_lines_decimal(&text, SortOrder::Ascending, DecimalSeparator::Dot).unwrap();
-        assert_eq!(ascending.to_string(), "\n  \n3\n7\n");
-        let descending =
-            sort_lines_decimal(&text, SortOrder::Descending, DecimalSeparator::Dot).unwrap();
-        assert_eq!(descending.to_string(), "7\n3\n\n  \n");
+        let ascending = text_of(
+            &sort_lines_decimal(&text, SortOrder::Ascending, DecimalSeparator::Dot).unwrap(),
+        );
+        assert_eq!(ascending, "\n  \n3\n7\n");
+        let descending = text_of(
+            &sort_lines_decimal(&text, SortOrder::Descending, DecimalSeparator::Dot).unwrap(),
+        );
+        assert_eq!(descending, "7\n3\n\n  \n");
     }
 
     #[test]
@@ -1554,24 +1440,30 @@ mod tests {
         // cancelled with the offending line's index.
         let text = rope("5\n-\n2\n");
         assert_eq!(
-            sort_lines_decimal(&text, SortOrder::Ascending, DecimalSeparator::Dot),
-            Err(1)
+            sort_lines_decimal(&text, SortOrder::Ascending, DecimalSeparator::Dot).err(),
+            Some(1)
         );
         // Letters have no admissible part at all, so they sort as empties
         // instead of cancelling — matching the reference's empty check.
         let text = rope("5\nabc\n2\n");
-        let out = sort_lines_decimal(&text, SortOrder::Ascending, DecimalSeparator::Dot).unwrap();
+        let out = text_of(
+            &sort_lines_decimal(&text, SortOrder::Ascending, DecimalSeparator::Dot).unwrap(),
+        );
         assert_eq!(out.to_string(), "abc\n2\n5\n");
         // A plus sign is not admissible either, so "+3" sorts as an empty.
         let text = rope("2\n+3\n1\n");
-        let out = sort_lines_decimal(&text, SortOrder::Ascending, DecimalSeparator::Dot).unwrap();
+        let out = text_of(
+            &sort_lines_decimal(&text, SortOrder::Ascending, DecimalSeparator::Dot).unwrap(),
+        );
         assert_eq!(out.to_string(), "+3\n1\n2\n");
     }
 
     #[test]
     fn decimal_sort_ignores_text_after_the_number() {
         let text = rope("10 kg\n9 g\n9,5 g\n");
-        let out = sort_lines_decimal(&text, SortOrder::Ascending, DecimalSeparator::Comma).unwrap();
+        let out = text_of(
+            &sort_lines_decimal(&text, SortOrder::Ascending, DecimalSeparator::Comma).unwrap(),
+        );
         assert_eq!(out.to_string(), "9 g\n9,5 g\n10 kg\n");
     }
 
@@ -1696,7 +1588,7 @@ mod tests {
         );
         let mut saw_upper = false;
         let mut saw_lower = false;
-        for ch in seeded.to_string().chars() {
+        for ch in text_of(&seeded).chars() {
             if ch.is_ascii_alphabetic() {
                 saw_upper |= ch.is_uppercase();
                 saw_lower |= ch.is_lowercase();

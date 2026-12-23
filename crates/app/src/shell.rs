@@ -24,8 +24,8 @@ use gpui_kit::{
     component::input::{
         Copy, Cut, Editor, EditorState, GutterDecoration, GutterDecorationCollection, Input,
         InputEdit, InputEditsEvent, InputEvent, InputState, Paste, Position, RangeDecoration,
-        RangeDecorationCollection, RangeDecorationStyle, Redo, Replace, RopeExt, Search, SelectAll,
-        TabSize, Undo,
+        RangeDecorationCollection, RangeDecorationStyle, Redo, Replace, Rope, RopeExt, Search,
+        SelectAll, TabSize, Undo,
     },
     component::list::ListItem,
     component::menu::{AppMenuBar, PopupMenu, PopupMenuItem},
@@ -42,8 +42,8 @@ use gpui_kit::{
 use sum_tree::Bias;
 
 use npp_core::{
-    ColumnValue, DecimalSeparator, Detection, Document, DocumentStats, Encoding, IndentUnit,
-    LineEnding, LineEndingCensus, LineType, Rope, SortMode, SortOptions, SortOrder, ToolError,
+    ColumnValue, DecimalSeparator, Detection, Document, DocumentStats, Encoding, EngineDocument,
+    IndentUnit, LineEnding, LineEndingCensus, SortMode, SortOptions, SortOrder, ToolError,
     ascii_to_hex, base64_decode, base64_encode, collapse_blank_lines, collect_marked_lines_text,
     collect_word_candidates, convert_line_endings, dec_to_ipv4, decrease_indent, delete_lines,
     delete_marked_lines, document_stats, duplicate_lines, hex_color_to_rgb, hex_to_ascii,
@@ -2282,7 +2282,7 @@ fn multi_select_ranges(
         case_sensitive,
         whole_word,
     };
-    find_in_buffer(rope, &query, Some(MAX_STYLED_OCCURRENCES))
+    find_in_buffer(&engine_view(rope), &query, Some(MAX_STYLED_OCCURRENCES))
         .map(|matches| matches.into_iter().map(|m| m.byte_range).collect())
         .unwrap_or_default()
 }
@@ -2516,8 +2516,8 @@ enum TextOperation {
 }
 
 impl TextOperation {
-    /// Applies the operation to `text`.
-    fn apply(self, text: &Rope) -> Rope {
+    /// Applies the operation to the engine document.
+    fn apply(self, text: &EngineDocument) -> EngineDocument {
         match self {
             Self::TrimTrailingWhitespace => trim_trailing_whitespace(text),
             Self::TrimLeadingWhitespace => trim_leading_whitespace(text),
@@ -2792,8 +2792,8 @@ enum CaseKind {
 }
 
 impl CaseKind {
-    /// Applies the conversion to `text`.
-    fn apply(self, text: &Rope) -> Rope {
+    /// Applies the conversion to the engine document.
+    fn apply(self, text: &EngineDocument) -> EngineDocument {
         match self {
             Self::Upper => to_upper(text),
             Self::Lower => to_lower(text),
@@ -3546,7 +3546,7 @@ impl AppShell {
         });
 
         let census = census_for(editor.read(cx).text());
-        let stats = document_stats(editor.read(cx).text());
+        let stats = document_stats(&engine_view(editor.read(cx).text()));
         let macro_snapshot_rope = editor.read(cx).text().clone();
         let macro_snapshot_selection = editor.read(cx).selected_range();
         DocumentTab {
@@ -3604,7 +3604,7 @@ impl AppShell {
                     let rope = tab.editor.read(cx).text();
                     if rope.len_chars() <= CENSUS_INLINE_LIMIT {
                         tab.census = census_for(rope);
-                        tab.stats = document_stats(rope);
+                        tab.stats = document_stats(&engine_view(rope));
                     }
                 }
                 cx.notify();
@@ -3886,7 +3886,7 @@ impl AppShell {
             handle.clear(cx);
         }
         tab.census = census_for(tab.editor.read(cx).text());
-        tab.stats = document_stats(tab.editor.read(cx).text());
+        tab.stats = document_stats(&engine_view(tab.editor.read(cx).text()));
 
         // A file the operating system marks read-only loads as a read-only
         // buffer, the reference's `isSysReadOnly` handling: the in-app
@@ -4683,10 +4683,10 @@ impl AppShell {
                 .bookmarks
                 .iter()
                 .map(|marked| {
-                    let line = rope.byte_to_line_idx(marked.start, LineType::LF);
+                    let line = rope.offset_to_point(marked.start).row;
                     let number = format!("{}", line + 1);
                     let text: String = rope
-                        .line(line, LineType::LF)
+                        .slice_line(line)
                         .to_string()
                         .trim()
                         .chars()
@@ -5457,7 +5457,7 @@ impl AppShell {
             format!("could not open {}: {error}", path.display()).into_boxed_str()
         })?;
         let detection = document.detection();
-        Ok((document.into_rope().to_string(), detection))
+        Ok((npp_core::to_string(&document.into_text()), detection))
     }
 
     /// Re-reads the current file from disk, discarding unsaved changes.
@@ -5501,10 +5501,10 @@ impl AppShell {
                 match loaded {
                     Ok(new_document) => {
                         let detection = new_document.detection();
-                        let rope = new_document.into_rope();
+                        let text = npp_core::to_string(&new_document.into_text());
                         shell.load_tab_content(
                             index,
-                            rope.to_string(),
+                            text,
                             Some(OpenedDocument {
                                 path,
                                 detection,
@@ -5568,11 +5568,11 @@ impl AppShell {
                             had_bom: choice.had_bom(),
                             confident: true,
                         };
-                        let rope = new_document.into_rope();
+                        let text = npp_core::to_string(&new_document.into_text());
                         let index = shell.active;
                         shell.load_tab_content(
                             index,
-                            rope.to_string(),
+                            text,
                             Some(OpenedDocument {
                                 path,
                                 detection,
@@ -5627,7 +5627,7 @@ impl AppShell {
         let caret = editor.cursor();
         let _ = editor;
 
-        let Some((at, opposite)) = matching_brace(&rope, caret) else {
+        let Some((at, opposite)) = matching_brace(&engine_view(&rope), caret) else {
             return;
         };
         self.editor().update(cx, |state, cx| {
@@ -5666,7 +5666,8 @@ impl AppShell {
             case_sensitive: false,
             whole_word: false,
         };
-        let Ok(matches) = find_in_buffer(&rope, &query, Some(MAX_STYLED_OCCURRENCES)) else {
+        let Ok(matches) = find_in_buffer(&engine_view(&rope), &query, Some(MAX_STYLED_OCCURRENCES))
+        else {
             return;
         };
         let decorations = matches
@@ -5731,7 +5732,8 @@ impl AppShell {
             case_sensitive: false,
             whole_word: false,
         };
-        let Ok(matches) = find_in_buffer(&rope, &query, Some(MAX_STYLED_OCCURRENCES)) else {
+        let Ok(matches) = find_in_buffer(&engine_view(&rope), &query, Some(MAX_STYLED_OCCURRENCES))
+        else {
             return;
         };
         let decorations = matches
@@ -5912,7 +5914,7 @@ impl AppShell {
         let rope = editor.text();
         let range = editor.selected_range();
         let _ = editor;
-        let lines = line_count(rope);
+        let lines = line_count(&engine_view(rope));
         if lines == 0 {
             return (0, 0);
         }
@@ -5975,10 +5977,10 @@ impl AppShell {
             .copied()
             .filter(|row| !removed_rows.contains(row))
             .collect();
-        let next = delete_marked_lines(&rope, &removed_rows);
+        let next = delete_marked_lines(&engine_view(&rope), &removed_rows);
         let editor = self.editor().clone();
         editor.update(cx, |state, cx| {
-            state.replace_all(next.to_string(), window, cx);
+            state.replace_all(npp_core::to_string(&next), window, cx);
         });
         let shifted = surviving_rows(&kept, &removed_rows);
         let rope = self.editor().read(cx).text().clone();
@@ -6003,7 +6005,7 @@ impl AppShell {
         if rows.is_empty() {
             return;
         }
-        let text = collect_marked_lines_text(&rope, &rows);
+        let text = collect_marked_lines_text(&engine_view(&rope), &rows);
         if text.is_empty() {
             return;
         }
@@ -6019,7 +6021,7 @@ impl AppShell {
         if rows.is_empty() {
             return;
         }
-        let text = collect_marked_lines_text(&rope, &rows);
+        let text = collect_marked_lines_text(&engine_view(&rope), &rows);
         if text.is_empty() {
             return;
         }
@@ -6107,7 +6109,8 @@ impl AppShell {
             case_sensitive: !case_insensitive,
             whole_word: false,
         };
-        let Ok(found) = find_in_buffer(&rope, &query, Some(MAX_STYLED_OCCURRENCES)) else {
+        let Ok(found) = find_in_buffer(&engine_view(&rope), &query, Some(MAX_STYLED_OCCURRENCES))
+        else {
             return;
         };
         let mut matches = Vec::new();
@@ -6195,7 +6198,7 @@ impl AppShell {
         }
 
         let rope = self.tabs[index].editor.read(cx).text().clone();
-        let lines = line_count(&rope);
+        let lines = line_count(&engine_view(&rope));
         let ranges: Vec<Range<usize>> = remembered
             .into_iter()
             .filter(|line| *line < lines)
@@ -6322,7 +6325,7 @@ impl AppShell {
             case_sensitive: false,
             whole_word: false,
         };
-        match count_matches(&rope, &query) {
+        match count_matches(&engine_view(&rope), &query) {
             Ok(count) => report_info(
                 "Count All",
                 &format!("{count} matches were found in the current document."),
@@ -6371,7 +6374,8 @@ impl AppShell {
             case_sensitive: false,
             whole_word: false,
         };
-        let Ok(matches) = find_in_buffer(&rope, &query, Some(MAX_STYLED_OCCURRENCES)) else {
+        let Ok(matches) = find_in_buffer(&engine_view(&rope), &query, Some(MAX_STYLED_OCCURRENCES))
+        else {
             return;
         };
 
@@ -7333,7 +7337,8 @@ impl AppShell {
         };
 
         let rope = self.editor().read(cx).text().clone();
-        let snapshot = Document::from_rope_with(rope, document.detection, document.selected);
+        let snapshot =
+            Document::from_engine_with(engine_view(&rope), document.detection, document.selected);
         match snapshot.save_to(path, document.encoding(), None) {
             Ok(()) => {
                 self.record_recent(path, cx);
@@ -7489,7 +7494,7 @@ impl AppShell {
         };
 
         let rope = tab.editor.read(cx).text().clone();
-        let document = Document::from_rope_with(rope, detection, selected);
+        let document = Document::from_engine_with(engine_view(&rope), detection, selected);
 
         let normalize = match policy {
             EndOfLinePolicy::Preserve => None,
@@ -7516,7 +7521,7 @@ impl AppShell {
                 }
                 let census_rope = self.tabs[index].editor.read(cx).text().clone();
                 self.tabs[index].census = census_for(&census_rope);
-                self.tabs[index].stats = document_stats(&census_rope);
+                self.tabs[index].stats = document_stats(&engine_view(&census_rope));
                 self.record_recent(path, cx);
                 self.refresh_watch_stamp(path);
                 // The buffer is saved now, so its crash snapshot retires.
@@ -8117,7 +8122,8 @@ impl AppShell {
             let state = editor.read(cx);
             (state.selected_range().end, state.text().clone())
         };
-        let (start, end) = word_range(&text, caret);
+        let engine = engine_view(&text);
+        let (start, end) = word_range(&engine, caret);
         if start >= caret {
             self.close_word_completion(cx);
             return;
@@ -8125,8 +8131,12 @@ impl AppShell {
         let prefix = text.slice(start..caret).to_string();
         let exclude = text.slice(start..end).to_string();
         let ignore_numbers = self.preferences.completion.ignore_numbers;
-        let candidates =
-            collect_word_candidates(&text, prefix.as_bytes(), exclude.as_bytes(), ignore_numbers);
+        let candidates = collect_word_candidates(
+            &engine,
+            prefix.as_bytes(),
+            exclude.as_bytes(),
+            ignore_numbers,
+        );
         match candidates.len() {
             0 => self.close_word_completion(cx),
             1 if auto => {
@@ -8523,12 +8533,13 @@ impl AppShell {
             return;
         };
         let rope = self.tabs[index].editor.read(cx).text().clone();
-        // Rope::len is the byte length (matching_brace's own unit).
+        // The editor rope's byte length is matching_brace's own unit; the
+        // engine view's is the same text's byte length.
         if rope.len() > CENSUS_INLINE_LIMIT {
             return;
         }
         let caret = self.tabs[index].editor.read(cx).cursor();
-        let pair = matching_brace(&rope, caret);
+        let pair = matching_brace(&engine_view(&rope), caret);
         if self.tabs[index].brace_pair == pair {
             return;
         }
@@ -8837,7 +8848,7 @@ impl AppShell {
                         // One bar per line, sampled when the document is
                         // huge so the paint stays bounded.
                         let rope = state.text();
-                        let line_count = rope.len_lines(LineType::LF);
+                        let line_count = rope.lines_len();
                         let stride = line_count.div_ceil(DOCUMENT_MAP_MAX_LINES);
                         let row_height = height / total_rows as f32;
                         let bar_height = (row_height * 0.6).max(px(1.5));
@@ -8845,7 +8856,7 @@ impl AppShell {
                         let mut widths: Vec<(usize, f32, bool)> = Vec::new();
                         let mut max_len = 1usize;
                         for line in (0..line_count).step_by(stride) {
-                            let len = rope.line(line, LineType::LF).len_chars();
+                            let len = rope.slice_line(line).len_chars();
                             if len == 0 {
                                 continue;
                             }
@@ -9115,11 +9126,12 @@ impl AppShell {
     /// Runs a whole-buffer text operation, replacing the editor content
     /// through the undoable replacement path.
     ///
-    /// The comparison against the current rope keeps a transform that would
+    /// The comparison against the current text keeps a transform that would
     /// not change anything (sorting an already-sorted block, uppercasing
     /// already-uppercase text) from dirtying the document and from pushing a
-    /// no-op onto the undo stack. `Rope` has no `PartialEq<Rope>` impl, so
-    /// the comparison goes through a full-range slice.
+    /// no-op onto the undo stack. The engine document has no equality with
+    /// the editor's rope, so the comparison goes through the write-back
+    /// materialization.
     fn run_text_operation(
         &mut self,
         operation: TextOperation,
@@ -9128,12 +9140,13 @@ impl AppShell {
     ) {
         self.record_command_step(text_operation_into_macro(operation), window, cx);
         let rope = self.editor().read(cx).text().clone();
-        let next = operation.apply(&rope);
-        if next == rope.slice(0..rope.len()) {
+        let next = operation.apply(&engine_view(&rope));
+        let next_text = npp_core::to_string(&next);
+        if next_text == rope {
             return;
         }
         self.editor().update(cx, |state, cx| {
-            state.replace_all(next.to_string(), window, cx);
+            state.replace_all(next_text, window, cx);
         });
         cx.notify();
     }
@@ -9153,7 +9166,7 @@ impl AppShell {
             return Scope::Whole;
         }
 
-        let lines = line_count(rope);
+        let lines = line_count(&engine_view(rope));
         if lines == 0 {
             return Scope::Whole;
         }
@@ -9191,12 +9204,12 @@ impl AppShell {
     fn apply_scoped<R>(
         &mut self,
         scope: &Scope,
-        transform: impl FnOnce(&Rope) -> R,
+        transform: impl FnOnce(&EngineDocument) -> R,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<std::ops::Range<usize>>
     where
-        R: Into<Rope>,
+        R: Into<EngineDocument>,
     {
         let rope = self.editor().read(cx).text().clone();
         let (start, end) = match scope {
@@ -9204,22 +9217,24 @@ impl AppShell {
             Scope::Lines { start, end, .. } => (*start, *end),
         };
 
-        let region: Rope = match scope {
-            Scope::Whole => transform(&rope).into(),
+        let region: EngineDocument = match scope {
+            Scope::Whole => transform(&engine_view(&rope)).into(),
             Scope::Lines { .. } => {
-                transform(&Rope::from_str(&rope.slice(start..end).to_string())).into()
+                transform(&npp_core::from_str(&rope.slice(start..end).to_string())).into()
             }
         };
-        if region == rope.slice(start..end) {
+        let region_text = npp_core::to_string(&region);
+        if region_text == rope.slice(start..end) {
             return None;
         }
 
-        let mut next = String::with_capacity(rope.len() + region.len().saturating_sub(end - start));
+        let mut next =
+            String::with_capacity(rope.len() + region_text.len().saturating_sub(end - start));
         next.push_str(&rope.slice(0..start).to_string());
-        next.push_str(&region.to_string());
+        next.push_str(&region_text);
         next.push_str(&rope.slice(end..rope.len()).to_string());
 
-        let new_end = start + region.len();
+        let new_end = start + region_text.len();
         self.editor().update(cx, |state, cx| {
             state.replace_all(next, window, cx);
         });
@@ -9312,12 +9327,11 @@ impl AppShell {
             } => (*start, *end, *from_line),
         };
 
-        let sorted = sort_lines_decimal(
-            &Rope::from_str(&rope.slice(start..end).to_string()),
+        let sorted = match sort_lines_decimal(
+            &npp_core::from_str(&rope.slice(start..end).to_string()),
             order,
             separator,
-        );
-        let sorted = match sorted {
+        ) {
             Ok(sorted) => sorted,
             Err(index) => {
                 report_problem(
@@ -9332,15 +9346,17 @@ impl AppShell {
                 return;
             }
         };
-        if sorted == rope.slice(start..end) {
+        let sorted_text = npp_core::to_string(&sorted);
+        if sorted_text == rope.slice(start..end) {
             return;
         }
 
-        let mut next = String::with_capacity(rope.len() + sorted.len().saturating_sub(end - start));
+        let mut next =
+            String::with_capacity(rope.len() + sorted_text.len().saturating_sub(end - start));
         next.push_str(&rope.slice(0..start).to_string());
-        next.push_str(&sorted.to_string());
+        next.push_str(&sorted_text);
         next.push_str(&rope.slice(end..rope.len()).to_string());
-        let new_end = start + sorted.len();
+        let new_end = start + sorted_text.len();
         self.editor().update(cx, |state, cx| {
             state.replace_all(next, window, cx);
             state.set_selected_range(start..new_end, cx);
@@ -9379,17 +9395,19 @@ impl AppShell {
         // Split carries the dialog-provided column count; everything else
         // maps one core function.
         let rope = self.editor().read(cx).text().clone();
-        let next: Rope = match operation {
-            LineOperation::Duplicate => duplicate_lines(&rope, from_line, to_line),
-            LineOperation::Delete => delete_lines(&rope, from_line, to_line),
-            LineOperation::MoveUp => move_lines_up(&rope, from_line, to_line),
-            LineOperation::MoveDown => move_lines_down(&rope, from_line, to_line),
-            LineOperation::Join => join_lines(&rope, from_line, to_line),
-            LineOperation::Split { columns } => split_lines(&rope, from_line, to_line, columns),
-            LineOperation::InsertBlankAbove => insert_blank_line_above(&rope, from_line),
-            LineOperation::InsertBlankBelow => insert_blank_line_below(&rope, from_line),
+        let text = engine_view(&rope);
+        let next: EngineDocument = match operation {
+            LineOperation::Duplicate => duplicate_lines(&text, from_line, to_line),
+            LineOperation::Delete => delete_lines(&text, from_line, to_line),
+            LineOperation::MoveUp => move_lines_up(&text, from_line, to_line),
+            LineOperation::MoveDown => move_lines_down(&text, from_line, to_line),
+            LineOperation::Join => join_lines(&text, from_line, to_line),
+            LineOperation::Split { columns } => split_lines(&text, from_line, to_line, columns),
+            LineOperation::InsertBlankAbove => insert_blank_line_above(&text, from_line),
+            LineOperation::InsertBlankBelow => insert_blank_line_below(&text, from_line),
         };
-        if next == rope.slice(0..rope.len()) {
+        let next_text = npp_core::to_string(&next);
+        if next_text == rope {
             return;
         }
 
@@ -9413,8 +9431,8 @@ impl AppShell {
         };
 
         self.editor().update(cx, |state, cx| {
-            state.replace_all(next.to_string(), window, cx);
-            let lines = line_count(state.text());
+            state.replace_all(next_text, window, cx);
+            let lines = line_count(&engine_view(state.text()));
             if lines > 0 {
                 let line = caret_line.min(lines - 1);
                 if let Some(range) = &select_range {
@@ -9507,20 +9525,23 @@ impl AppShell {
 
         let rope = self.editor().read(cx).text().clone();
         let next = if increase {
-            increase_indent(&rope, from_line, to_line, unit)
+            increase_indent(&engine_view(&rope), from_line, to_line, unit)
         } else {
-            decrease_indent(&rope, from_line, to_line, unit)
+            decrease_indent(&engine_view(&rope), from_line, to_line, unit)
         };
-        if next == rope.slice(0..rope.len()) {
+        let next_text = npp_core::to_string(&next);
+        if next_text == rope {
             return;
         }
 
         // The line count never changes, so the indented block keeps its
-        // start line and the selection lands over its full content.
-        let start = next.line_start_offset(from_line);
-        let end = next.line_end_offset(to_line);
+        // start line and the selection lands over its full content. The
+        // engine's line offsets are the same byte offsets the editor rope
+        // uses; an out-of-range line cannot occur with the scoped lines.
+        let start = next.line_start(from_line).unwrap_or(0);
+        let end = next.line_end_position(to_line).unwrap_or(next.len());
         self.editor().update(cx, |state, cx| {
-            state.replace_all(next.to_string(), window, cx);
+            state.replace_all(next_text, window, cx);
             state.set_selected_range(start..end, cx);
         });
         cx.notify();
@@ -9578,12 +9599,13 @@ impl AppShell {
         };
 
         let rope = self.editor().read(cx).text().clone();
-        let next = toggle_line_comments(&rope, from_line, to_line, token);
-        if next == rope.slice(0..rope.len()) {
+        let next = toggle_line_comments(&engine_view(&rope), from_line, to_line, token);
+        let next_text = npp_core::to_string(&next);
+        if next_text == rope {
             return;
         }
         self.editor().update(cx, |state, cx| {
-            state.replace_all(next.to_string(), window, cx);
+            state.replace_all(next_text, window, cx);
         });
         cx.notify();
     }
@@ -9616,7 +9638,7 @@ impl AppShell {
             (range.start, range.end)
         };
         let Some(edit) = stream_comment(
-            &rope,
+            &engine_view(&rope),
             start_token,
             end_token,
             selection_start,
@@ -9664,7 +9686,7 @@ impl AppShell {
             (range.start, range.end)
         };
         let Some(edit) = stream_uncomment(
-            &rope,
+            &engine_view(&rope),
             start_token,
             end_token,
             selection_start,
@@ -9705,15 +9727,16 @@ impl AppShell {
         let width = usize::from(self.preferences.editor.tab_size);
         let rope = self.editor().read(cx).text().clone();
         let next = if to_spaces {
-            tabs_to_spaces(&rope, width)
+            tabs_to_spaces(&engine_view(&rope), width)
         } else {
-            spaces_to_tabs(&rope, width, leading_only)
+            spaces_to_tabs(&engine_view(&rope), width, leading_only)
         };
-        if next == rope.slice(0..rope.len()) {
+        let next_text = npp_core::to_string(&next);
+        if next_text == rope {
             return;
         }
         self.editor().update(cx, |state, cx| {
-            state.replace_all(next.to_string(), window, cx);
+            state.replace_all(next_text, window, cx);
         });
         cx.notify();
     }
@@ -9785,12 +9808,13 @@ impl AppShell {
             }
         };
 
-        let next = insert_column_at(&rope, from_line, to_line, column, &value);
-        if next == rope.slice(0..rope.len()) {
+        let next = insert_column_at(&engine_view(&rope), from_line, to_line, column, &value);
+        let next_text = npp_core::to_string(&next);
+        if next_text == rope {
             return;
         }
         self.editor().update(cx, |state, cx| {
-            state.replace_all(next.to_string(), window, cx);
+            state.replace_all(next_text, window, cx);
         });
         cx.notify();
     }
@@ -9908,7 +9932,7 @@ impl AppShell {
     /// trailing terminator; the core's does not).
     fn cursor_line(&self, cx: &Context<Self>) -> usize {
         let line = self.editor().read(cx).cursor_position().line as usize;
-        let lines = line_count(self.editor().read(cx).text());
+        let lines = line_count(&engine_view(self.editor().read(cx).text()));
         if lines == 0 { 0 } else { line.min(lines - 1) }
     }
 
@@ -10346,7 +10370,7 @@ impl AppShell {
     /// The active document's last line index, the core's real line count
     /// minus one (0 for an empty document, matching a one-line buffer).
     fn document_last_line(&self, cx: &Context<Self>) -> usize {
-        let lines = line_count(self.editor().read(cx).text());
+        let lines = line_count(&engine_view(self.editor().read(cx).text()));
         lines.saturating_sub(1)
     }
 
@@ -14318,9 +14342,21 @@ fn preferred_line_ending(preferences: &Preferences) -> LineEnding {
     }
 }
 
-/// The line-ending census of a rope, without materializing the text.
+/// The first-party engine's view of an editor buffer.
+///
+/// The editor widget owns the live buffer as its own rope; every
+/// document-level operation the core provides runs on the editing
+/// engine's document. This is the single bridge between the two: the
+/// rope's chunks stream straight into a fresh engine document, so the
+/// text is stored once more only for the duration of the operation.
+fn engine_view(rope: &Rope) -> EngineDocument {
+    npp_core::from_chunks(rope.chunks())
+}
+
+/// The line-ending census of an editor buffer, without materializing the
+/// text: the core walks the engine view's lines.
 fn census_for(rope: &Rope) -> LineEndingCensus {
-    Document::from_rope(rope.clone()).line_endings()
+    npp_core::line_ending_census(&engine_view(rope))
 }
 
 /// The syntax language for a path, restricted to the grammars the
@@ -14756,8 +14792,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        BackupOnSave, BackupPreferences, CaseKind, FunctionListRow, LanguageChoice, LaunchCursor,
-        LineEnding, ParsedFunction, Rope, TextOperation, backup_file_path,
+        BackupOnSave, BackupPreferences, CaseKind, EngineDocument, FunctionListRow, LanguageChoice,
+        LaunchCursor, LineEnding, ParsedFunction, Rope, TextOperation, backup_file_path,
         document_map_target_scroll, file_is_read_only, function_list_language, function_list_rows,
         launch_cursor_offset, parse_filter_globs,
     };
@@ -15368,81 +15404,87 @@ mod tests {
         assert_eq!(parse_filter_globs("*.c"), vec!["*.c".to_owned()]);
     }
 
-    fn rope(text: &str) -> Rope {
-        Rope::from_str(text)
+    fn engine(text: &str) -> EngineDocument {
+        npp_core::from_str(text)
     }
 
     #[test]
     fn case_conversion_covers_ascii_and_unicode() {
         assert_eq!(
-            CaseKind::Upper.apply(&rope("hello wörld")).to_string(),
+            npp_core::to_string(&CaseKind::Upper.apply(&engine("hello wörld"))),
             "HELLO WÖRLD"
         );
-        assert_eq!(CaseKind::Lower.apply(&rope("ÄRMEL")).to_string(), "ärmel");
+        assert_eq!(
+            npp_core::to_string(&CaseKind::Lower.apply(&engine("ÄRMEL"))),
+            "ärmel"
+        );
     }
 
     #[test]
     fn trim_trailing_whitespace_keeps_interior_and_leading_text() {
-        let out = TextOperation::TrimTrailingWhitespace
-            .apply(&rope("a  \n  b \n\n c\t\n"))
-            .to_string();
+        let out = npp_core::to_string(
+            &TextOperation::TrimTrailingWhitespace.apply(&engine("a  \n  b \n\n c\t\n")),
+        );
         assert_eq!(out, "a\n  b\n\n c\n");
     }
 
     #[test]
     fn convert_endings_rewrites_every_terminator() {
-        let out = TextOperation::ConvertEndings(LineEnding::Lf)
-            .apply(&rope("a\r\nb\rc\n"))
-            .to_string();
+        let out = npp_core::to_string(
+            &TextOperation::ConvertEndings(LineEnding::Lf).apply(&engine("a\r\nb\rc\n")),
+        );
         assert_eq!(out, "a\nb\nc\n");
     }
 
     #[test]
     fn trim_leading_whitespace_strips_line_starts() {
-        let out = TextOperation::TrimLeadingWhitespace
-            .apply(&rope("  a\n\tb\n"))
-            .to_string();
+        let out =
+            npp_core::to_string(&TextOperation::TrimLeadingWhitespace.apply(&engine("  a\n\tb\n")));
         assert_eq!(out, "a\nb\n");
     }
 
     #[test]
     fn trim_all_whitespace_strips_both_ends() {
-        let out = TextOperation::TrimAllWhitespace
-            .apply(&rope("  a \n\t b\t\n"))
-            .to_string();
+        let out =
+            npp_core::to_string(&TextOperation::TrimAllWhitespace.apply(&engine("  a \n\t b\t\n")));
         assert_eq!(out, "a\nb\n");
     }
 
     #[test]
     fn remove_blank_lines_drops_empty_and_whitespace_lines() {
-        let out = TextOperation::RemoveBlankLines
-            .apply(&rope("a\n \nb\n\nc\n"))
-            .to_string();
+        let out =
+            npp_core::to_string(&TextOperation::RemoveBlankLines.apply(&engine("a\n \nb\n\nc\n")));
         assert_eq!(out, "a\nb\nc\n");
     }
 
     #[test]
     fn remove_empty_lines_keeps_whitespace_only_lines() {
-        let out = TextOperation::RemoveEmptyLines
-            .apply(&rope("a\n \nb\n\nc\n"))
-            .to_string();
+        let out =
+            npp_core::to_string(&TextOperation::RemoveEmptyLines.apply(&engine("a\n \nb\n\nc\n")));
         assert_eq!(out, "a\n \nb\nc\n");
     }
 
     #[test]
     fn collapse_blank_lines_merges_runs() {
-        let out = TextOperation::CollapseBlankLines
-            .apply(&rope("a\n\n\n\nb\n"))
-            .to_string();
+        let out =
+            npp_core::to_string(&TextOperation::CollapseBlankLines.apply(&engine("a\n\n\n\nb\n")));
         assert_eq!(out, "a\n\nb\n");
     }
 
     #[test]
-    fn full_range_slice_equality_detects_change() {
-        // The guard `run_text_operation` uses: `Rope == RopeSlice`.
-        let text = rope("same\n");
-        assert!(text == text.slice(0..text.len()));
-        assert!(Rope::from_str("other") != text.slice(0..text.len()));
+    fn whole_text_equality_detects_change() {
+        // The guard `run_text_operation` uses: the write-back text against
+        // the editor buffer's text.
+        let text = engine("same\n");
+        assert_eq!(npp_core::to_string(&text), "same\n");
+        assert_eq!(
+            npp_core::to_string(&TextOperation::TrimTrailingWhitespace.apply(&text)),
+            "same\n"
+        );
+        assert_ne!(
+            npp_core::to_string(&TextOperation::TrimTrailingWhitespace.apply(&engine("other \n"))),
+            "same\n"
+        );
     }
 
     fn run_context() -> super::RunVariableContext {

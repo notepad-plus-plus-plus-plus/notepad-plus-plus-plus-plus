@@ -1,20 +1,24 @@
 //! Integration tests for in-buffer search navigation and counting.
 //!
-//! All documents are generated in-memory as ropes; no fixtures are committed.
+//! All documents are generated in-memory as engine documents; no fixtures are committed.
 //! Test-side `to_string()` materialization is used only to build expected
 //! values — the production code never materializes the whole rope.
 
 use std::ops::Range;
 
+use notepadrust_edit::Document as EngineDocument;
 use npp_search::{
     BufferMatch, BufferQuery, SearchDirection, SearchError, SearchMode, count_matches,
     find_in_buffer, find_next, find_previous,
 };
-use ropey::Rope;
 
 /// Builds a rope from a literal document.
-fn rope(text: &str) -> Rope {
-    Rope::from_str(text)
+fn rope(text: &str) -> EngineDocument {
+    let mut document = EngineDocument::new();
+    document
+        .insert_bytes(0, text.as_bytes())
+        .expect("valid UTF-8");
+    document
 }
 
 /// Literal-mode query with all other settings default.
@@ -44,12 +48,46 @@ fn one(result: Result<Option<BufferMatch>, SearchError>) -> Option<(u64, Range<u
     result.expect("valid query").map(|m| located(&m))
 }
 
+/// The number of characters in an engine document.
+fn char_len(text: &EngineDocument) -> usize {
+    let mut chars = 0usize;
+    let len = text.len();
+    let mut at = 0usize;
+    while at < len {
+        at += utf8_width(text.byte_at(at));
+        chars += 1;
+    }
+    chars
+}
+
+/// The byte offset of the `count`-th character.
+fn char_to_byte(text: &EngineDocument, count: usize) -> usize {
+    let mut seen = 0usize;
+    let len = text.len();
+    let mut at = 0usize;
+    while at < len && seen < count {
+        at += utf8_width(text.byte_at(at));
+        seen += 1;
+    }
+    at
+}
+
+/// The UTF-8 sequence width of a leading byte.
+fn utf8_width(first: u8) -> usize {
+    match first {
+        0x00..=0x7F => 1,
+        0xC0..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        _ => 4,
+    }
+}
+
 /// Extracts the matched text via the match's char offsets (converted to
 /// byte offsets only for slicing the test rope).
-fn matched_text(text: &Rope, m: &BufferMatch) -> String {
-    let start = text.char_to_byte_idx(m.char_range.start);
-    let end = text.char_to_byte_idx(m.char_range.end);
-    text.slice(start..end).to_string()
+fn matched_text(text: &EngineDocument, m: &BufferMatch) -> String {
+    let start = char_to_byte(text, m.char_range.start);
+    let end = char_to_byte(text, m.char_range.end);
+    text.slice_str(start..end).unwrap()
 }
 
 // ---------------------------------------------------------------------------
@@ -104,7 +142,7 @@ fn find_next_wrap_toggles_reach_around_to_document_start() {
 
     // From the very end of the document (and beyond it): no match without
     // wrap, the first match with wrap.
-    let len = text.len_chars();
+    let len = char_len(&text);
     assert_eq!(one(find_next(&text, &literal("foo"), len, false)), None);
     assert_eq!(
         one(find_next(&text, &literal("foo"), len, true)),
@@ -170,7 +208,7 @@ fn find_previous_wrap_continues_from_document_end() {
 
     // Out-of-range offsets are clamped to the document length, where every
     // match starts before the caret.
-    let len = text.len_chars();
+    let len = char_len(&text);
     assert_eq!(
         one(find_previous(&text, &literal("foo"), len + 50, false)),
         Some((1, 8..11))
@@ -414,7 +452,7 @@ fn empty_and_invalid_patterns_are_rejected_by_all_three() {
 fn out_of_range_offsets_and_empty_documents_never_panic() {
     let empty = rope("");
     let query = literal("x");
-    assert_eq!(empty.len_chars(), 0);
+    assert_eq!(char_len(&empty), 0);
     assert_eq!(one(find_next(&empty, &query, 0, false)), None);
     assert_eq!(one(find_next(&empty, &query, 0, true)), None);
     assert_eq!(one(find_previous(&empty, &query, 0, false)), None);

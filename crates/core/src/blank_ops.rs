@@ -1,4 +1,4 @@
-//! Blank-line and whitespace operations over a [`Rope`].
+//! Blank-line and whitespace operations over the engine document.
 //!
 //! These are the other half of the Text menu's whitespace tools, next to the
 //! [`crate::transform`] module: trimming leading or all whitespace per line,
@@ -9,14 +9,11 @@
 //! # Memory and text safety
 //!
 //! Nothing here materializes the document as a whole. Every operation walks
-//! the rope line by line through a small state machine and streams the kept
-//! text through reusable segment buffers into a [`RopeBuilder`]; the largest
+//! the document line by line through a small state machine and streams the
+//! kept text through reusable segment buffers into the engine; the largest
 //! live state is one held line plus the current blank run, never the
 //! document. All iteration is char-based, so no UTF-8 sequence can be split.
 //!
-//! (The line iterator and segment buffer below mirror the private copies in
-//! `transform.rs`; hoisting them into one internal module would touch a file
-//! outside this task's scope.)
 //!
 //! # Line terminators
 //!
@@ -40,125 +37,9 @@
 //! spaces and tabs at line ends. Line terminators are never treated as
 //! removable whitespace and are never trimmed.
 
-use ropey::iter::Chars;
-use ropey::{Rope, RopeBuilder};
-
+use crate::EngineDocument;
 use crate::line_ending::LineEnding;
-
-/// Output segment size at which the buffer is handed to the rope builder.
-const SEGMENT_FLUSH: usize = 8 * 1024;
-
-/// Accumulates output text and feeds the rope builder in large segments.
-struct SegBuffer {
-    builder: RopeBuilder,
-    buf: String,
-}
-
-impl SegBuffer {
-    fn new() -> SegBuffer {
-        SegBuffer {
-            builder: RopeBuilder::new(),
-            buf: String::new(),
-        }
-    }
-
-    fn push_str(&mut self, text: &str) {
-        self.buf.push_str(text);
-        if self.buf.len() >= SEGMENT_FLUSH {
-            self.flush();
-        }
-    }
-
-    fn flush(&mut self) {
-        if !self.buf.is_empty() {
-            let segment = std::mem::take(&mut self.buf);
-            self.builder.append(&segment);
-        }
-    }
-
-    fn finish(mut self) -> Rope {
-        self.flush();
-        self.builder.finish()
-    }
-}
-
-/// A line of text and the terminator that followed it.
-///
-/// The terminator is `None` only for the final line of a text that does not
-/// end with a terminator. The pairing matches the counting rules of
-/// [`crate::LineEndingCensus`].
-type Line = (String, Option<LineEnding>);
-
-/// Iterates a rope line by line without materializing it as a whole.
-struct LineIter<'a> {
-    chars: Chars<'a>,
-    buf: String,
-    pending_cr: bool,
-    finished: bool,
-}
-
-impl<'a> LineIter<'a> {
-    fn new(text: &'a Rope) -> LineIter<'a> {
-        LineIter {
-            chars: text.chars(),
-            buf: String::new(),
-            pending_cr: false,
-            finished: false,
-        }
-    }
-}
-
-impl Iterator for LineIter<'_> {
-    type Item = Line;
-
-    fn next(&mut self) -> Option<Line> {
-        if self.finished {
-            return None;
-        }
-        while let Some(ch) = self.chars.next() {
-            if self.pending_cr {
-                // The previous CR stands alone as its own terminator; this
-                // character starts the next line — unless it is the LF of a
-                // CRLF pair, or another CR (a CR terminator followed by a
-                // pending CR terminator).
-                self.pending_cr = false;
-                match ch {
-                    '\n' => {
-                        return Some((std::mem::take(&mut self.buf), Some(LineEnding::Crlf)));
-                    }
-                    '\r' => {
-                        self.pending_cr = true;
-                        return Some((std::mem::take(&mut self.buf), Some(LineEnding::Cr)));
-                    }
-                    other => {
-                        // The character belongs to the NEXT line: close the
-                        // CR-terminated line first, then open a fresh buffer
-                        // with this character as its first content.
-                        let line = std::mem::take(&mut self.buf);
-                        self.buf.push(other);
-                        return Some((line, Some(LineEnding::Cr)));
-                    }
-                }
-            }
-            match ch {
-                '\r' => self.pending_cr = true,
-                '\n' => return Some((std::mem::take(&mut self.buf), Some(LineEnding::Lf))),
-                other => self.buf.push(other),
-            }
-        }
-        self.finished = true;
-        if self.pending_cr {
-            // A CR at the very end of the text is a real terminator.
-            self.pending_cr = false;
-            return Some((std::mem::take(&mut self.buf), Some(LineEnding::Cr)));
-        }
-        if !self.buf.is_empty() {
-            // Final line without a terminator.
-            return Some((std::mem::take(&mut self.buf), None));
-        }
-        None
-    }
-}
+use crate::text::{Line, LineIter, SegBuffer};
 
 /// The separator style for a line that must be separated from the next one
 /// but carried no terminator of its own. Every non-final line of the input
@@ -179,7 +60,7 @@ fn is_blank(content: &str) -> bool {
 /// themselves are left untouched, mixed styles included, as is whitespace at
 /// the end of lines. Blank lines stay in place (they only lose their
 /// content).
-pub fn trim_leading_whitespace(text: &Rope) -> Rope {
+pub fn trim_leading_whitespace(text: &EngineDocument) -> EngineDocument {
     let mut out = SegBuffer::new();
     for (content, terminator) in LineIter::new(text) {
         out.push_str(content.trim_start_matches([' ', '\t']));
@@ -196,7 +77,7 @@ pub fn trim_leading_whitespace(text: &Rope) -> Rope {
 /// spaces and tabs around line content go, terminators stay exactly as they
 /// were, and a line left with no content at all stays in place as a blank
 /// line (removing blank lines is [`remove_blank_lines`]'s job).
-pub fn trim_all_whitespace(text: &Rope) -> Rope {
+pub fn trim_all_whitespace(text: &EngineDocument) -> EngineDocument {
     let mut out = SegBuffer::new();
     for (content, terminator) in LineIter::new(text) {
         out.push_str(content.trim_matches([' ', '\t']));
@@ -216,7 +97,7 @@ pub fn trim_all_whitespace(text: &Rope) -> Rope {
 /// blank and removed, its missing terminator goes with it, so a document
 /// that ended `"a\nb\n "` ends up as `"a\nb\n"` — removing a trailing blank
 /// line never strips the separator of a real line.
-pub fn remove_blank_lines(text: &Rope) -> Rope {
+pub fn remove_blank_lines(text: &EngineDocument) -> EngineDocument {
     remove_lines_if(text, is_blank)
 }
 
@@ -227,13 +108,13 @@ pub fn remove_blank_lines(text: &Rope) -> Rope {
 /// survive here and fall to [`remove_blank_lines`] instead (the reference's
 /// "Containing Blank characters" variant). Terminator rules match
 /// [`remove_blank_lines`] exactly.
-pub fn remove_empty_lines(text: &Rope) -> Rope {
+pub fn remove_empty_lines(text: &EngineDocument) -> EngineDocument {
     remove_lines_if(text, str::is_empty)
 }
 
 /// Shared body of the two remove-variants: drops the lines `predicate`
 /// accepts, terminators included.
-fn remove_lines_if(text: &Rope, predicate: fn(&str) -> bool) -> Rope {
+fn remove_lines_if(text: &EngineDocument, predicate: fn(&str) -> bool) -> EngineDocument {
     let mut out = SegBuffer::new();
     // The last kept line, held back so the input's final line — the only one
     // that may carry no terminator — is emitted with the right ending.
@@ -284,7 +165,7 @@ fn remove_lines_if(text: &Rope, predicate: fn(&str) -> bool) -> Rope {
 /// style the run started with. A run at the very end of the document keeps
 /// its terminator if the run's final line carried one and contributes
 /// nothing when the document's last line is an unterminated blank line.
-pub fn collapse_blank_lines(text: &Rope) -> Rope {
+pub fn collapse_blank_lines(text: &EngineDocument) -> EngineDocument {
     let mut out = SegBuffer::new();
     // The last non-blank line, held back so the input's final line — the
     // only one that may carry no terminator — is emitted with the right
@@ -366,19 +247,17 @@ mod tests {
     use super::*;
     use crate::line_ending::{CensusScanner, LineEndingCensus};
 
-    fn rope(text: &str) -> Rope {
-        Rope::from_str(text)
+    fn rope(text: &str) -> EngineDocument {
+        crate::text::from_str(text)
     }
 
-    fn text_of(roped: &Rope) -> String {
-        roped.to_string()
+    fn text_of(roped: &EngineDocument) -> String {
+        crate::text::to_string(roped)
     }
 
-    fn census(roped: &Rope) -> LineEndingCensus {
+    fn census(roped: &EngineDocument) -> LineEndingCensus {
         let mut scanner = CensusScanner::new();
-        for chunk in roped.chunks() {
-            scanner.push_chunk(chunk);
-        }
+        scanner.push_chunk(&crate::text::to_string(roped));
         scanner.finish()
     }
 
@@ -470,7 +349,10 @@ mod tests {
 
     #[test]
     fn remove_blank_lines_on_empty_and_all_blank_documents() {
-        assert_eq!(remove_blank_lines(&Rope::new()).len_chars(), 0);
+        assert_eq!(
+            crate::text::char_count(&remove_blank_lines(&EngineDocument::new())),
+            0
+        );
         assert_eq!(text_of(&remove_blank_lines(&rope(" \n\t\n  \n"))), "");
         assert_eq!(text_of(&remove_blank_lines(&rope(" \n\t "))), "");
         // A single non-blank line passes through unchanged.
@@ -552,11 +434,11 @@ mod tests {
 
     #[test]
     fn blank_ops_handle_empty_and_unterminated_single_lines() {
-        let empty = Rope::new();
-        assert_eq!(trim_leading_whitespace(&empty).len_chars(), 0);
-        assert_eq!(trim_all_whitespace(&empty).len_chars(), 0);
-        assert_eq!(remove_blank_lines(&empty).len_chars(), 0);
-        assert_eq!(collapse_blank_lines(&empty).len_chars(), 0);
+        let empty = EngineDocument::new();
+        assert_eq!(crate::text::char_count(&trim_leading_whitespace(&empty)), 0);
+        assert_eq!(crate::text::char_count(&trim_all_whitespace(&empty)), 0);
+        assert_eq!(crate::text::char_count(&remove_blank_lines(&empty)), 0);
+        assert_eq!(crate::text::char_count(&collapse_blank_lines(&empty)), 0);
 
         let line = rope("  x  ");
         assert_eq!(text_of(&trim_leading_whitespace(&line)), "x  ");
@@ -599,7 +481,10 @@ mod tests {
             }
         }
         let input = rope(&source);
-        assert!(input.chunks().count() > 1, "the input spans several chunks");
+        assert!(
+            input.len() > 8 * 1024,
+            "the input spans several engine segments"
+        );
 
         // Every third line is blank, plus an extra whitespace-only line
         // after every fifth non-blank index (6000 - 2000 = 4000 of them),
