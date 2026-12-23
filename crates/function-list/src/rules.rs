@@ -40,7 +40,7 @@
 //!   continuation-style defs (`def f(a,` at line end) are skipped
 //!   entirely rather than shown truncated.
 
-use regex::Regex;
+use fancy_regex::Regex;
 
 use crate::{ClassRange, FunctionPattern, RuleSet, compile};
 

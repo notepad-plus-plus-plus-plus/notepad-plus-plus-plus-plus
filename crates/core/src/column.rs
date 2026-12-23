@@ -10,9 +10,9 @@
 //! Line endings are preserved exactly, mixed endings included, and lines
 //! outside the range are untouched.
 
-use ropey::Rope;
-
-use crate::transform::{SegBuffer, collect_lines};
+use crate::EngineDocument;
+use crate::text::SegBuffer;
+use crate::transform::collect_lines;
 
 /// What the column editor inserts on each line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,15 +32,15 @@ pub enum ColumnValue {
 /// insertion, keeping every insertion on the same visual column. Column 0
 /// inserts before the line's first character.
 pub fn insert_column_at(
-    rope: &Rope,
+    rope: &EngineDocument,
     from_line: usize,
     to_line: usize,
     column: usize,
     value: &ColumnValue,
-) -> Rope {
+) -> EngineDocument {
     let lines = collect_lines(rope);
     if lines.is_empty() {
-        return rope.clone();
+        return EngineDocument::new();
     }
     let last = lines.len() - 1;
     let from_line = from_line.min(last);
@@ -83,20 +83,23 @@ pub fn insert_column_at(
 mod tests {
     use super::*;
 
-    fn rope(text: &str) -> Rope {
-        Rope::from_str(text)
+    fn rope(text: &str) -> EngineDocument {
+        crate::text::from_str(text)
+    }
+
+    fn text_of(document: &EngineDocument) -> String {
+        crate::text::to_string(document)
     }
 
     #[test]
     fn text_lands_at_the_column_on_every_selected_line() {
-        let out = insert_column_at(
+        let out = text_of(&insert_column_at(
             &rope("one\ntwo\nthree\n"),
             0,
             2,
             3,
             &ColumnValue::Text("|".to_string()),
-        )
-        .to_string();
+        ));
         assert_eq!(out, "one|\ntwo|\nthr|ee\n");
     }
 
@@ -104,92 +107,85 @@ mod tests {
     fn short_lines_are_padded_to_the_column() {
         // Every line in range participates, so the two-character last line
         // pads up to column 6 as well.
-        let out = insert_column_at(
+        let out = text_of(&insert_column_at(
             &rope("a\nlonger line\nab\n"),
             0,
             2,
             6,
             &ColumnValue::Text("X".to_string()),
-        )
-        .to_string();
+        ));
         assert_eq!(out, "a     X\nlongerX line\nab    X\n");
     }
 
     #[test]
     fn numbers_increment_per_line_from_the_start() {
-        let out = insert_column_at(
+        let out = text_of(&insert_column_at(
             &rope("a\nb\nc\n"),
             0,
             2,
             1,
             &ColumnValue::Numbers { start: 10, step: 5 },
-        )
-        .to_string();
+        ));
         assert_eq!(out, "a10\nb15\nc20\n");
     }
 
     #[test]
     fn negative_steps_count_down() {
-        let out = insert_column_at(
+        let out = text_of(&insert_column_at(
             &rope("a\nb\nc\n"),
             0,
             2,
             1,
             &ColumnValue::Numbers { start: 3, step: -1 },
-        )
-        .to_string();
+        ));
         assert_eq!(out, "a3\nb2\nc1\n");
     }
 
     #[test]
     fn column_zero_inserts_before_the_line() {
-        let out = insert_column_at(
+        let out = text_of(&insert_column_at(
             &rope("a\nb\n"),
             0,
             1,
             0,
             &ColumnValue::Text("> ".to_string()),
-        )
-        .to_string();
+        ));
         assert_eq!(out, "> a\n> b\n");
     }
 
     #[test]
     fn lines_outside_the_range_stay_untouched() {
-        let out = insert_column_at(
+        let out = text_of(&insert_column_at(
             &rope("a\nb\nc\n"),
             1,
             1,
             0,
             &ColumnValue::Text("-".to_string()),
-        )
-        .to_string();
+        ));
         assert_eq!(out, "a\n-b\nc\n");
     }
 
     #[test]
     fn endings_survive_including_mixed_ones() {
-        let out = insert_column_at(
+        let out = text_of(&insert_column_at(
             &rope("a\r\nb\n"),
             0,
             1,
             1,
             &ColumnValue::Text("X".to_string()),
-        )
-        .to_string();
+        ));
         assert_eq!(out, "aX\r\nbX\n");
     }
 
     #[test]
     fn a_column_past_every_line_pads_the_whole_line() {
-        let out = insert_column_at(
+        let out = text_of(&insert_column_at(
             &rope("ab\n"),
             0,
             0,
             10,
             &ColumnValue::Text("end".to_string()),
-        )
-        .to_string();
+        ));
         assert_eq!(out, "ab        end\n");
     }
 
@@ -197,7 +193,13 @@ mod tests {
     fn an_empty_document_is_left_alone() {
         let text = rope("");
         assert_eq!(
-            insert_column_at(&text, 0, 0, 0, &ColumnValue::Text("x".to_string())).to_string(),
+            text_of(&insert_column_at(
+                &text,
+                0,
+                0,
+                0,
+                &ColumnValue::Text("x".to_string())
+            )),
             ""
         );
     }
@@ -206,14 +208,13 @@ mod tests {
     fn unicode_content_is_counted_in_characters_not_bytes() {
         // "héllo" has 5 characters; column 2 sits between é and l even
         // though é is two bytes long.
-        let out = insert_column_at(
+        let out = text_of(&insert_column_at(
             &rope("héllo\n"),
             0,
             0,
             2,
             &ColumnValue::Text("|".to_string()),
-        )
-        .to_string();
+        ));
         assert_eq!(out, "hé|llo\n");
     }
 }

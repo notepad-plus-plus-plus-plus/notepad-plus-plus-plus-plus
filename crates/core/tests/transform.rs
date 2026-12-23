@@ -1,28 +1,28 @@
 //! Integration tests for the public text transformation API.
 //!
 //! Everything here goes through `npp_core`'s public interface only: the
-//! transformation functions, [`Rope`], [`LineEnding`], and — for verifying
+//! transformation functions, [`LineEnding`], and — for verifying
 //! terminator state — a [`Document`] built with [`Document::from_rope`],
 //! whose [`LineEndingCensus`] counts lines exactly the way the
 //! transformations pair them.
 
 use npp_core::{
-    Document, LineEnding, LineEndingCensus, Rope, SortMode, SortOptions, SortOrder,
+    EngineDocument, LineEnding, LineEndingCensus, SortMode, SortOptions, SortOrder,
     convert_line_endings, remove_duplicate_lines, sort_lines, to_lower, to_upper,
     trim_trailing_whitespace,
 };
 
-fn rope(text: &str) -> Rope {
-    Rope::from_str(text)
+fn rope(text: &str) -> EngineDocument {
+    npp_core::from_str(text)
 }
 
-fn text_of(roped: &Rope) -> String {
-    roped.to_string()
+fn text_of(roped: &EngineDocument) -> String {
+    npp_core::to_string(roped)
 }
 
 /// Counts terminators through the public document API, like a caller would.
-fn census(roped: &Rope) -> LineEndingCensus {
-    Document::from_rope(roped.clone()).line_endings()
+fn census(roped: &EngineDocument) -> LineEndingCensus {
+    npp_core::line_ending_census(roped)
 }
 
 #[test]
@@ -47,7 +47,11 @@ fn case_mapping_handles_length_changing_characters() {
     assert_eq!(text_of(&to_lower(&rope("İ\nẞ\n"))), "i\u{307}\nß\n");
 
     let upper = to_upper(&rope("ß\n"));
-    assert_eq!(upper.len_chars(), 3, "one line break plus S and S");
+    assert_eq!(
+        npp_core::char_count(&upper),
+        3,
+        "one line break plus S and S"
+    );
     // Reloading the result as a document still sees one line per original.
     assert_eq!(census(&upper).lines, 1);
 }
@@ -244,15 +248,24 @@ fn remove_duplicate_lines_keeps_first_occurrences_in_order() {
 
 #[test]
 fn empty_documents_and_unterminated_single_lines_are_preserved() {
-    let empty = Rope::new();
-    assert_eq!(to_upper(&empty).len_chars(), 0);
-    assert_eq!(to_lower(&empty).len_chars(), 0);
-    assert_eq!(trim_trailing_whitespace(&empty).len_chars(), 0);
-    assert_eq!(sort_lines(&empty, &SortOptions::default()).len_chars(), 0);
-    assert_eq!(remove_duplicate_lines(&empty, false).len_chars(), 0);
-    assert_eq!(remove_duplicate_lines(&empty, true).len_chars(), 0);
+    let empty = EngineDocument::new();
+    assert_eq!(npp_core::char_count(&to_upper(&empty)), 0);
+    assert_eq!(npp_core::char_count(&to_lower(&empty)), 0);
+    assert_eq!(npp_core::char_count(&trim_trailing_whitespace(&empty)), 0);
     assert_eq!(
-        convert_line_endings(&empty, LineEnding::Crlf).len_chars(),
+        npp_core::char_count(&sort_lines(&empty, &SortOptions::default())),
+        0
+    );
+    assert_eq!(
+        npp_core::char_count(&remove_duplicate_lines(&empty, false)),
+        0
+    );
+    assert_eq!(
+        npp_core::char_count(&remove_duplicate_lines(&empty, true)),
+        0
+    );
+    assert_eq!(
+        npp_core::char_count(&convert_line_endings(&empty, LineEnding::Crlf)),
         0
     );
 
@@ -315,7 +328,10 @@ fn moderately_large_document_is_processed_end_to_end() {
         }
     }
     let input = rope(&source);
-    assert!(input.chunks().count() > 1, "the input spans several chunks");
+    assert!(
+        input.len() > 8 * 1024,
+        "the input spans several engine segments"
+    );
     let original_lines = census(&input).lines;
     // 20k unique lines plus 800 verbatim repeats.
     assert_eq!(original_lines, 20_000 + 20_000 / 25);
@@ -363,7 +379,7 @@ fn moderately_large_document_is_processed_end_to_end() {
     // Global dedup collapses the verbatim repeats (20k unique lines remain)
     // and is idempotent; the document still ends with a terminator.
     let deduped = remove_duplicate_lines(&sorted, false);
-    assert!(deduped.len_chars() < sorted.len_chars());
+    assert!(npp_core::char_count(&deduped) < npp_core::char_count(&sorted));
     assert_eq!(census(&deduped).crlf, 20_000);
     assert_eq!(
         text_of(&remove_duplicate_lines(&deduped, false)),

@@ -101,7 +101,7 @@ pub fn parse(language: Language, text: &str) -> FunctionListResult {
 pub(crate) struct RuleSet {
     /// Zones inside which nothing is reported: comments and (where the
     /// reference rule includes them) string literals.
-    pub comment: regex::Regex,
+    pub comment: fancy_regex::Regex,
     /// The optional `classRange`: classes with methods parsed inside
     /// their body.
     pub class_range: Option<ClassRange>,
@@ -113,18 +113,18 @@ pub(crate) struct RuleSet {
 /// The reference's `classRange` node.
 pub(crate) struct ClassRange {
     /// The class-declaration pattern.
-    pub main: regex::Regex,
+    pub main: fancy_regex::Regex,
     /// Whether the class body is delimited by balanced open/close
     /// symbols (braces). Python's zones end at the first unindented
     /// line instead, so they carry no brace walk.
     pub braces: bool,
     /// The open symbol, to tell an open from a close in `open_close`.
-    pub open: regex::Regex,
+    pub open: fancy_regex::Regex,
     /// The precompiled `(open|close)` alternation the balanced walk
     /// steps through.
-    pub open_close: regex::Regex,
+    pub open_close: fancy_regex::Regex,
     /// Sub-level expressions narrowing a class match to its name.
-    pub name: Vec<regex::Regex>,
+    pub name: Vec<fancy_regex::Regex>,
     /// The functions parsed inside the class body.
     pub function: FunctionPattern,
 }
@@ -133,9 +133,9 @@ pub(crate) struct ClassRange {
 /// sub-level expressions that narrow it to the symbol's name (and
 /// optionally its class).
 pub(crate) struct FunctionPattern {
-    pub main: regex::Regex,
-    pub name: Vec<regex::Regex>,
-    pub class: Vec<regex::Regex>,
+    pub main: fancy_regex::Regex,
+    pub name: Vec<fancy_regex::Regex>,
+    pub class: Vec<fancy_regex::Regex>,
     /// Keywords whose declarator disqualifies a match, the reference's
     /// negative look-ahead (`(?!(?:if|while|for|switch)\s*\()`). The
     /// `regex` crate has no look-around, so the engine tests the narrowed
@@ -147,8 +147,8 @@ pub(crate) struct FunctionPattern {
 
 /// Compiles `pattern`; a failure here is a programming error in this
 /// crate, caught by its tests, never a user-facing failure at runtime.
-pub(crate) fn compile(pattern: &str) -> regex::Regex {
-    regex::Regex::new(pattern)
+pub(crate) fn compile(pattern: &str) -> fancy_regex::Regex {
+    fancy_regex::Regex::new(pattern)
         .unwrap_or_else(|error| panic!("function-list rule failed to compile: {error}"))
 }
 

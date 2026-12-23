@@ -37,7 +37,7 @@ fn load_startup_document(path: &str) -> Option<StartupDocument> {
     match loaded {
         Ok(document) => {
             let detection = document.detection();
-            let text = document.into_rope().to_string();
+            let text = npp_core::to_string(&document.into_text());
             Some(StartupDocument {
                 text,
                 opened: Some(OpenedDocument {

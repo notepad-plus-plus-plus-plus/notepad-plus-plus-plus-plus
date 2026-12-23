@@ -11,18 +11,29 @@
 //! hosts the text-oriented utility tools (hashing, Base64, URL encoding,
 //! hex conversion) behind [`tools`]. It does not depend on GPUI.
 //!
-//! # One rope per document
+//! # One engine document per document
 //!
-//! The editor's GPUI Kit `EditorState` owns the live Ropey buffer. This crate
-//! re-exports the matching [`Rope`] type and stores decoded text in exactly
-//! one [`Rope`] per [`Document`]:
+//! The first-party editing engine's [`EngineDocument`] — re-exported here —
+//! is this crate's single text representation, and the crate's every text
+//! operation (transform, line edit, search input, statistics, census,
+//! lexing) runs over it:
 //!
-//! - [`Document::rope`] hands the authoritative representation to callers;
-//! - [`Document::into_rope`] / [`Document::from_rope`] move a buffer between
-//!   a `Document` and an editor without a second full copy;
-//! - loading decodes straight into the rope and saving streams the rope's
-//!   chunks through a single transcoder, so the document is never
-//!   materialized twice.
+//! - [`Document::text`] hands the authoritative engine document to callers;
+//! - [`Document::into_text`] / [`Document::from_engine`] move the text
+//!   between a `Document` and the engine's API without a second copy;
+//! - [`from_chunks`] builds an engine document from the editor buffer's
+//!   chunks at the application boundary;
+//! - loading decodes straight into the engine document and saving streams
+//!   the document's lines through a single transcoder, so the document is
+//!   never materialized twice;
+//! - the first-party Syntax engine's lexers run directly over the engine
+//!   document through its Edit adapter — text, styles, line states, and
+//!   fold levels stay in the engine, with no copy in between.
+//!
+//! The editor widget keeps its own live buffer; the application bridges it
+//! to the engine with [`from_chunks`] whenever a document-level operation
+//! needs the engine's view, so no second representation is ever kept
+//! alive alongside the widget's.
 //!
 //! # Detected versus selected encodings
 //!
@@ -55,8 +66,8 @@
 //! # Line endings
 //!
 //! LF, CRLF, and CR are all first-class. [`Document::line_endings`] returns
-//! a [`LineEndingCensus`] computed by scanning rope chunks, without
-//! materializing the text.
+//! a [`LineEndingCensus`] computed from the engine's own line index,
+//! without materializing the text.
 
 pub use blank_ops::{
     collapse_blank_lines, remove_blank_lines, remove_empty_lines, trim_all_whitespace,
@@ -106,11 +117,15 @@ mod line_ending;
 mod line_ops;
 mod netcolor;
 mod stats;
+mod text;
 mod tools;
 mod transform;
 
 pub use document::Document;
 
-/// The rope text representation shared with the editor's GPUI Kit
-/// `EditorState`.
-pub use ropey::{LineType, Rope};
+/// The first-party editing engine's document, the crate's single text
+/// representation.
+pub use notepadrust_edit::Document as EngineDocument;
+
+pub use document::line_ending_census;
+pub use text::{char_count, from_chunks, from_str, to_string};

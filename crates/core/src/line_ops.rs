@@ -1,4 +1,4 @@
-//! Line-oriented editing operations over a [`Rope`].
+//! Line-oriented editing operations over the engine document.
 //!
 //! These are the Edit → Line Operations commands: duplicating, deleting,
 //! moving, joining, and splitting lines, and inserting blank lines around
@@ -43,18 +43,16 @@
 //! *real* lines of the text: text that ends with a terminator has no
 //! phantom line after it, unlike the editor view's line count.
 
-use ropey::Rope;
-
-use crate::transform::{
-    Line, SegBuffer, append_lines, collect_lines, ends_with_terminator, fallback_style,
-};
+use crate::EngineDocument;
+use crate::text::{Line, SegBuffer};
+use crate::transform::{append_lines, collect_lines, ends_with_terminator, fallback_style};
 
 /// The number of real lines in `text`.
 ///
 /// Text that ends with a terminator counts its terminator as ending the
 /// last line, not as opening an empty one: `"a\n"` has one line, while
 /// `"a\n\n"` has two, the second empty.
-pub fn line_count(text: &Rope) -> usize {
+pub fn line_count(text: &EngineDocument) -> usize {
     collect_lines(text).len()
 }
 
@@ -62,7 +60,7 @@ pub fn line_count(text: &Rope) -> usize {
 ///
 /// Returns `None` when the text has no lines or the range is empty after
 /// clamping, which every operation treats as "nothing to do".
-fn clamp_range(text: &Rope, from: usize, to: usize) -> Option<(usize, usize)> {
+fn clamp_range(text: &EngineDocument, from: usize, to: usize) -> Option<(usize, usize)> {
     let last = line_count(text).checked_sub(1)?;
     let from = from.min(last);
     let to = to.min(last);
@@ -76,13 +74,13 @@ fn clamp_range(text: &Rope, from: usize, to: usize) -> Option<(usize, usize)> {
 /// do", which returns the input unchanged. [`append_lines`] handles the
 /// terminators, so the document's final terminator state and separator
 /// styles survive every operation.
-fn reorder<F>(text: &Rope, edit: F) -> Rope
+fn reorder<F>(text: &EngineDocument, edit: F) -> EngineDocument
 where
     F: FnOnce(&[Line]) -> Option<Vec<usize>>,
 {
     let lines = collect_lines(text);
     let Some(order) = edit(&lines) else {
-        return text.clone();
+        return crate::text::from_str(&crate::text::to_string(text));
     };
     // Unlike a pure reorder (a sort), these operations add and remove
     // lines, so the ending follows the last emitted line instead of the
@@ -106,7 +104,7 @@ where
 /// unterminated final line separates the copy with the document's
 /// separator style and leaves the document without a final terminator,
 /// exactly as it was.
-pub fn duplicate_lines(text: &Rope, from: usize, to: usize) -> Rope {
+pub fn duplicate_lines(text: &EngineDocument, from: usize, to: usize) -> EngineDocument {
     reorder(text, |lines| {
         let (from, to) = clamp_range(text, from, to)?;
         let mut order = Vec::with_capacity(lines.len() + (to - from + 1));
@@ -125,7 +123,7 @@ pub fn duplicate_lines(text: &Rope, from: usize, to: usize) -> Rope {
 /// This is `SCI_LINEDELETE` applied to a line range. Deleting the last
 /// line leaves the preceding line's terminator untouched; deleting every
 /// line leaves an empty document.
-pub fn delete_lines(text: &Rope, from: usize, to: usize) -> Rope {
+pub fn delete_lines(text: &EngineDocument, from: usize, to: usize) -> EngineDocument {
     reorder(text, |lines| {
         let (from, to) = clamp_range(text, from, to)?;
         Some(
@@ -141,7 +139,7 @@ pub fn delete_lines(text: &Rope, from: usize, to: usize) -> Rope {
 /// The block swaps places with the line above it; a block already at the
 /// top of the document is returned unchanged, like
 /// `SCI_MOVESELECTEDLINESUP` on the first line.
-pub fn move_lines_up(text: &Rope, from: usize, to: usize) -> Rope {
+pub fn move_lines_up(text: &EngineDocument, from: usize, to: usize) -> EngineDocument {
     reorder(text, |lines| {
         let (from, to) = clamp_range(text, from, to)?;
         if from == 0 {
@@ -161,7 +159,7 @@ pub fn move_lines_up(text: &Rope, from: usize, to: usize) -> Rope {
 /// The block swaps places with the line below it; a block already ending at
 /// the last line is returned unchanged, like `SCI_MOVESELECTEDLINESDOWN` at
 /// the document end.
-pub fn move_lines_down(text: &Rope, from: usize, to: usize) -> Rope {
+pub fn move_lines_down(text: &EngineDocument, from: usize, to: usize) -> EngineDocument {
     reorder(text, |lines| {
         let (from, to) = clamp_range(text, from, to)?;
         if to + 1 >= lines.len() {
@@ -184,12 +182,12 @@ pub fn move_lines_down(text: &Rope, from: usize, to: usize) -> Rope {
 /// included (a line ending in a tab still gains a space). The joined line
 /// carries the terminator of the last line it absorbed. A range of fewer
 /// than two lines is returned unchanged.
-pub fn join_lines(text: &Rope, from: usize, to: usize) -> Rope {
+pub fn join_lines(text: &EngineDocument, from: usize, to: usize) -> EngineDocument {
     let Some((from, to)) = clamp_range(text, from, to) else {
-        return text.clone();
+        return crate::text::from_str(&crate::text::to_string(text));
     };
     if from == to {
-        return text.clone();
+        return crate::text::from_str(&crate::text::to_string(text));
     }
     let lines = collect_lines(text);
     let ends = ends_with_terminator(&lines);
@@ -233,12 +231,17 @@ pub fn join_lines(text: &Rope, from: usize, to: usize) -> Rope {
 /// terminator style (or the document's first style for an unterminated
 /// line), and the final piece keeps the line's terminator state.
 /// `columns` of zero returns the text unchanged.
-pub fn split_lines(text: &Rope, from: usize, to: usize, columns: usize) -> Rope {
+pub fn split_lines(
+    text: &EngineDocument,
+    from: usize,
+    to: usize,
+    columns: usize,
+) -> EngineDocument {
     let Some((from, to)) = clamp_range(text, from, to) else {
-        return text.clone();
+        return crate::text::from_str(&crate::text::to_string(text));
     };
     if columns == 0 {
-        return text.clone();
+        return crate::text::from_str(&crate::text::to_string(text));
     }
     let lines = collect_lines(text);
     let ends = ends_with_terminator(&lines);
@@ -320,9 +323,9 @@ fn split_into_pieces(content: &str, columns: usize) -> Vec<String> {
 /// The blank line takes the separator style of the line above it (or the
 /// target line's, when inserting at the top), matching Notepad++'s Insert
 /// Blank Line Above Current.
-pub fn insert_blank_line_above(text: &Rope, line: usize) -> Rope {
+pub fn insert_blank_line_above(text: &EngineDocument, line: usize) -> EngineDocument {
     let Some((_, target)) = clamp_range(text, line, line) else {
-        return text.clone();
+        return crate::text::from_str(&crate::text::to_string(text));
     };
     let lines = collect_lines(text);
     let fallback = fallback_style(&lines);
@@ -352,9 +355,9 @@ pub fn insert_blank_line_above(text: &Rope, line: usize) -> Rope {
 /// blank line exists, matching Notepad++'s Insert Blank Line Below Current
 /// (where the inserted EOL makes the new empty line the phantom line the
 /// view already shows).
-pub fn insert_blank_line_below(text: &Rope, line: usize) -> Rope {
+pub fn insert_blank_line_below(text: &EngineDocument, line: usize) -> EngineDocument {
     let Some((target, _)) = clamp_range(text, line, line) else {
-        return text.clone();
+        return crate::text::from_str(&crate::text::to_string(text));
     };
     let lines = collect_lines(text);
     let fallback = fallback_style(&lines);
@@ -387,8 +390,12 @@ pub fn insert_blank_line_below(text: &Rope, line: usize) -> Rope {
 mod tests {
     use super::*;
 
-    fn rope(text: &str) -> Rope {
-        Rope::from_str(text)
+    fn rope(text: &str) -> EngineDocument {
+        crate::text::from_str(text)
+    }
+
+    fn text_of(document: &EngineDocument) -> String {
+        crate::text::to_string(document)
     }
 
     #[test]
@@ -405,28 +412,28 @@ mod tests {
     #[test]
     fn out_of_range_ranges_are_clamped() {
         let text = rope("a\nb\n");
-        assert_eq!(duplicate_lines(&text, 5, 9).to_string(), "a\nb\nb\n");
-        assert_eq!(delete_lines(&text, 7, 3).to_string(), "a\n");
+        assert_eq!(text_of(&duplicate_lines(&text, 5, 9)), "a\nb\nb\n");
+        assert_eq!(text_of(&delete_lines(&text, 7, 3)), "a\n");
     }
 
     #[test]
     fn empty_text_stays_empty() {
         let text = rope("");
-        assert_eq!(duplicate_lines(&text, 0, 0).to_string(), "");
-        assert_eq!(delete_lines(&text, 0, 0).to_string(), "");
-        assert_eq!(move_lines_up(&text, 0, 0).to_string(), "");
-        assert_eq!(move_lines_down(&text, 0, 0).to_string(), "");
-        assert_eq!(join_lines(&text, 0, 0).to_string(), "");
-        assert_eq!(split_lines(&text, 0, 0, 4).to_string(), "");
-        assert_eq!(insert_blank_line_above(&text, 0).to_string(), "");
-        assert_eq!(insert_blank_line_below(&text, 0).to_string(), "");
+        assert_eq!(text_of(&duplicate_lines(&text, 0, 0)), "");
+        assert_eq!(text_of(&delete_lines(&text, 0, 0)), "");
+        assert_eq!(text_of(&move_lines_up(&text, 0, 0)), "");
+        assert_eq!(text_of(&move_lines_down(&text, 0, 0)), "");
+        assert_eq!(text_of(&join_lines(&text, 0, 0)), "");
+        assert_eq!(text_of(&split_lines(&text, 0, 0, 4)), "");
+        assert_eq!(text_of(&insert_blank_line_above(&text, 0)), "");
+        assert_eq!(text_of(&insert_blank_line_below(&text, 0)), "");
     }
 
     #[test]
     fn duplicate_without_selection_duplicates_current_line() {
         let text = rope("alpha\nbeta\ngamma\n");
         assert_eq!(
-            duplicate_lines(&text, 1, 1).to_string(),
+            text_of(&duplicate_lines(&text, 1, 1)),
             "alpha\nbeta\nbeta\ngamma\n"
         );
     }
@@ -434,59 +441,59 @@ mod tests {
     #[test]
     fn duplicate_block_copies_whole_range() {
         let text = rope("a\nb\nc\n");
-        assert_eq!(duplicate_lines(&text, 0, 1).to_string(), "a\nb\na\nb\nc\n");
+        assert_eq!(text_of(&duplicate_lines(&text, 0, 1)), "a\nb\na\nb\nc\n");
     }
 
     #[test]
     fn duplicate_unterminated_final_line_adds_no_terminator() {
         let text = rope("a\nb");
-        assert_eq!(duplicate_lines(&text, 1, 1).to_string(), "a\nb\nb");
-        assert_eq!(duplicate_lines(&text, 0, 0).to_string(), "a\na\nb");
+        assert_eq!(text_of(&duplicate_lines(&text, 1, 1)), "a\nb\nb");
+        assert_eq!(text_of(&duplicate_lines(&text, 0, 0)), "a\na\nb");
     }
 
     #[test]
     fn delete_removes_lines_with_their_terminators() {
         let text = rope("a\nb\nc\n");
-        assert_eq!(delete_lines(&text, 1, 1).to_string(), "a\nc\n");
-        assert_eq!(delete_lines(&text, 0, 1).to_string(), "c\n");
+        assert_eq!(text_of(&delete_lines(&text, 1, 1)), "a\nc\n");
+        assert_eq!(text_of(&delete_lines(&text, 0, 1)), "c\n");
     }
 
     #[test]
     fn delete_last_line_keeps_earlier_terminators() {
         let text = rope("a\nb\nc");
-        assert_eq!(delete_lines(&text, 2, 2).to_string(), "a\nb\n");
+        assert_eq!(text_of(&delete_lines(&text, 2, 2)), "a\nb\n");
     }
 
     #[test]
     fn delete_all_lines_empties_document() {
         let text = rope("a\nb\n");
-        assert_eq!(delete_lines(&text, 0, 1).to_string(), "");
+        assert_eq!(text_of(&delete_lines(&text, 0, 1)), "");
     }
 
     #[test]
     fn move_up_swaps_block_with_line_above() {
         let text = rope("a\nb\nc\nd\n");
-        assert_eq!(move_lines_up(&text, 2, 3).to_string(), "a\nc\nd\nb\n");
-        assert_eq!(move_lines_up(&text, 1, 1).to_string(), "b\na\nc\nd\n");
+        assert_eq!(text_of(&move_lines_up(&text, 2, 3)), "a\nc\nd\nb\n");
+        assert_eq!(text_of(&move_lines_up(&text, 1, 1)), "b\na\nc\nd\n");
     }
 
     #[test]
     fn move_up_at_top_is_noop() {
         let text = rope("a\nb\n");
-        assert_eq!(move_lines_up(&text, 0, 0).to_string(), "a\nb\n");
+        assert_eq!(text_of(&move_lines_up(&text, 0, 0)), "a\nb\n");
     }
 
     #[test]
     fn move_down_swaps_block_with_line_below() {
         let text = rope("a\nb\nc\nd\n");
-        assert_eq!(move_lines_down(&text, 0, 1).to_string(), "c\na\nb\nd\n");
-        assert_eq!(move_lines_down(&text, 1, 1).to_string(), "a\nc\nb\nd\n");
+        assert_eq!(text_of(&move_lines_down(&text, 0, 1)), "c\na\nb\nd\n");
+        assert_eq!(text_of(&move_lines_down(&text, 1, 1)), "a\nc\nb\nd\n");
     }
 
     #[test]
     fn move_down_at_bottom_is_noop() {
         let text = rope("a\nb\n");
-        assert_eq!(move_lines_down(&text, 1, 1).to_string(), "a\nb\n");
+        assert_eq!(text_of(&move_lines_down(&text, 1, 1)), "a\nb\n");
     }
 
     #[test]
@@ -495,59 +502,59 @@ mod tests {
         // end: the exact result SCI_MOVESELECTEDLINESUP produces with its
         // appendEol handling.
         let text = rope("a\nb");
-        assert_eq!(move_lines_up(&text, 1, 1).to_string(), "b\na\n");
+        assert_eq!(text_of(&move_lines_up(&text, 1, 1)), "b\na\n");
     }
 
     #[test]
     fn join_inserts_space_between_lines() {
         let text = rope("alpha\nbeta\ngamma\n");
-        assert_eq!(join_lines(&text, 0, 2).to_string(), "alpha beta gamma\n");
+        assert_eq!(text_of(&join_lines(&text, 0, 2)), "alpha beta gamma\n");
     }
 
     #[test]
     fn join_keeps_existing_trailing_space() {
         let text = rope("end \nnext\n");
-        assert_eq!(join_lines(&text, 0, 1).to_string(), "end next\n");
+        assert_eq!(text_of(&join_lines(&text, 0, 1)), "end next\n");
     }
 
     #[test]
     fn join_after_tab_still_adds_space() {
         // Only an ASCII space suppresses the inserted separator.
         let text = rope("end\t\nnext\n");
-        assert_eq!(join_lines(&text, 0, 1).to_string(), "end\t next\n");
+        assert_eq!(text_of(&join_lines(&text, 0, 1)), "end\t next\n");
     }
 
     #[test]
     fn join_empty_lines_collapses() {
         let text = rope("a\n\n\nb\n");
-        assert_eq!(join_lines(&text, 0, 3).to_string(), "a b\n");
+        assert_eq!(text_of(&join_lines(&text, 0, 3)), "a b\n");
     }
 
     #[test]
     fn join_single_line_is_noop() {
         let text = rope("a\nb\n");
-        assert_eq!(join_lines(&text, 1, 1).to_string(), "a\nb\n");
+        assert_eq!(text_of(&join_lines(&text, 1, 1)), "a\nb\n");
     }
 
     #[test]
     fn join_keeps_only_line_terminator_state() {
         let text = rope("a\r\nb\n");
-        assert_eq!(join_lines(&text, 0, 1).to_string(), "a b\n");
+        assert_eq!(text_of(&join_lines(&text, 0, 1)), "a b\n");
         let text = rope("a\nb");
-        assert_eq!(join_lines(&text, 0, 1).to_string(), "a b");
+        assert_eq!(text_of(&join_lines(&text, 0, 1)), "a b");
     }
 
     #[test]
     fn split_breaks_at_column_limit() {
         let text = rope("abcdefghij\n");
-        assert_eq!(split_lines(&text, 0, 0, 4).to_string(), "abcd\nefgh\nij\n");
+        assert_eq!(text_of(&split_lines(&text, 0, 0, 4)), "abcd\nefgh\nij\n");
     }
 
     #[test]
     fn split_prefers_word_boundaries() {
         let text = rope("alpha beta gamma delta\n");
         assert_eq!(
-            split_lines(&text, 0, 0, 12).to_string(),
+            text_of(&split_lines(&text, 0, 0, 12)),
             "alpha beta \ngamma delta\n"
         );
     }
@@ -556,7 +563,7 @@ mod tests {
     fn split_hard_breaks_when_no_space_fits() {
         let text = rope("the quickbrownfox jumps\n");
         assert_eq!(
-            split_lines(&text, 0, 0, 10).to_string(),
+            text_of(&split_lines(&text, 0, 0, 10)),
             "the \nquickbrown\nfox jumps\n"
         );
     }
@@ -564,20 +571,20 @@ mod tests {
     #[test]
     fn split_keeps_line_terminator_state() {
         let text = rope("abcdef");
-        assert_eq!(split_lines(&text, 0, 0, 2).to_string(), "ab\ncd\nef");
+        assert_eq!(text_of(&split_lines(&text, 0, 0, 2)), "ab\ncd\nef");
     }
 
     #[test]
     fn split_zero_columns_is_noop() {
         let text = rope("abcdef\n");
-        assert_eq!(split_lines(&text, 0, 0, 0).to_string(), "abcdef\n");
+        assert_eq!(text_of(&split_lines(&text, 0, 0, 0)), "abcdef\n");
     }
 
     #[test]
     fn split_only_touches_requested_lines() {
         let text = rope("one\ntwo\nthree\nfour\n");
         assert_eq!(
-            split_lines(&text, 1, 2, 3).to_string(),
+            text_of(&split_lines(&text, 1, 2, 3)),
             "one\ntwo\nthr\nee\nfour\n"
         );
     }
@@ -585,50 +592,47 @@ mod tests {
     #[test]
     fn split_crlf_line_splits_with_crlf() {
         let text = rope("abcdef\r\n");
-        assert_eq!(
-            split_lines(&text, 0, 0, 2).to_string(),
-            "ab\r\ncd\r\nef\r\n"
-        );
+        assert_eq!(text_of(&split_lines(&text, 0, 0, 2)), "ab\r\ncd\r\nef\r\n");
     }
 
     #[test]
     fn insert_blank_above_adds_empty_line() {
         let text = rope("a\nb\nc\n");
-        assert_eq!(insert_blank_line_above(&text, 1).to_string(), "a\n\nb\nc\n");
-        assert_eq!(insert_blank_line_above(&text, 0).to_string(), "\na\nb\nc\n");
+        assert_eq!(text_of(&insert_blank_line_above(&text, 1)), "a\n\nb\nc\n");
+        assert_eq!(text_of(&insert_blank_line_above(&text, 0)), "\na\nb\nc\n");
     }
 
     #[test]
     fn insert_blank_below_adds_empty_line() {
         let text = rope("a\nb\nc\n");
-        assert_eq!(insert_blank_line_below(&text, 1).to_string(), "a\nb\n\nc\n");
-        assert_eq!(insert_blank_line_below(&text, 2).to_string(), "a\nb\nc\n\n");
+        assert_eq!(text_of(&insert_blank_line_below(&text, 1)), "a\nb\n\nc\n");
+        assert_eq!(text_of(&insert_blank_line_below(&text, 2)), "a\nb\nc\n\n");
     }
 
     #[test]
     fn insert_blank_below_unterminated_final_line_gains_separator() {
         let text = rope("a\nb");
-        assert_eq!(insert_blank_line_below(&text, 1).to_string(), "a\nb\n");
+        assert_eq!(text_of(&insert_blank_line_below(&text, 1)), "a\nb\n");
     }
 
     #[test]
     fn insert_blank_above_unterminated_single_line() {
         let text = rope("b");
-        assert_eq!(insert_blank_line_above(&text, 0).to_string(), "\nb");
+        assert_eq!(text_of(&insert_blank_line_above(&text, 0)), "\nb");
     }
 
     #[test]
     fn crlf_style_travels_with_lines() {
         let text = rope("a\r\nb\r\n");
-        assert_eq!(duplicate_lines(&text, 0, 0).to_string(), "a\r\na\r\nb\r\n");
-        assert_eq!(move_lines_up(&text, 1, 1).to_string(), "b\r\na\r\n");
-        assert_eq!(join_lines(&text, 0, 1).to_string(), "a b\r\n");
+        assert_eq!(text_of(&duplicate_lines(&text, 0, 0)), "a\r\na\r\nb\r\n");
+        assert_eq!(text_of(&move_lines_up(&text, 1, 1)), "b\r\na\r\n");
+        assert_eq!(text_of(&join_lines(&text, 0, 1)), "a b\r\n");
         assert_eq!(
-            insert_blank_line_above(&text, 0).to_string(),
+            text_of(&insert_blank_line_above(&text, 0)),
             "\r\na\r\nb\r\n"
         );
         assert_eq!(
-            insert_blank_line_below(&text, 1).to_string(),
+            text_of(&insert_blank_line_below(&text, 1)),
             "a\r\nb\r\n\r\n"
         );
     }
@@ -636,7 +640,7 @@ mod tests {
     #[test]
     fn mixed_terminators_survive_moves() {
         let text = rope("a\r\nb\nc\n");
-        assert_eq!(move_lines_up(&text, 1, 1).to_string(), "b\na\r\nc\n");
+        assert_eq!(text_of(&move_lines_up(&text, 1, 1)), "b\na\r\nc\n");
     }
 }
 
@@ -645,7 +649,7 @@ mod tests {
 /// on the clipboard reads back line-per-line. `rows` are 0-based; out-of-
 /// range rows are skipped, and an empty or all-out-of-range set yields an
 /// empty string.
-pub fn collect_marked_lines_text(text: &Rope, rows: &[usize]) -> String {
+pub fn collect_marked_lines_text(text: &EngineDocument, rows: &[usize]) -> String {
     let lines = collect_lines(text);
     let last = lines.len().saturating_sub(1);
     // Document order, not the caller's: a bookmark list stays sorted, and
@@ -666,14 +670,14 @@ pub fn collect_marked_lines_text(text: &Rope, rows: &[usize]) -> String {
             out.push_str(fallback_style(&lines).as_str());
         }
     }
-    out.finish().to_string()
+    crate::text::to_string(&out.finish())
 }
 
 /// Deletes the named lines (0-based rows, any order, duplicates harmless),
 /// the reference's Remove Marked Lines and Remove Unmarked Lines: the
 /// survivors keep their order, and a document that ended with a terminator
 /// still ends with one unless every terminated line went away.
-pub fn delete_marked_lines(text: &Rope, rows: &[usize]) -> Rope {
+pub fn delete_marked_lines(text: &EngineDocument, rows: &[usize]) -> EngineDocument {
     reorder(text, |lines| {
         let keep: std::collections::BTreeSet<usize> = rows
             .iter()
@@ -692,8 +696,12 @@ pub fn delete_marked_lines(text: &Rope, rows: &[usize]) -> Rope {
 mod marked_tests {
     use super::*;
 
-    fn rope(text: &str) -> Rope {
-        Rope::from_str(text)
+    fn rope(text: &str) -> EngineDocument {
+        crate::text::from_str(text)
+    }
+
+    fn text_of(document: &EngineDocument) -> String {
+        crate::text::to_string(document)
     }
 
     #[test]
@@ -716,18 +724,18 @@ mod marked_tests {
     #[test]
     fn deleting_marked_rows_keeps_the_survivors_and_the_ending() {
         let text = rope("a\nb\nc\nd\n");
-        let removed = delete_marked_lines(&text, &[0, 2]).to_string();
+        let removed = text_of(&delete_marked_lines(&text, &[0, 2]));
         assert_eq!(removed, "b\nd\n");
         // Removing every terminated row but the unterminated tail leaves
         // the tail without inventing an ending for it.
         let tail = rope("x\ny");
-        assert_eq!(delete_marked_lines(&tail, &[0]).to_string(), "y");
+        assert_eq!(text_of(&delete_marked_lines(&tail, &[0])), "y");
     }
 
     #[test]
     fn removing_unmarked_rows_keeps_only_the_marked_ones() {
         let text = rope("keep\nlose\nkeep too\nlose\n");
-        let kept = delete_marked_lines(&text, &[1, 3]).to_string();
+        let kept = text_of(&delete_marked_lines(&text, &[1, 3]));
         assert_eq!(kept, "keep\nkeep too\n");
     }
 
@@ -735,6 +743,6 @@ mod marked_tests {
     fn out_of_range_rows_are_skipped_or_ignored() {
         let text = rope("a\nb\n");
         assert_eq!(collect_marked_lines_text(&text, &[9]), "");
-        assert_eq!(delete_marked_lines(&text, &[9]).to_string(), "a\nb\n");
+        assert_eq!(text_of(&delete_marked_lines(&text, &[9])), "a\nb\n");
     }
 }

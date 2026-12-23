@@ -1,15 +1,15 @@
 //! Integration tests for the public document statistics API.
 //!
 //! Everything goes through `npp_core`'s public interface: [`document_stats`]
-//! on a [`Rope`], with line counts cross-checked against the
+//! on an engine document, with line counts cross-checked against the
 //! [`LineEndingCensus`] that [`Document::from_rope`] reports.
 
 use npp_core::{
-    Document, DocumentStats, LineEndingCensus, Rope, document_stats, remove_blank_lines,
+    DocumentStats, EngineDocument, LineEndingCensus, document_stats, remove_blank_lines,
 };
 
 fn stats_of(text: &str) -> DocumentStats {
-    document_stats(&Rope::from_str(text))
+    document_stats(&npp_core::from_str(text))
 }
 
 #[test]
@@ -21,9 +21,9 @@ fn line_counts_match_the_document_census_on_every_terminator_style() {
         ("a\r\nb\nc\rd\n", (2, 1, 1)),
     ];
     for (text, (lf, crlf, cr)) in cases {
-        let roped = Rope::from_str(text);
+        let roped = npp_core::from_str(text);
         let stats = document_stats(&roped);
-        let census = Document::from_rope(roped.clone()).line_endings();
+        let census = npp_core::line_ending_census(&roped);
         assert_eq!(
             stats.lines as u64, census.lines,
             "census agrees for {text:?}"
@@ -69,10 +69,10 @@ fn cjk_text_counts_one_word_per_space_separated_run() {
 #[test]
 fn char_counts_are_consistent() {
     let text = "alpha beta\r\ngamma\t\t日本語 \n \nend";
-    let roped = Rope::from_str(text);
+    let roped = npp_core::from_str(text);
     let stats = document_stats(&roped);
     let whitespace = text.chars().filter(|ch| ch.is_whitespace()).count();
-    assert_eq!(stats.chars, roped.len_chars());
+    assert_eq!(stats.chars, npp_core::char_count(&roped));
     assert_eq!(stats.chars, text.chars().count());
     assert_eq!(stats.chars, stats.chars_no_whitespace + whitespace);
 }
@@ -80,7 +80,7 @@ fn char_counts_are_consistent() {
 #[test]
 fn empty_and_single_line_documents() {
     assert_eq!(
-        document_stats(&Rope::new()),
+        document_stats(&EngineDocument::new()),
         DocumentStats {
             lines: 0,
             words: 0,
@@ -119,13 +119,16 @@ fn large_document_stats_match_an_independent_recount() {
             source.push('\n');
         }
     }
-    let roped = Rope::from_str(&source);
-    assert!(roped.chunks().count() > 1, "the input spans several chunks");
+    let roped = npp_core::from_str(&source);
+    assert!(
+        roped.len() > 8 * 1024,
+        "the input spans several engine segments"
+    );
     let stats = document_stats(&roped);
 
     assert_eq!(stats.lines, 30_000);
     assert_eq!(stats.words, 20_000 + 20_000 / 4);
-    assert_eq!(stats.chars, roped.len_chars());
+    assert_eq!(stats.chars, npp_core::char_count(&roped));
     assert_eq!(stats.chars, source.chars().count());
     assert_eq!(
         stats.chars_no_whitespace,

@@ -13,9 +13,9 @@
 //! part of the mixed/all decision: a range whose non-blank lines are all
 //! commented uncomments.
 
-use ropey::{LineType, Rope};
-
-use crate::transform::{SegBuffer, collect_lines};
+use crate::EngineDocument;
+use crate::text::SegBuffer;
+use crate::transform::collect_lines;
 
 /// Toggles the `token` line comment over the line range (both inclusive,
 /// 0-based, clamped to the document).
@@ -23,10 +23,19 @@ use crate::transform::{SegBuffer, collect_lines};
 /// When every non-blank line in the range starts with `token` (after its
 /// leading whitespace, with or without a following space) the tokens come
 /// off; otherwise the token goes on every line that does not have it.
-pub fn toggle_line_comments(rope: &Rope, from_line: usize, to_line: usize, token: &str) -> Rope {
+pub fn toggle_line_comments(
+    rope: &EngineDocument,
+    from_line: usize,
+    to_line: usize,
+    token: &str,
+) -> EngineDocument {
     let lines = collect_lines(rope);
-    if lines.is_empty() || token.is_empty() {
-        return rope.clone();
+    if lines.is_empty() {
+        return EngineDocument::new();
+    }
+    if token.is_empty() {
+        // No line-comment token: the document passes through unchanged.
+        return crate::text::from_str(&crate::text::to_string(rope));
     }
     let last = lines.len() - 1;
     let from_line = from_line.min(last);
@@ -84,31 +93,35 @@ fn uncomment_line(content: &str, token: &str) -> String {
 mod tests {
     use super::*;
 
-    fn rope(text: &str) -> Rope {
-        Rope::from_str(text)
+    fn rope(text: &str) -> EngineDocument {
+        crate::text::from_str(text)
+    }
+
+    fn text_of(document: &EngineDocument) -> String {
+        crate::text::to_string(document)
     }
 
     #[test]
     fn comments_the_current_line_at_column_zero() {
-        let out = toggle_line_comments(&rope("let x = 1;\n"), 0, 0, "//").to_string();
+        let out = text_of(&toggle_line_comments(&rope("let x = 1;\n"), 0, 0, "//"));
         assert_eq!(out, "// let x = 1;\n");
     }
 
     #[test]
     fn comments_keep_leading_indentation_visible_after_the_token() {
-        let out = toggle_line_comments(&rope("    let x = 1;\n"), 0, 0, "//").to_string();
+        let out = text_of(&toggle_line_comments(&rope("    let x = 1;\n"), 0, 0, "//"));
         assert_eq!(out, "//     let x = 1;\n");
     }
 
     #[test]
     fn a_mixed_range_comments_every_line() {
-        let out = toggle_line_comments(&rope("// a\nb\n// c\n"), 0, 2, "//").to_string();
+        let out = text_of(&toggle_line_comments(&rope("// a\nb\n// c\n"), 0, 2, "//"));
         assert_eq!(out, "// a\n// b\n// c\n");
     }
 
     #[test]
     fn a_fully_commented_range_uncomments() {
-        let out = toggle_line_comments(&rope("// a\n// b\n"), 0, 1, "//").to_string();
+        let out = text_of(&toggle_line_comments(&rope("// a\n// b\n"), 0, 1, "//"));
         assert_eq!(out, "a\nb\n");
     }
 
@@ -116,13 +129,13 @@ mod tests {
     fn uncomment_strips_only_one_space() {
         // The token goes and exactly one space with it; the second space
         // stays, because the user may have wanted it there.
-        let out = toggle_line_comments(&rope("//  tight\n"), 0, 0, "//").to_string();
+        let out = text_of(&toggle_line_comments(&rope("//  tight\n"), 0, 0, "//"));
         assert_eq!(out, " tight\n");
     }
 
     #[test]
     fn hand_commented_lines_without_space_uncomment() {
-        let out = toggle_line_comments(&rope("//a\n"), 0, 0, "//").to_string();
+        let out = text_of(&toggle_line_comments(&rope("//a\n"), 0, 0, "//"));
         assert_eq!(out, "a\n");
     }
 
@@ -130,44 +143,49 @@ mod tests {
     fn blank_lines_stay_blank_but_count_for_the_decision() {
         // Non-blank lines are all commented, so the whole range uncomments;
         // the blank line simply has nothing to strip.
-        let out = toggle_line_comments(&rope("// a\n\n// b\n"), 0, 2, "//").to_string();
+        let out = text_of(&toggle_line_comments(&rope("// a\n\n// b\n"), 0, 2, "//"));
         assert_eq!(out, "a\n\nb\n");
     }
 
     #[test]
     fn commenting_skips_blank_lines() {
-        let out = toggle_line_comments(&rope("a\n\nb\n"), 0, 2, "#").to_string();
+        let out = text_of(&toggle_line_comments(&rope("a\n\nb\n"), 0, 2, "#"));
         assert_eq!(out, "# a\n\n# b\n");
     }
 
     #[test]
     fn lines_already_commented_are_not_re_commented() {
-        let out = toggle_line_comments(&rope("// a\nb\n"), 0, 1, "//").to_string();
+        let out = text_of(&toggle_line_comments(&rope("// a\nb\n"), 0, 1, "//"));
         assert_eq!(out, "// a\n// b\n");
     }
 
     #[test]
     fn hash_tokens_work_for_python_style_comments() {
-        let out = toggle_line_comments(&rope("x = 1\n# y = 2\n"), 0, 1, "#").to_string();
+        let out = text_of(&toggle_line_comments(&rope("x = 1\n# y = 2\n"), 0, 1, "#"));
         assert_eq!(out, "# x = 1\n# y = 2\n");
     }
 
     #[test]
     fn a_token_inside_the_line_does_not_confuse_the_toggle() {
-        let out = toggle_line_comments(&rope("let url = \"http://x\";\n"), 0, 0, "//").to_string();
+        let out = text_of(&toggle_line_comments(
+            &rope("let url = \"http://x\";\n"),
+            0,
+            0,
+            "//",
+        ));
         assert_eq!(out, "// let url = \"http://x\";\n");
     }
 
     #[test]
     fn endings_survive_including_mixed_ones() {
-        let out = toggle_line_comments(&rope("a\r\nb\n"), 0, 1, "//").to_string();
+        let out = text_of(&toggle_line_comments(&rope("a\r\nb\n"), 0, 1, "//"));
         assert_eq!(out, "// a\r\n// b\n");
     }
 
     #[test]
     fn out_of_range_lines_clamp_to_the_document() {
         // The range clamps to the last real line, which then comments.
-        let out = toggle_line_comments(&rope("a\nb\n"), 5, 9, "//").to_string();
+        let out = text_of(&toggle_line_comments(&rope("a\nb\n"), 5, 9, "//"));
         assert_eq!(out, "a\n// b\n");
     }
 
@@ -175,8 +193,8 @@ mod tests {
     fn an_empty_token_is_a_no_op() {
         let original = rope("a\nb\n");
         assert_eq!(
-            toggle_line_comments(&original, 0, 1, "").to_string(),
-            original.to_string()
+            text_of(&toggle_line_comments(&original, 0, 1, "")),
+            text_of(&original)
         );
     }
 }
@@ -200,7 +218,7 @@ pub struct StreamCommentEdit {
 ///
 /// `None` when either token is empty (the language has no stream comment).
 pub fn stream_comment(
-    rope: &Rope,
+    rope: &EngineDocument,
     start_token: &str,
     end_token: &str,
     selection_start: usize,
@@ -216,11 +234,12 @@ pub fn stream_comment(
         // Like the reference's GETLINEINDENTPOSITION / GETLINEENDPOSITION
         // pair: the line's content comments in place, indentation kept
         // outside the tokens.
-        let line = rope.byte_to_line_idx(selection_start, LineType::LF);
-        let line_start = rope.line_to_byte_idx(line, LineType::LF);
-        // The line slice carries its terminator; the content the tokens
-        // wrap stops in front of any trailing CR/LF.
-        let content = rope.line(line, LineType::LF).to_string();
+        let line = rope.line_from_position(selection_start);
+        let line_start = rope.position_from_line(line);
+        // The engine's line end excludes the terminator, so the content
+        // the tokens wrap stops in front of any trailing CR/LF.
+        let line_end = rope.line_end_position(line).unwrap_or(len);
+        let content = rope.slice_str(line_start..line_end).unwrap_or_default();
         let content = content.trim_end_matches(['\n', '\r']);
         let indent = content.len() - content.trim_start().len();
         selection_start = line_start + indent;
@@ -235,11 +254,15 @@ pub fn stream_comment(
             + end_payload.len()
             + (len - selection_end),
     );
-    text.push_str(&rope.slice(0..selection_start).to_string());
+    text.push_str(&rope.slice_str(0..selection_start).unwrap_or_default());
     text.push_str(&start_payload);
-    text.push_str(&rope.slice(selection_start..selection_end).to_string());
+    text.push_str(
+        &rope
+            .slice_str(selection_start..selection_end)
+            .unwrap_or_default(),
+    );
     text.push_str(&end_payload);
-    text.push_str(&rope.slice(selection_end..len).to_string());
+    text.push_str(&rope.slice_str(selection_end..len).unwrap_or_default());
     Some(StreamCommentEdit {
         text,
         selection: (
@@ -258,7 +281,7 @@ pub fn stream_comment(
 /// pair, the reference's do-while; one pair surrounds a selection at most
 /// once. `None` when nothing to unwrap was found.
 pub fn stream_uncomment(
-    rope: &Rope,
+    rope: &EngineDocument,
     start_token: &str,
     end_token: &str,
     selection_start: usize,
@@ -270,7 +293,7 @@ pub fn stream_uncomment(
     let len = rope.len();
     let selection_start = selection_start.min(len);
     let selection_end = selection_end.min(len).max(selection_start);
-    let mut text = rope.slice(0..len).to_string();
+    let mut text = crate::text::to_string(rope);
 
     // One surrounding pair: the selection sits inside one comment.
     let prefix = text[..selection_start].to_string();
@@ -373,8 +396,8 @@ pub fn stream_uncomment(
 mod stream_tests {
     use super::*;
 
-    fn rope(text: &str) -> Rope {
-        Rope::from_str(text)
+    fn rope(text: &str) -> EngineDocument {
+        crate::text::from_str(text)
     }
 
     #[test]

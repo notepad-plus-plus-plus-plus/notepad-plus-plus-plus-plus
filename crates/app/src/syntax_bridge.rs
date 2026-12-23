@@ -11,10 +11,9 @@
 use std::ops::Range;
 
 use gpui_kit::component::input::{
-    EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter,
+    EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter, Rope,
 };
 use gpui_kit::{Context, HighlightStyle, SharedString, Window};
-use npp_core::Rope;
 use npp_core::{LexLanguage, analyse};
 
 /// Documents at most this size re-lex on every edit; larger ones keep
@@ -49,7 +48,10 @@ impl FirstPartyHighlighter {
         if text.len() > LEX_INLINE_LIMIT {
             return;
         }
-        if let Some(analysis) = analyse(&text.to_string(), &self.config) {
+        // The editor buffer reaches the engine as an engine document; the
+        // lexer styles and folds it in place through Syntax's Edit adapter.
+        let mut engine = npp_core::from_chunks(text.chunks());
+        if let Some(analysis) = analyse(&mut engine, &self.config) {
             self.analysis = analysis;
         }
     }

@@ -9,9 +9,9 @@ publish = false
 [dependencies]
 # First-party engines, pinned to reviewed revisions of the independent
 # repositories (https://github.com/notepadrust/Edit, /Syntax, /EncodeDetect).
-notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "62d09c0500a5fd1311a4428731f0e989d5ef62ea" }
-notepadrust-syntax = { git = "https://github.com/notepadrust/Syntax", rev = "e5bfc70c1e8d2d19f4542361f31c0fbb8bf2eef7" }
-encode-detect = { git = "https://github.com/notepadrust/EncodeDetect", rev = "ff960dc5f7a6cf8df5164aa7b398b9da4f5cf3b9" }
+notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "0643ed21af099c5ce5e5f5b3f3f0374ddad5c5d8" }
+notepadrust-syntax = { git = "https://github.com/notepadrust/Syntax", rev = "d6242f897ded69c5a0cdb0ccefc316f7ab3aba04", features = ["edit"] }
+encode-detect = { git = "https://github.com/notepadrust/EncodeDetect", rev = "e23f6545f66636793b6096bb3421ab74115da8d0" }
 # Text tools: standard-alphabet Base64 with padding, percent (URL) encoding,
 # and the MD5/SHA family of message digests.
 base64 = "0.22"
@@ -19,10 +19,11 @@ md-5 = "0.10"
 percent-encoding = "2"
 sha1 = "0.10"
 sha2 = "0.10"
+# Byte↔text conversion for the legacy single-byte and multi-byte
+# encodings: EncodeDetect owns detection, and its roadmap deliberately
+# leaves conversion to a conversion library, so the strict decode/encode
+# of the supported legacy code pages streams through encoding_rs.
 encoding_rs = "0.8"
-# metric_chars keeps `Rope::len_chars` available for the document APIs; the
-# version pin matches the rest of the workspace.
-ropey = { version = "=2.0.0-beta.1", features = ["metric_chars", "metric_lines_lf"] }
 thiserror = "2"
 
 [lints]

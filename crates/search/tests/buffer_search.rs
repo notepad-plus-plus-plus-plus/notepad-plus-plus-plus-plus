@@ -1,19 +1,23 @@
 //! Integration tests for in-buffer search and replace.
 //!
-//! All documents are generated in-memory as ropes; no fixtures are committed.
+//! All documents are generated in-memory as engine documents; no fixtures are committed.
 //! Test-side `to_string()` materialization is used only to build expected
 //! values — the production code never materializes the whole rope.
 
 use std::ops::Range;
 
+use notepadrust_edit::Document as EngineDocument;
 use npp_search::{
     BufferMatch, BufferQuery, SearchError, SearchMode, find_in_buffer, replace_in_buffer,
 };
-use ropey::Rope;
 
 /// Builds a rope from a literal document.
-fn rope(text: &str) -> Rope {
-    Rope::from_str(text)
+fn rope(text: &str) -> EngineDocument {
+    let mut document = EngineDocument::new();
+    document
+        .insert_bytes(0, text.as_bytes())
+        .expect("valid UTF-8");
+    document
 }
 
 /// Literal-mode query with all other settings default.
@@ -43,11 +47,11 @@ fn located(matches: &[BufferMatch]) -> Vec<(u64, Range<usize>)> {
 
 /// Runs a replacement, returning the new rope and the replacement count.
 fn run_replace(
-    text: &Rope,
+    text: &EngineDocument,
     query: &BufferQuery,
     replacement: &str,
     max_matches: Option<usize>,
-) -> (Rope, u64) {
+) -> (String, u64) {
     let result = replace_in_buffer(text, query, replacement, max_matches).expect("valid query");
     (result.text, result.replacements)
 }
@@ -134,19 +138,19 @@ fn regex_replacement_expands_capture_groups() {
     let text = rope("John Smith\nJane Doe\n");
     let (new_text, count) = run_replace(&text, &regex(r"(\w+) (\w+)"), "$2 $1", None);
     assert_eq!(count, 2);
-    assert_eq!(new_text.to_string(), "Smith John\nDoe Jane\n");
+    assert_eq!(new_text.clone(), "Smith John\nDoe Jane\n");
 
     // $0 is the whole match.
     let text = rope("abbb x ab\n");
     let (new_text, count) = run_replace(&text, &regex(r"ab+"), "[$0]", None);
     assert_eq!(count, 2);
-    assert_eq!(new_text.to_string(), "[abbb] x [ab]\n");
+    assert_eq!(new_text.clone(), "[abbb] x [ab]\n");
 
     // $$ yields a literal dollar.
     let text = rope("aba\n");
     let (new_text, count) = run_replace(&text, &regex("a"), "$$x", None);
     assert_eq!(count, 2);
-    assert_eq!(new_text.to_string(), "$xb$x\n");
+    assert_eq!(new_text.clone(), "$xb$x\n");
 }
 
 #[test]
@@ -154,7 +158,7 @@ fn literal_replacement_treats_dollar_verbatim() {
     let text = rope("pay $1 now\n");
     let (new_text, count) = run_replace(&text, &literal("$1"), "$2", None);
     assert_eq!(count, 1);
-    assert_eq!(new_text.to_string(), "pay $2 now\n");
+    assert_eq!(new_text.clone(), "pay $2 now\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -231,15 +235,15 @@ fn replace_max_matches_leaves_the_rest_untouched() {
 
     let (new_text, count) = run_replace(&text, &query, "X", Some(2));
     assert_eq!(count, 2);
-    assert_eq!(new_text.to_string(), "X b X b a\n");
+    assert_eq!(new_text.clone(), "X b X b a\n");
 
     let (new_text, count) = run_replace(&text, &query, "X", Some(0));
     assert_eq!(count, 0);
-    assert_eq!(new_text.to_string(), "a b a b a\n");
+    assert_eq!(new_text.clone(), "a b a b a\n");
 
     let (new_text, count) = run_replace(&text, &query, "X", None);
     assert_eq!(count, 3);
-    assert_eq!(new_text.to_string(), "X b X b X\n");
+    assert_eq!(new_text.clone(), "X b X b X\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -276,8 +280,11 @@ fn multibyte_replacement_keeps_surrounding_text_intact() {
     let text = rope("日本語のテキストと\n");
     let (new_text, count) = run_replace(&text, &literal("テキスト"), "文章", None);
     assert_eq!(count, 1);
-    assert_eq!(new_text.to_string(), "日本語の文章と\n");
-    assert_eq!(text.to_string(), "日本語のテキストと\n");
+    assert_eq!(new_text.clone(), "日本語の文章と\n");
+    assert_eq!(
+        text.slice_str(0..text.len()).unwrap(),
+        "日本語のテキストと\n"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -311,7 +318,7 @@ fn crlf_lf_and_cr_line_endings_are_handled() {
     // ... and replacement preserves the original line endings.
     let (new_text, count) = run_replace(&text, &literal("two"), "2", None);
     assert_eq!(count, 1);
-    assert_eq!(new_text.to_string(), "one\r\n2\rthree\nfour");
+    assert_eq!(new_text.clone(), "one\r\n2\rthree\nfour");
 }
 
 // ---------------------------------------------------------------------------
@@ -319,20 +326,27 @@ fn crlf_lf_and_cr_line_endings_are_handled() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn replacement_never_mutates_the_input_rope() {
+fn replacement_never_mutates_the_input_document() {
     let text = rope("needle one\nneedle two\n");
-    let before = text.clone();
+    let before = "needle one\nneedle two\n".to_owned();
 
     let (new_text, count) = run_replace(&text, &literal("needle"), "hit", None);
     assert_eq!(count, 2);
-    assert_eq!(new_text.to_string(), "hit one\nhit two\n");
-    assert_eq!(text.to_string(), before.to_string(), "input unchanged");
-    assert_eq!(text.to_string(), "needle one\nneedle two\n");
+    assert_eq!(new_text.clone(), "hit one\nhit two\n");
+    assert_eq!(
+        text.slice_str(0..text.len()).unwrap(),
+        before,
+        "input unchanged"
+    );
+    assert_eq!(
+        text.slice_str(0..text.len()).unwrap(),
+        "needle one\nneedle two\n"
+    );
 
     // Running the same replacement again is reproducible.
     let (again, count_again) = run_replace(&text, &literal("needle"), "hit", None);
     assert_eq!(count_again, 2);
-    assert_eq!(again.to_string(), new_text.to_string());
+    assert_eq!(again.to_string(), new_text.clone());
 }
 
 #[test]
@@ -342,8 +356,8 @@ fn replacement_matching_its_own_output_terminates() {
     let text = rope("aba\n");
     let (new_text, count) = run_replace(&text, &literal("a"), "aa", None);
     assert_eq!(count, 2);
-    assert_eq!(new_text.to_string(), "aabaa\n");
-    assert_eq!(text.to_string(), "aba\n");
+    assert_eq!(new_text.clone(), "aabaa\n");
+    assert_eq!(text.slice_str(0..text.len()).unwrap(), "aba\n");
 }
 
 #[test]
@@ -359,10 +373,10 @@ fn zero_width_matches_terminate_and_stay_consistent() {
         "replace count equals find count"
     );
 
-    let output = new_text.to_string();
+    let output = new_text.clone();
     assert_eq!(output.chars().filter(|c| *c == 'b').count(), 2);
     assert_eq!(output.chars().filter(|c| *c == '_').count(), found.len());
-    assert_eq!(text.to_string(), "bab\n");
+    assert_eq!(text.slice_str(0..text.len()).unwrap(), "bab\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -405,12 +419,16 @@ fn large_generated_document_is_searched_and_replaced() {
     // character is preserved.
     let (new_text, replacements) = run_replace(&text, &literal("needle"), "hit", None);
     assert_eq!(replacements, LARGE_LINES as u64);
-    assert_eq!(text.to_string(), joined, "input unchanged");
+    assert_eq!(
+        text.slice_str(0..text.len()).unwrap(),
+        joined,
+        "input unchanged"
+    );
     let expected: String = contents
         .iter()
         .map(|c| format!("{}\n", c.replace("needle", "hit")))
         .collect();
-    assert_eq!(new_text.to_string(), expected);
+    assert_eq!(new_text.clone(), expected);
 }
 
 #[test]
@@ -421,9 +439,12 @@ fn match_byte_ranges_are_absolute_and_multibyte_safe() {
 
     // Byte offsets index the rope directly, independent of the line model.
     let (first, second, third) = (&matches[0], &matches[1], &matches[2]);
-    assert_eq!(&text.slice(first.byte_range.clone()).to_string(), "needle");
-    assert_eq!(&text.slice(second.byte_range.clone()).to_string(), "needle");
-    assert_eq!(&text.slice(third.byte_range.clone()).to_string(), "needle");
+    assert_eq!(&text.slice_str(first.byte_range.clone()).unwrap(), "needle");
+    assert_eq!(
+        &text.slice_str(second.byte_range.clone()).unwrap(),
+        "needle"
+    );
+    assert_eq!(&text.slice_str(third.byte_range.clone()).unwrap(), "needle");
     assert!(first.byte_range.start < second.byte_range.start);
     assert!(second.byte_range.start < third.byte_range.start);
 }
