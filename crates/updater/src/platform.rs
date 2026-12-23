@@ -14,15 +14,11 @@
 //! right beside it.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long the updater waits for the parent to exit before
 /// declaring failure.
 const PARENT_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// How often the portable parent wait polls, on platforms without a
-/// wait handle.
-const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Waits until the process with `pid` exits, with
 /// [`PARENT_WAIT_TIMEOUT`] as the bound. This is process
@@ -90,7 +86,10 @@ fn wait_for_parent_exit_windows(pid: u32, timeout: Duration) -> Result<(), Strin
 
 #[cfg(not(windows))]
 fn wait_for_parent_exit_portable(pid: u32, timeout: Duration) -> Result<(), String> {
-    let start = Instant::now();
+    // How often the portable parent wait polls, on platforms without
+    // a wait handle.
+    const POLL_INTERVAL: Duration = Duration::from_millis(50);
+    let start = std::time::Instant::now();
     while process_alive(pid) {
         if start.elapsed() > timeout {
             return Err(format!(
@@ -119,7 +118,7 @@ pub fn restart_application(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-pub(crate) use windows_only::*;
+pub use windows_only::*;
 
 #[cfg(windows)]
 mod windows_only {
@@ -204,6 +203,7 @@ pub fn restart_as_user_via_explorer(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     #[test]
     fn waiting_for_a_dead_process_succeeds() {
