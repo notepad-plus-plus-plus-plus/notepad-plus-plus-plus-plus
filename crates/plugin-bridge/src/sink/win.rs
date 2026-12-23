@@ -67,7 +67,11 @@ const SCICOMPAT_CLASS: [u16; 17] = {
     units
 };
 
-// Win32 imports.
+// Win32 imports. The window functions live in user32, which is not in
+// the msvc target's default link set (kernel32 is); the link
+// attribute adds it for every consumer of this crate, including the
+// crate's own test binaries.
+#[link(name = "user32")]
 unsafe extern "system" {
     fn SetWindowLongPtrW(window: isize, index: i32, value: isize) -> isize;
     fn CallWindowProcW(

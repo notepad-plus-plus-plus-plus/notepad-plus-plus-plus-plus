@@ -77,6 +77,7 @@ use npp_settings::{
 
 use crate::char_panel;
 use crate::clipboard_history::ClipboardHistory;
+use crate::plugin_bridge::PluginBridge;
 use crate::update::{self, UpdateHost, indicator_accented, indicator_label, whats_new_due};
 use crate::watch::{
     DirWatchEvent, DirWatchRegistry, FileStamp, FileWatchEvent, SharedDirWatchRegistry,
@@ -495,6 +496,17 @@ pub struct OpenRecentFile {
     pub path: PathBuf,
 }
 
+/// Runs one loaded bridge plugin's menu command. The command id is
+/// the bridge's (`ID_PLUGINS_CMD`-based) id; the WM_COMMAND router
+/// in the window sinks recognizes the same value, so the in-app menu
+/// and any plugin-synthesized menu traffic agree.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = npp, no_json)]
+pub struct RunPluginCommand {
+    /// The bridge command id to run.
+    pub cmd_id: u32,
+}
+
 /// Plays a macro saved by name, chosen from the Macro menu.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = npp, no_json)]
@@ -696,6 +708,10 @@ pub struct MenuBarState {
     pub macros: Vec<MacroEntry>,
     /// The Run commands saved in the settings store.
     pub run_commands: Vec<RunCommandEntry>,
+    /// The Plugins menu: one submenu per loaded plugin, from the
+    /// bridge's menu model. Empty until the plugin scan completes (or
+    /// on platforms without the plugin ABI).
+    pub plugin_menus: Vec<npp_plugin_bridge::menu::PluginMenu>,
 }
 
 impl gpui_kit::Global for MenuBarState {}
@@ -1295,6 +1311,43 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
                         "Clear All Saved Run Commands",
                         ClearRunCommands,
                     ));
+                }
+                items
+            },
+        },
+        Menu {
+            // The Plugins menu: one submenu per loaded bridge plugin,
+            // between Run and Settings like the reference's placement
+            // neighborhood. Items dispatch the bridge's command ids;
+            // separators mirror the plugin's own array.
+            name: "Plugins".into(),
+            disabled: false,
+            items: if state.plugin_menus.is_empty() {
+                // No plugins loaded: an empty menu (the plugin
+                // compatibility page that explains how to install
+                // plugins lands with the M8 documentation).
+                Vec::new()
+            } else {
+                let mut items = Vec::new();
+                for plugin in &state.plugin_menus {
+                    let mut submenu = Vec::with_capacity(plugin.items.len());
+                    for item in &plugin.items {
+                        if item.separator {
+                            submenu.push(MenuItem::separator());
+                        } else {
+                            submenu.push(MenuItem::action(
+                                item.name.clone(),
+                                RunPluginCommand {
+                                    cmd_id: item.cmd_id,
+                                },
+                            ));
+                        }
+                    }
+                    items.push(MenuItem::submenu(Menu {
+                        name: plugin.name.clone().into(),
+                        disabled: false,
+                        items: submenu,
+                    }));
                 }
                 items
             },
@@ -3068,6 +3121,11 @@ pub struct AppShell {
     sidebar_visible: bool,
     /// The sidebar's active panel.
     sidebar_panel: SidebarPanel,
+    /// The Notepad++ plugin bridge, attached after the window exists.
+    /// `None` until then, on attach failure, and on platforms without
+    /// the plugin ABI. The set inside never moves once attached: the
+    /// window sinks hold its address.
+    plugin_bridge: Option<PluginBridge>,
 }
 
 impl AppShell {
@@ -3240,6 +3298,7 @@ impl AppShell {
             split_view: None,
             sidebar_visible: false,
             sidebar_panel: SidebarPanel::Explorer,
+            plugin_bridge: None,
         };
         window.set_rem_size(px(BASE_REM * zoom_level));
 
@@ -5204,6 +5263,14 @@ impl AppShell {
     /// open-tab list, and snapshots of unsaved work, so the next
     /// start comes back exactly where this run left off.
     fn prepare_exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The plugin bridge shuts down first: NPPN_SHUTDOWN goes to
+        // every plugin while the windows they know about still exist,
+        // then the sinks detach (the subclass comes off and the editor
+        // children are destroyed) and the modules release — all before
+        // the window itself is destroyed by the quit.
+        if let Some(bridge) = self.plugin_bridge.as_mut() {
+            bridge.shutdown();
+        }
         // The window's placement is only readable while the window is still
         // open, so it is captured here, before the session store is written.
         self.session.window_bounds = stored_window_bounds(window.window_bounds());
@@ -9971,8 +10038,8 @@ impl AppShell {
     }
 
     /// Rebuilds the menu bar from the shell's dynamic state: the recent
-    /// list, the macro recording state, the saved macros, and the saved
-    /// Run commands.
+    /// list, the macro recording state, the saved macros, the saved Run
+    /// commands, and the loaded plugin submenus.
     fn refresh_menus(&mut self, cx: &mut Context<Self>) {
         let state = MenuBarState {
             recent_files: self.session.recent_files.clone(),
@@ -9983,10 +10050,72 @@ impl AppShell {
                 .is_some_and(|steps| !steps.is_empty()),
             macros: self.preferences.automation.macros.clone(),
             run_commands: self.preferences.automation.run_commands.clone(),
+            plugin_menus: self
+                .plugin_bridge
+                .as_ref()
+                .map(|bridge| bridge.menu())
+                .unwrap_or_default(),
         };
         install_menus(state, cx);
         self.menu_bar.update(cx, |bar, cx| bar.reload(cx));
         cx.notify();
+    }
+
+    /// Completes the plugin startup on the UI thread: loads the
+    /// scanned candidates (each failure aborts only its own plugin and
+    /// is reported to stderr), rebuilds the Plugins menu, and delivers
+    /// `NPPN_READY` — the reference's "after the UI is up" moment.
+    fn finish_plugin_load(
+        &mut self,
+        candidates: Vec<npp_plugin_bridge::discovery::PluginCandidate>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(bridge) = self.plugin_bridge.as_mut() else {
+            return;
+        };
+        let _reports = bridge.load_candidates(&candidates);
+        // M1 failure reporting is the terminal; the dialog with the
+        // remove-offer (the reference's failure UX) is a later
+        // tranche.
+        self.refresh_menus(cx);
+        if let Some(bridge) = self.plugin_bridge.as_mut() {
+            bridge.notify_ready();
+        }
+    }
+
+    /// Starts the plugin bridge, called from the window-open callback
+    /// after the shell entity exists. The ordering matters: the
+    /// bridge state is placed at its final address (the entity's
+    /// field) *before* the sinks attach, because the sinks hold the
+    /// plugin set's address. Then the plugin tree scan runs
+    /// off-thread and the load finishes on this thread.
+    pub fn start_plugin_bridge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(bridge) = PluginBridge::create() else {
+            return;
+        };
+        self.plugin_bridge = Some(bridge);
+        let Some(bridge) = self.plugin_bridge.as_mut() else {
+            return;
+        };
+        if !bridge.attach_sinks(window) {
+            // Attach failed and was reported; the shell works without
+            // plugins. Drop the unattached bridge.
+            self.plugin_bridge = None;
+            return;
+        }
+        bridge.notify_toolbar_modification();
+        let roots = PluginBridge::scan_roots();
+        cx.spawn_in(window, async move |this, cx| {
+            let candidates = cx
+                .background_executor()
+                .spawn(async move { npp_plugin_bridge::discovery::scan_roots(&roots) })
+                .await;
+            this.update_in(cx, |shell, _window, cx| {
+                shell.finish_plugin_load(candidates, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     // ---- Macro recording and playback ---------------------------------
@@ -13840,6 +13969,16 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, action: &OpenRecentFile, window, cx| {
                 this.open_recent(action.path.clone(), window, cx)
             }))
+            // A Plugins-menu entry runs the bridge command with the
+            // same id the WM_COMMAND router in the window sinks
+            // recognizes, so both traffic sources agree.
+            .on_action(
+                cx.listener(|this, action: &RunPluginCommand, _window, _cx| {
+                    if let Some(bridge) = this.plugin_bridge.as_mut() {
+                        bridge.run_command(action.cmd_id);
+                    }
+                }),
+            )
             // Files dragged from the platform file manager open in their
             // own tabs. Directories are skipped: the editor cannot host a
             // folder, and Folder as Workspace is a separate panel.
