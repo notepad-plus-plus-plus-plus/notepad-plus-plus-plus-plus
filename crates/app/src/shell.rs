@@ -84,6 +84,8 @@ use crate::watch::{
     SharedWatchRegistry, WatchRegistry, run_dir_watcher, run_watcher,
 };
 use crate::workspace::{RootAdd, WorkspaceRoot, evaluate_new_root, tree_items};
+use npp_plugin_bridge::interop::WidgetEdit;
+use npp_plugin_bridge::sink::ViewId;
 
 // Actions dispatched by the menu bar and keyboard shortcuts.
 actions!(
@@ -3652,6 +3654,9 @@ impl AppShell {
             |this: &mut Self, editor, event: &InputEvent, cx: &mut Context<Self>| {
                 let changed = matches!(event, InputEvent::Change);
                 let changed_entity = editor.entity_id();
+                // The modified flag flips inside the tab borrow; the
+                // savepoint push runs after it ends.
+                let mut was_clean = false;
                 if let Some(tab) = this
                     .tabs
                     .iter_mut()
@@ -3659,12 +3664,19 @@ impl AppShell {
                     && changed
                     && !this.restoring
                 {
+                    was_clean = !tab.modified;
                     tab.modified = true;
                     let rope = tab.editor.read(cx).text();
                     if rope.len_chars() <= CENSUS_INLINE_LIMIT {
                         tab.census = census_for(rope);
                         tab.stats = document_stats(&engine_view(rope));
                     }
+                }
+                if was_clean {
+                    // The bridge's savepoint notification follows
+                    // the app's dirty state (Phase A: the app owns
+                    // the savepoint).
+                    this.observe_bridge_savepoint(true);
                 }
                 cx.notify();
             },
@@ -3687,9 +3699,23 @@ impl AppShell {
                 // edits; clone-side edits travel the other way through
                 // the clone's own subscription.
                 this.sync_split_from_primary(&editor, event, window, cx);
+                // The plugin bridge's forward mirror and notification
+                // pump see the same stream, and its host snapshot
+                // stays fresh for the window procedures' queries.
+                this.observe_bridge_edits(&editor, event);
+                this.refresh_plugin_bridge_snapshot(cx);
             }
         })
         .detach();
+    }
+
+    /// Pushes the bridge's savepoint notification for the active
+    /// document (the dirty transition the reference reports as
+    /// `SCN_SAVEPOINTLEFT`/`…REACHED`).
+    fn observe_bridge_savepoint(&mut self, dirty: bool) {
+        if let Some(bridge) = self.plugin_bridge.as_mut() {
+            bridge.observe_savepoint(ViewId::Main, dirty);
+        }
     }
 
     /// The visible tab.
@@ -3744,6 +3770,12 @@ impl AppShell {
         self.active = index;
         // The split view's clone pane follows the tab the reader is on.
         self.refresh_split_view(window, cx);
+        // The plugin bridge's engine mirror re-binds to the newly
+        // active tab (the design's Phase A view switching).
+        if let Some(bridge) = self.plugin_bridge.as_mut() {
+            bridge.rebind(ViewId::Main);
+        }
+        self.refresh_plugin_bridge_snapshot(cx);
         let editor = self.tab().editor.clone();
         editor.update(cx, |state, cx| {
             state.focus(window, cx);
@@ -10061,6 +10093,154 @@ impl AppShell {
         cx.notify();
     }
 
+    // ---- The plugin bridge's live editor surface (M2) ------------
+
+    /// Refreshes the bridge host adapter's snapshot from the active
+    /// tab. Called whenever a GPUI context exists and the tab's state
+    /// may have moved: every editor change notification, tab
+    /// switches, and saves. The window procedures serve their
+    /// queries from this snapshot (they run without a context).
+    fn refresh_plugin_bridge_snapshot(&mut self, cx: &mut Context<Self>) {
+        let Some(bridge) = self.plugin_bridge.as_mut() else {
+            return;
+        };
+        let tab = &self.tabs[self.active];
+        let key = Some(npp_plugin_bridge::interop::DocKey(
+            tab.editor.entity_id().as_u64(),
+        ));
+        let rope = Some(tab.editor.read(cx).text().clone());
+        let range = tab.editor.read(cx).selected_range();
+        let selection = npp_plugin_bridge::interop::SelectionSnapshot {
+            caret: range.end,
+            anchor: range.start,
+        };
+        let dirty = tab.modified;
+        bridge.refresh_host_snapshot(key, rope, selection, dirty);
+    }
+
+    /// The edit-event side of the bridge: one widget edit batch from
+    /// the active tab's editor is pushed into the gateway (the
+    /// forward mirror and the notification pump — plugins observe
+    /// the user's typing). Skipped while restoring: content the
+    /// bridge itself pushed (the drain's whole-buffer replacement)
+    /// must not mirror back into the engine that just produced it.
+    fn observe_bridge_edits(&mut self, editor: &Entity<EditorState>, event: &InputEditsEvent) {
+        if self.restoring {
+            return;
+        }
+        let Some(bridge) = self.plugin_bridge.as_mut() else {
+            return;
+        };
+        // Only the active tab's editor feeds view 0.
+        if editor.entity_id() != self.tabs[self.active].editor.entity_id() {
+            return;
+        }
+        let edits = event
+            .edits()
+            .iter()
+            .map(|(edit, rope)| {
+                WidgetEdit::new(
+                    edit.start_byte,
+                    edit.old_end_byte,
+                    rope.slice(edit.start_byte..edit.new_end_byte)
+                        .to_string()
+                        .into_bytes(),
+                )
+            })
+            .collect();
+        // The typed-character classification (the same rule the
+        // completion and macro observers use) drives SCN_CHARADDED.
+        let typed = Self::is_typed_character_edit(event.edits()).then(|| {
+            let (edit, rope) = &event.edits()[0];
+            let bytes = rope
+                .slice(edit.start_byte..edit.new_end_byte)
+                .to_string()
+                .into_bytes();
+            core::str::from_utf8(&bytes)
+                .ok()
+                .and_then(|text| text.chars().next())
+                .map_or(0, |ch| ch as u32)
+        });
+        let batch = npp_plugin_bridge::interop::WidgetEditBatch {
+            edits,
+            performed: npp_plugin_bridge::interop::performed::USER,
+            typed,
+        };
+        bridge.observe_widget_edits(ViewId::Main, &batch);
+    }
+
+    /// Applies the bridge host adapter's queued operations (plugin
+    /// edits, plugin-moved selections) to the active tab. Runs with a
+    /// window and context — after a plugin menu command returns, and
+    /// on every render — because the window procedures that queued
+    /// them run without a GPUI context (the design's §4.4 snapshot
+    /// discipline).
+    fn drain_plugin_bridge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(bridge) = self.plugin_bridge.as_mut() else {
+            return;
+        };
+        let ops = bridge.take_host_ops();
+        if ops.is_empty() {
+            return;
+        }
+        let editor = self.tabs[self.active].editor.clone();
+        let has_text = ops
+            .iter()
+            .any(|op| matches!(op, crate::plugin_bridge::HostOp::Patch));
+        let mut applied = false;
+        if has_text {
+            // The engine is the authority: the queued widget edits are
+            // flushed into it, then its text lands as one whole-buffer
+            // transaction — the same single-undoable replacement path
+            // the split view's sync uses, so the widget's undo emits
+            // exactly the shape the bridge's pairing ledger expects.
+            let text = bridge.engine_text_after_flush(ViewId::Main);
+            let text = String::from_utf8_lossy(&text).into_owned();
+            let selection = editor.read(cx).selected_range();
+            let scroll = editor.read(cx).scroll_y_f64();
+            self.restoring = true;
+            editor.update(cx, |state, cx| {
+                state.replace_all(text, window, cx);
+                state.set_scroll_y_f64(scroll, cx);
+                if selection.end <= state.text().len() {
+                    state.set_selected_range(selection, cx);
+                }
+            });
+            self.restoring = false;
+            // A plugin edit marks the tab modified, like any edit —
+            // the restoring guard suppressed the editor's own flag.
+            let was_clean = !self.tabs[self.active].modified;
+            self.tabs[self.active].modified = true;
+            if was_clean && let Some(bridge) = self.plugin_bridge.as_mut() {
+                bridge.observe_savepoint(ViewId::Main, true);
+            }
+            self.refresh_plugin_bridge_snapshot(cx);
+            applied = true;
+        }
+        for op in ops {
+            match op {
+                crate::plugin_bridge::HostOp::Patch => {}
+                crate::plugin_bridge::HostOp::SetSelection(sel) => {
+                    let range = sel.anchor.min(sel.caret)..sel.anchor.max(sel.caret);
+                    editor.update(cx, |state, cx| {
+                        if range.end <= state.text().len() {
+                            state.set_selected_range(range, cx);
+                        }
+                    });
+                    applied = true;
+                }
+                // The caret is brought into view by the next
+                // interaction: the editor has no public
+                // scroll-to-offset API.
+                crate::plugin_bridge::HostOp::ScrollCaret => {}
+            }
+        }
+        if applied {
+            self.refresh_plugin_bridge_snapshot(cx);
+            cx.notify();
+        }
+    }
+
     /// Completes the plugin startup on the UI thread: loads the
     /// scanned candidates (each failure aborts only its own plugin and
     /// is reported to stderr), rebuilds the Plugins menu, and delivers
@@ -10103,7 +10283,12 @@ impl AppShell {
             self.plugin_bridge = None;
             return;
         }
+        // The host adapter's snapshot starts fresh from the active
+        // tab (the gateway binds lazily on the first plugin message);
+        // this bridge borrow ends before the snapshot refresh needs
+        // the shell.
         bridge.notify_toolbar_modification();
+        self.refresh_plugin_bridge_snapshot(cx);
         let roots = PluginBridge::scan_roots();
         cx.spawn_in(window, async move |this, cx| {
             let candidates = cx
@@ -13316,6 +13501,11 @@ section("Backup"),
 
 impl Render for AppShell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The plugin bridge's drain: queued host operations (plugin
+        // edits, selections) land here when they were raised outside
+        // a menu command — the render runs with a context, the
+        // window procedures do not.
+        self.drain_plugin_bridge(_window, cx);
         // The chrome Post-it mode hides, collected once: the menu bar and
         // tab strip above the editor, the side panels around it, and the
         // status bar plus results docks below it. Every collection is
@@ -13972,13 +14162,16 @@ impl Render for AppShell {
             // A Plugins-menu entry runs the bridge command with the
             // same id the WM_COMMAND router in the window sinks
             // recognizes, so both traffic sources agree.
-            .on_action(
-                cx.listener(|this, action: &RunPluginCommand, _window, _cx| {
-                    if let Some(bridge) = this.plugin_bridge.as_mut() {
-                        bridge.run_command(action.cmd_id);
-                    }
-                }),
-            )
+            .on_action(cx.listener(|this, action: &RunPluginCommand, window, cx| {
+                if let Some(bridge) = this.plugin_bridge.as_mut() {
+                    bridge.run_command(action.cmd_id);
+                }
+                // The plugin's command may have queued edits and
+                // selections through the window procedures (no
+                // GPUI context there); apply them now, while one
+                // exists — same stack, after the plugin returned.
+                this.drain_plugin_bridge(window, cx);
+            }))
             // Files dragged from the platform file manager open in their
             // own tabs. Directories are skipped: the editor cannot host a
             // folder, and Folder as Workspace is a separate panel.

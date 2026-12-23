@@ -150,6 +150,21 @@ impl WidgetEditBatch {
     }
 }
 
+/// How `apply_patches` lands edits in the widget — the undo
+/// pairing ledger must match the exact shape the app's widget
+/// emits when the user undoes one bridge transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApplyStyle {
+    /// The whole document is replaced as one transaction (the
+    /// app's single-undoable-whole-buffer-replacement path); the
+    /// widget's undo emits one whole-range edit.
+    WholeBuffer,
+    /// Each patch lands as its own sequential edit inside one
+    /// transaction; the widget's undo emits the per-patch inverses
+    /// in reverse order.
+    PerPatch,
+}
+
 /// The live-editor-surface services the M2 gateway drives (design
 /// §4.3, the §5.4 subset). Implemented by the application shell's
 /// bridge adapter; every method runs on the UI thread.
@@ -166,6 +181,11 @@ pub trait BridgeHost {
     /// True when `key`'s tab is dirty (the app owns the savepoint;
     /// `SCI_GETMODIFY` answers from here).
     fn is_dirty(&self, key: DocKey) -> bool;
+
+    /// How patch batches reach the widget (the undo pairing rule).
+    fn apply_style(&self) -> ApplyStyle {
+        ApplyStyle::WholeBuffer
+    }
 
     /// Push engine-originated patches into the widget and refresh.
     /// The batch must land as one widget transaction so the widget's
