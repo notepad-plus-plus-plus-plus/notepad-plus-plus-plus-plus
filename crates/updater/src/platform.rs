@@ -47,7 +47,7 @@ pub fn wait_for_process_exit(pid: u32) -> Result<(), String> {
 
 #[cfg(windows)]
 fn wait_for_parent_exit_windows(pid: u32, timeout: Duration) -> Result<(), String> {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
@@ -61,14 +61,13 @@ fn wait_for_parent_exit_windows(pid: u32, timeout: Duration) -> Result<(), Strin
         // purpose.
         return Ok(());
     };
-    let result;
     // SAFETY: WaitForSingleObject on a process handle returned by
     // OpenProcess with SYNCHRONIZE access is the documented wait; the
     // timeout bounds the call, and the return value is checked.
     let wait = unsafe { WaitForSingleObject(process, timeout.as_millis() as u32) };
-    result = if wait == WAIT_OBJECT_0 {
+    let result = if wait == WAIT_OBJECT_0 {
         Ok(())
-    } else if wait == windows::Win32::Foundation::WAIT_TIMEOUT {
+    } else if wait == WAIT_TIMEOUT {
         Err(format!(
             "Notepad (process {pid}) did not exit within {} seconds",
             timeout.as_secs()
