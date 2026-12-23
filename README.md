@@ -381,9 +381,9 @@ the compiled reference on one machine — release profile with
 asset `reference-lexilla-5-6-0`) — under one timing discipline
 (`benches/lexing.rs` / `tools/reference_bench.cpp`). The first full
 measurement (`docs/benchmarks.md` has the methodology and the
-per-lexer table): reference **92.4 MB/s** aggregate, ours **75.5 MB/s**
-— **0.82×** (Phase 6 step 1 in; 0.75× before), honest and unsmoothed.
-The per-lexer ratios cluster tightly (median 0.75): the gap is systematic — a common cost driver in
+per-lexer table): reference **92.5 MB/s** aggregate, ours **77.7 MB/s**
+— **0.84×** (Phase 6 steps 1-2 in; 0.75× before), honest and unsmoothed.
+The per-lexer ratios cluster tightly (median 0.79): the gap is systematic — a common cost driver in
 the runtime, not any lexer's algorithm — and the re-lex windows are
 equivalent (34% vs 31% of a full pass). CI runs the subset shape, gates
 it against `bench/head-to-head-baseline.json`, and attaches the results

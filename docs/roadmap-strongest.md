@@ -755,7 +755,7 @@ complete at 139/139 (`bib` first-party), the hygiene batch, the
 SHA-256 byte-integrity canary, the PropertyNames parity layer, the
 `cppnocase` fixture, the prose truth-pass, and the measured
 head-to-head against the compiled reference (`docs/benchmarks.md`,
-CI-gated: aggregate **0.82×, 589 cases** (0.75× before Phase 6 step 1)
+CI-gated: aggregate **0.84×, 589 cases** (0.75× before Phase 6)
 first target). **Phase 3 is complete** (0.4.0–0.5.0: `create_lexer_refined` + the
 `go` alias, the capacity-clamp audit over all 71 fixed-buffer sites —
 the observable clamps (tcmd's 16,384 line, the tex/metapost interface
@@ -811,7 +811,7 @@ reference, per lexer, same machine" now has a measured, CI-gated answer.
 | Task | Outcome |
 | --- | --- |
 | Same-driver benchmark harness | **Landed**: `tools/reference_bench.cpp` (compiled `-O2` against the operator-provided pinned tree) mirrors `benches/lexing.rs`'s timing discipline exactly — warm-state pass, adaptive warm-up, batched median, 5-line re-lex window with the same null rule; the Rust bench gained `--fixtures` (all 555 manifest cases), `--dump-cases`, and `--no-tiled` modes over one shared measurement core; `tools/head_to_head.py` drives both engines over every committed document (576 fixtures + 13 corpus cases) and merges per case |
-| Publish the comparison | **Landed**: `docs/benchmarks.md` — methodology (machine, compilers, flags, `lto = "thin"` disclosure), variance discipline, and the first full per-lexer table. The honest headline: **aggregate 0.82×** (reference 92.4 MB/s vs ours 75.5 over 182,744 bytes), 5 wins / 19 ties / 114 losses of 137 lexers, ratios clustered (median 0.75) — the gap is **systematic, not algorithmic**, the first Phase 6 target; re-lex windows are equivalent (33.8% vs 31.2% median share), so the incremental path is not the problem |
+| Publish the comparison | **Landed**: `docs/benchmarks.md` — methodology (machine, compilers, flags, `lto = "thin"` disclosure), variance discipline, and the first full per-lexer table. The honest headline: **aggregate 0.84×** (reference 92.5 MB/s vs ours 77.7 over 182,744 bytes), 6 wins / 21 ties / 111 losses of 137 lexers, ratios clustered (median 0.79) — the gap is **systematic, not algorithmic**, the first Phase 6 target; re-lex windows are equivalent (33.8% vs 31.2% median share), so the incremental path is not the problem |
 | CI integration | **Landed**: a dedicated `head-to-head` job fetches the pinned reference (release asset `reference-lexilla-5-6-0`, sha256-verified), runs the subset shape (one fixture per lexer + corpus, full timing profile), gates against the committed `bench/head-to-head-baseline.json` (aggregate 0.75× headroom while the baseline is from the development container; per-lexer 0.55× for ≥2 KB lexers — calibrated on measured run-to-run drift where small-fixture lexers swing 2×), and uploads the results as artifacts. Dev-time tooling only; the reference never becomes a shipped dependency |
 | Dev tooling isolation | **Landed**: the reference tree comes from the pinned release asset (the exact zip the fixtures were generated from); the minimal Scintilla headers the reference build needs are vendored under `tools/reference-headers/` with the upstream license |
 
@@ -1259,7 +1259,7 @@ runner-variance band (−7%…+49%, median +33%) · **measured head-to-head
 vs the compiled reference (Phase 2)**: all committed documents through both
 engines, one machine, one methodology; CI job gates the subset shape
 against the committed baseline and attaches artifacts
-(`docs/benchmarks.md`: aggregate 0.82×, per-lexer table) ·
+(`docs/benchmarks.md`: aggregate 0.84×, per-lexer table) ·
 **refined-mode dual suite (Phase 3)**: `tests/refined.rs` — classic
 halves equal the pinned oracle bytes, refined halves assert the
 documented improvements (the tcmd line growth, the Go alias default,
@@ -1274,11 +1274,11 @@ proving which clamps are observable · the third reference-bug record
 | --- | --- | --- |
 | 0 — Hygiene and baselines | **Complete** (2026-12-23, 0.2.0) | All items landed except the Edit-side property gap (coordinated separately). The `PropertyNames` item resolved by evidence — see §8 Phase 0 |
 | 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (559 total, including the erlang word-buffer boundary fixture) |
-| 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate 0.82× after step 1 (0.75× before); `docs/benchmarks.md` + CI gate + pinned reference asset |
+| 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate 0.84× after steps 1-2 (0.75× before); `docs/benchmarks.md` + CI gate + pinned reference asset |
 | 3 — Refined mode | **Complete** (2026-12-23, 0.4.0 + 0.5.0) | surface + aliases + diagnostics; the 71-site capacity audit: observable clamps grow (tcmd line, tex/metapost interface lines, clarion numeric), word classes pinned non-observable; cpp names + Go default live; the audit fixed the metapost `interface=none` port panic (L10); the erlang `cur[100]` truncation re-classified as observable and ported (L4) |
 | 4 — Property/fuzz engine | **Machinery landed, convergence in progress** (2026-12-23, 0.6.0) | deterministic campaign over all 139 lexers (soup/truncation/CRLF corpora, watchdog): host never-reproduce fixes landed (TestDocument clamps, partial-UTF-8, `colour_to` NDEBUG parity, cpp task-marker bound); the reference's own instability surface measured for the first time (probe tools committed); 10 port bugs found and pinned with repros (7 restart, 3 hangs — L11); the campaign runs `#[ignore]`d until the pins are fixed |
 | 5 — Beyond the reference catalogue | Not started | `extended` feature; see also Phase 13 |
-| 6 — Performance programme | **Step 1 landed** (2026-12-23, 0.5.1) | allocation + re-read removal on the shared hot paths; aggregate 0.753x -> 0.817x, first five outright wins; byte-exactness re-verified per change |
+| 6 — Performance programme | **Steps 1-2 landed** (2026-12-23, 0.5.1/0.6.1) | step 1: allocation, re-read and per-call-zeroing removal on the shared hot paths (0.753x -> 0.817x); step 2: right-sized accessor buffers (growth in the cold path after a codegen lesson) + line buffers reused across errorlist/props/diff/makefile/escseq/yaml (back-to-back 0.817x -> 0.841x, median 0.762 -> 0.793, makefile now wins); batch/sinex/modula/phpscript-class wins; byte-exactness re-verified per change |
 | 7 — Portability (no_std/WASM/macOS) | Not started | |
 | 8 — Docs and host ergonomics | Not started | |
 | 9 — Syntax 1.0 | Not started | |

@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] — 2026-12-23
+
+Roadmap Phase 6, step 2 (`docs/benchmarks.md`, "Phase 6, step 2").
+Every change is behaviour-preserving and re-verified byte-exact by the
+differential suite; the before/after numbers come from a back-to-back
+head-to-head pair.
+
+- `LexAccessor::new` right-sizes both buffers to the document (the
+  reference keeps them on the C++ stack): the 8 KiB of heap
+  pre-zeroing per `lex()` call is gone, which tripled the tiny-document
+  lexers (null 0.104x -> 0.355x, indent 0.114x -> 0.377x). The sizing
+  lives entirely in the cold constructor: a first attempt that grew
+  the buffers lazily inside `fill`/`colour_to` cost up to 16% on
+  per-byte lexers through codegen alone, so those bodies keep their
+  exact reference shapes.
+- errorlist, props, diff, makefile, escseq and yaml reuse one line
+  buffer per colourise call (`get_range_into_vec`) instead of a fresh
+  `Vec` per line; errorlist's Microsoft-prefix test compares bytes
+  instead of building a lossy `String` per line.
+- Back-to-back head-to-head: aggregate **0.817x -> 0.841x** (ours
+  76.1 -> 77.7 MB/s), median 0.762 -> 0.793, wins 4 -> 6; props
+  0.485x -> 0.821x, diff 0.503x -> 0.896x, makefile 0.721x -> 1.011x
+  (now wins), escseq 0.671x -> 0.836x, yaml 0.583x -> 0.756x.
+
 ## [0.6.0] — 2026-12-23
 
 Roadmap Phase 4 machinery, reconciled onto the 0.5.1 lineage: the

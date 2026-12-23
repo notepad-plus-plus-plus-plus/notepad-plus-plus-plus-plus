@@ -259,9 +259,12 @@ impl Lexer5 for LexerDiff {
         let end_pos = start_pos as SciPosition + length;
         let mut line = styler.get_line(start_pos as SciPosition);
         let mut start_of_line = styler.line_start(line);
+        // One buffer reused across lines, like the reference's
+        // fixed stack array; `get_range` would allocate per line.
+        let mut line_buffer: Vec<u8> = Vec::new();
         while start_of_line < end_pos {
             let end_line = styler.line_start(line + 1);
-            let line_buffer = styler.get_range(start_of_line, end_line);
+            styler.get_range_into_vec(&mut line_buffer, start_of_line, end_line);
             let line_type = style_for_line(&line_buffer);
             if line_type != init_style {
                 styler.colour_to((start_of_line - 1) as usize, init_style);

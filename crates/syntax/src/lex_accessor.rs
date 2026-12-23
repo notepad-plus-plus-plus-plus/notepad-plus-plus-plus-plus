@@ -62,13 +62,21 @@ impl<'a> LexAccessor<'a> {
         };
         let len_doc = p_access.length();
         Self {
-            buf: vec![0; (BUFFER_SIZE + 1) as usize],
+            // Both buffers are lazy and right-sized: the reference's
+            // accessor keeps them on the C++ stack, and pre-zeroing
+            // 8 KiB of heap per lex() call dominated small documents.
+            // Both buffers are right-sized to the document in this cold
+            // path: the reference's accessor keeps them on the C++ stack,
+            // and pre-zeroing 8 KiB of heap per lex() call dominated small
+            // documents. `fill` and `colour_to` keep their exact reference
+            // shapes so the hot paths stay inlinable.
+            buf: vec![0; (len_doc.min(BUFFER_SIZE) + 1) as usize],
             start_pos: 0,
             end_pos: 0,
             code_page,
             encoding_type,
             len_doc,
-            style_buf: vec![0; BUFFER_SIZE as usize],
+            style_buf: vec![0; len_doc.min(BUFFER_SIZE) as usize],
             valid_len: 0,
             start_seg: 0,
             start_pos_styling: 0,
@@ -246,6 +254,30 @@ impl<'a> LexAccessor<'a> {
             }
         }
         s
+    }
+
+    /// [`LexAccessor::get_range`] into a caller-owned `Vec` that is
+    /// reused across lines instead of a fresh allocation per line (the
+    /// reference callers reuse one fixed stack array). Same bytes as
+    /// `get_range`.
+    pub fn get_range_into_vec(
+        &self,
+        s: &mut Vec<u8>,
+        start_pos_: SciPosition,
+        end_pos_: SciPosition,
+    ) {
+        let end = end_pos_.min(self.len_doc);
+        let len = end.saturating_sub(start_pos_).max(0) as usize;
+        s.clear();
+        s.resize(len, 0);
+        if len > 0 {
+            if start_pos_ >= self.start_pos && end <= self.end_pos {
+                let source_start = (start_pos_ - self.start_pos) as usize;
+                s.copy_from_slice(&self.buf[source_start..source_start + len]);
+            } else {
+                self.p_access.get_char_range(s, start_pos_);
+            }
+        }
     }
 
     /// Lower-cased variant of [`LexAccessor::get_range`] (`GetRangeLowered`).

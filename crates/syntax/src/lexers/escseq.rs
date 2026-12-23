@@ -1278,9 +1278,12 @@ impl LexerEscSeq {
         let end_pos = start_pos as SciPosition + length;
         let mut line = styler.get_line(start_pos as SciPosition);
         let mut start_of_line = styler.line_start(line);
+        // One buffer reused across lines, like the reference's
+        // fixed stack array; `get_range` would allocate per line.
+        let mut line_buffer: Vec<u8> = Vec::new();
         while start_of_line < end_pos {
             let end_line = styler.line_start(line + 1);
-            let line_buffer = styler.get_range(start_of_line, end_line);
+            styler.get_range_into_vec(&mut line_buffer, start_of_line, end_line);
             colourise_esc_seq_line(
                 &line_buffer,
                 end_line - 1,
