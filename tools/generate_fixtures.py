@@ -2330,6 +2330,15 @@ FIXTURES = [
      b'}\n'
      b'@end\n'),
 
+    # The case-insensitive C++ variant shares LexCPP with `cpp`; this
+    # dedicated fixture covers the nocase keyword path (previously only
+    # exercised through the shared-code `cpp` fixtures).
+    ("cppnocase", "case_insensitive_keywords",
+     ["int return void class struct public private if else", "-", "-", "-"],
+     "-",
+     b"INT Main() {\n\tRETURN 0;\n}\n\nClass Foo {\nPUBLIC:\n\tINT Value;\n};\n\n"
+     b"VOID f() {\n\tIF (x) { y(); } ELSE { z(); }\n}\n"),
+
     ("python", "basic",
      ["def return class import from as if else elif while for in not and or None True False pass with try except finally raise yield lambda global is", "-", "-", "-"],
      "-",
@@ -9750,7 +9759,7 @@ def main():
         print(__doc__)
         return 1
     lexilla_dir, scintilla_include, repo_root = sys.argv[1], sys.argv[2], sys.argv[3]
-    out_dir = os.path.join(repo_root, "crates", "lexilla", "tests", "fixtures")
+    out_dir = os.path.join(repo_root, "crates", "syntax", "tests", "fixtures")
     os.makedirs(out_dir, exist_ok=True)
 
     # Build the reference harness next to the reference sources.

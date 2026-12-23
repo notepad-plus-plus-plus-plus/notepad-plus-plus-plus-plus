@@ -533,6 +533,19 @@
   "expected_file": "cpp_objc_basic.expected"
  },
  {
+  "lexer": "cppnocase",
+  "name": "case_insensitive_keywords",
+  "keywords": [
+   "int return void class struct public private if else",
+   "-",
+   "-",
+   "-"
+  ],
+  "props": "-",
+  "text_file": "cppnocase_case_insensitive_keywords.txt",
+  "expected_file": "cppnocase_case_insensitive_keywords.expected"
+ },
+ {
   "lexer": "python",
   "name": "basic",
   "keywords": [

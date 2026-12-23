@@ -4,7 +4,7 @@
 //! the Notepad++++ application and any Notepad++-compatible host configure
 //! lexers through these numeric identifiers.
 
-/// Lexer interface version returned by [`crate::lexer::Lexer5::version`]
+/// Lexer interface version returned by [`crate::lexer_module::Lexer5::version`]
 /// (`Scintilla::lvRelease5`).
 pub const LV_RELEASE_5: i32 = 3;
 
@@ -498,6 +498,28 @@ pub const SCE_BAT_AFTER_LABEL: i32 = 8;
 
 /// `SCLEX_BATCH` — batch files.
 pub const SCLEX_BATCH: i32 = 12;
+
+/// `SCLEX_BIBTEX` — BibTeX database files.
+pub const SCLEX_BIBTEX: i32 = 116;
+
+// ---------------------------------------------------------------------------
+// bibtex lexer styles (`SCE_BIBTEX_*`)
+// ---------------------------------------------------------------------------
+
+/// Default (`SCE_BIBTEX_DEFAULT`).
+pub const SCE_BIBTEX_DEFAULT: i32 = 0;
+/// Known entry type such as `article` (`SCE_BIBTEX_ENTRY`).
+pub const SCE_BIBTEX_ENTRY: i32 = 1;
+/// Unknown entry type (`SCE_BIBTEX_UNKNOWN_ENTRY`).
+pub const SCE_BIBTEX_UNKNOWN_ENTRY: i32 = 2;
+/// Entry key such as `knuth1984` (`SCE_BIBTEX_KEY`).
+pub const SCE_BIBTEX_KEY: i32 = 3;
+/// Parameter such as `author` (`SCE_BIBTEX_PARAMETER`).
+pub const SCE_BIBTEX_PARAMETER: i32 = 4;
+/// Parameter value (`SCE_BIBTEX_VALUE`).
+pub const SCE_BIBTEX_VALUE: i32 = 5;
+/// `%` comment to end of line (`SCE_BIBTEX_COMMENT`).
+pub const SCE_BIBTEX_COMMENT: i32 = 6;
 
 // ---------------------------------------------------------------------------
 // sql lexer styles (`SCE_SQL_*`)

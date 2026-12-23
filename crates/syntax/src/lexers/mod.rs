@@ -15,6 +15,7 @@ pub mod baan;
 pub mod bash;
 pub mod basic;
 pub mod batch;
+pub mod bibtex;
 pub mod bullant;
 pub mod caml;
 pub mod cil;

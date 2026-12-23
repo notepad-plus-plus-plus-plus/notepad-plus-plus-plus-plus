@@ -1,4 +1,4 @@
-// Lexilla-RS fixture harness.
+// notepadrust-syntax differential fixture harness.
 //
 // Drives the original C++ Lexilla lexers exactly like a Scintilla host:
 // CreateLexer, WordListSet for slots 0..3, PropertySet, Lex, and Fold (when

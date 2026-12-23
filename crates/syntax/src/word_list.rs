@@ -8,8 +8,8 @@
 //! with `^` matches every string that starts with the remainder, so `^GTK_`
 //! matches `GTK_X`, `GTK_MAJOR_VERSION`, and `GTK_`.
 //!
-//! The exact behavioural parity tests live in `tests/word_list.rs`, mirroring
-//! upstream `test/unit/testWordList.cxx`.
+//! The exact behavioural parity tests live in the inline `mod tests` at
+//! the end of this file, mirroring upstream `test/unit/testWordList.cxx`.
 
 /// A sorted list of words.
 ///

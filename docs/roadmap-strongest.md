@@ -275,7 +275,7 @@ descriptions, `LexicalClass` style arrays). The file-level deltas:
 
 | Delta | Explanation |
 | --- | --- |
-| `bib` absent | The reference `LexBibTeX.cxx` colouriser reads one line past the document end on **every** input, so its own harness (`TestDocument::lineLevels.at()`) throws and there is no reference output to verify a port against — documented in the README when the port was deferred. Phase 1 lands a first-party implementation that fixes the bug instead of waiting for upstream |
+| `bib` absent | **Closed 2026-12-23 (Phase 1)**: the first-party `lexers/bibtex.rs` implements the reference's documented behaviour with the upstream defects fixed — including a stronger one than recorded here: the reference value-scan segfaults on every `name = value` line (an `IsAlphaNumeric` helper that recurses into itself), so even the clamped harness cannot produce value-path oracle output. Value-free documents are oracle-verified; the rest is hand-verified corpus + unit tests |
 | `LexMPT.cxx` + `LexMetapost.cxx` merged | Both reference files' modules (`lot`, `metapost`) live in one `metapost.rs`; module-level parity is exact |
 | `LexCrontab.cxx` → `nncrontab.rs` | Only the reference's *file* was renamed; the registered module name `"nncrontab"` never changed, and ours matches it |
 
@@ -484,10 +484,10 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable.
 
 | # | Gap | Phase |
 | --- | --- | --- |
-| 1 | `bib` module missing (catalogue 138 vs 139; `SCLEX_BIBTEX`/`SCE_BIBTEX_*` constants absent); `cppnocase` lacks a dedicated fixture | 1 |
-| 2 | Hygiene debt found by this inspection: stale `crates/lexilla` paths in `.gitattributes` (binary guards currently ineffective), fixture-generator output path, generator self-identification, `regen_catalogue.py` module list, README numeric drift, stale doc comments (`constants.rs` module path, `lib.rs` catalogue doc, `word_list.rs` test pointer) | 0 |
-| 3 | `PropertyNames()` ordering diverges from the reference (definition order vs sorted) — a Rust- and ABI-observable difference | 0 |
-| 4 | Property *values* cannot reach a wrapped lexer through the Edit adapter (`property_set` not surfaced; untested path) | 0 (coordinated with Edit) |
+| 1 | ~~`bib` module missing~~ **Closed 2026-12-23 (Phase 1)**: catalogue 139/139, `cppnocase` has its dedicated fixture | 1 |
+| 2 | ~~Hygiene debt~~ **Closed 2026-12-23 (Phase 0)**: paths, generators, prose and doc pointers all repaired and guarded by tests | 0 |
+| 3 | ~~`PropertyNames()` ordering diverges~~ **Closed 2026-12-23 (Phase 0)**: the divergence was unverified — the reference is definition-order and the ports already match; now pinned order-exact by a golden-based parity test (the planned "sort" would have created the divergence) | 0 |
+| 4 | Property *values* cannot reach a wrapped lexer through the Edit adapter (`property_set` not surfaced; untested path) | 0 (coordinated with Edit) — **still open** |
 | 5 | No measured head-to-head performance vs the compiled reference — today's ~54 MB/s aggregate says nothing about the gap | 2 |
 | 6 | Refined mode does not exist — reference quirks are preserved in classic mode by contract with no opt-out for hosts that want the *fixed* behaviour | 3 |
 | 7 | No fuzzing, and stability is enforced only on the committed corpus/fixtures, not on generated inputs | 4 |
@@ -749,36 +749,43 @@ the differential/corpus/metadata suites green and byte-unchanged unless
 the phase says otherwise. "Closes" tags reference §6.2.
 
 **Status (2026-12-23, unified edition):** this roadmap adopted
-(including the ENGINE-2 track); no phase landed yet. Baseline
-verification recorded: fmt/clippy/workspace tests (76 tests default,
-81 with the `edit` feature) and the cabi build all green on the
-current tree.
+(including the ENGINE-2 track). **Phases 0 and 1 have landed** (see
+`CHANGELOG.md` 0.2.0 and the phase log in Appendix C): catalogue
+complete at 139/139 (`bib` first-party), the hygiene batch, the
+SHA-256 byte-integrity canary, the PropertyNames parity layer, the
+`cppnocase` fixture, and the prose truth-pass. Baseline verification
+recorded: fmt/clippy/workspace tests and the cabi build green, plus
+the new layers. Phase 0's Edit-side property gap (the one item that
+lives outside this repository) remains open for coordination.
 
 ### Phase 0 — hygiene and baselines (immediate; closes #2, #3, #4)
 
-| Task | Detail |
-| --- | --- |
-| Fix the stale `crates/lexilla` identity paths | `.gitattributes` guards `crates/lexilla/tests/…` but the crate lives at `crates/syntax/tests/…` — the byte-exact binary guards are currently **ineffective** and a Windows checkout could line-ending-convert the fixtures. Re-point the patterns; add a CI-side assertion |
-| Fixture byte-exactness canary | Commit a SHA-256 manifest of `tests/fixtures` + `tests/upstream-examples` and check it in a test — converts "git will protect us" into "the suite proves the bytes" |
-| Repair the generator plumbing | `tools/generate_fixtures.py` writes to the dead `crates/lexilla/tests/fixtures` path (regeneration would silently land nowhere); `tools/reference_dump.cpp` self-identifies with a stale project name; `tools/regen_catalogue.py` expects an external `../upstream_order.txt` and lists module names that no longer exist — make all three current and self-contained |
-| Align `PropertyNames()` ordering | Sort `option_set.rs::property_names` to the reference's `std::map` order; the metadata test's set-compare becomes order-exact. Fixes a Rust- and ABI-observable divergence found by this inspection |
-| Truth-pass the prose | README: "1109 fixture pairs" → 554 pairs (1109 committed files incl. the manifest); "274 documents" → the manifest-driven count; `lib.rs` catalogue doc still lists 22 names; `constants.rs` header points at a nonexistent `crate::lexer` module; `word_list.rs` points at a nonexistent test file; record the `lvRelease5=3`/`dvRelease4=2` verification (done for this roadmap against the vendored Scintilla 5.7.0 `ILexer.h`) in the cabi doc comment |
-| Verilog sub-style surface decision | Reproduce the reference's undisclosed-base observable behaviour exactly, or record it as the first entry of the Phase 3 divergence ledger — either way it stops being undocumented |
-| Close the Edit property gap | Coordinate a `property_set`/`property_get` extension of Edit's `LexerInstance` (Edit-side change, separate branch), then surface it in `edit_adapter.rs` and prove with an integration test that a property set through Edit changes lexer behaviour (`fold=0` ⇒ no folding) |
-| CHANGELOG + versioning discipline | Open `CHANGELOG.md`; version bumps per phase ship |
+**Landed 2026-12-23 (all but the Edit-side item).** Outcomes, with
+the deviations from the original plan that the work itself revealed:
 
-Acceptance: all suites green; the canary test green; the only
-behavioural change is the `PropertyNames` ordering alignment (covered
-by an updated metadata comparison and a changelog entry).
+| Task | Outcome |
+| --- | --- |
+| Fix the stale `crates/lexilla` identity paths | **Landed**: patterns re-pointed to `crates/syntax/tests/…` (plus the new `SHA256SUMS`/`property_names.txt` guards); `tests/integrity.rs` asserts every `crates/` pattern matches real files, so path rot fails the suite |
+| Fixture byte-exactness canary | **Landed**: `tools/gen_integrity_manifest.py` + `tests/SHA256SUMS` (1,879 files) + `tests/integrity.rs` (hash canary, gitattributes guard, manifest coherence) |
+| Repair the generator plumbing | **Landed**: `generate_fixtures.py` writes to the live path, `reference_dump.cpp` self-identifies as the notepadrust-syntax harness, `regen_catalogue.py` is self-contained (139-row embedded upstream table, extracted from the reference sources; doubles as a porting checklist and purges stale assertion runs) |
+| Align `PropertyNames()` ordering | **Resolved by evidence, not by change**: the reference returns names in definition order (AppendName), the ports already match, and the planned "sort to `std::map` order" would have *created* a divergence. The suspected divergence was unverified. Surface now pinned order-exact for all 139 lexers by `tools/property_names_dump.cpp` + the `tests/property_names.txt` golden + `tests/property_names.rs` |
+| Truth-pass the prose | **Landed**: README counts (555 fixtures, 231 corpus documents, 139 names, first-party `bib` row replacing the deferral note), `lib.rs` catalogue doc, `constants.rs` link fix, `word_list.rs` pointer fix, cabi `lvRelease5=3`/`dvRelease4=2` note |
+| Verilog sub-style surface decision | **Resolved by probe**: the reference's surface is vestigial — `GetSubStyleBases()` reads empty, `AllocateSubStyles(0, 2)` returns -1, `SubStylesStart(0)` = -1 (verified against the compiled 5.6.0 reference; `styleSubable[] = {0}` is dead data). The port's default surface is exactly that; pinned by a regression test in `lexers/verilog.rs`. No divergence to record |
+| Close the Edit property gap | **Open** (Edit-side change, coordinated separately: `property_set`/`property_get` on `LexerInstance`, then surface in `edit_adapter.rs` with an integration test) |
+| CHANGELOG + versioning discipline | **Landed**: `CHANGELOG.md` opened; 0.2.0 shipped with Phases 0+1 |
 
 ### Phase 1 — catalogue completion (closes #1)
 
-| Task | Detail |
+**Landed 2026-12-23.** The catalogue is complete: `GetLexerCount() == 139`,
+registration order identical to the reference, `bib` registered between
+`batch` and `blitzbasic`.
+
+| Task | Outcome |
 | --- | --- |
-| First-party `bib` lexer | Implement BibTeX from the reference's documented observable intent **without** the one-line-past-end read that crashes its own harness on every input: same styles (`SCE_BIBTEX_*`, constants added), same catalogue identity (`bib`, `SCLEX_BIBTEX = 116`, registration position as the reference), same metadata. The observable behaviour targets what a real Scintilla host sees (clamped line access), not what the reference harness throws on |
-| First-party evidence for `bib` | No reference oracle exists (that is the point): commit hand-verified expected outputs, corpus `.bib` documents, and property-suite coverage — the first BibTeX lexer in this ecosystem with a committed expected-output suite |
-| `cppnocase` differential fixture | Add dedicated fixtures for the case-insensitive C++ variant (137 → 138 names with direct fixture coverage) |
-| Snapshot bookkeeping | `SCLEX_BIBTEX` + `SCE_BIBTEX_*` in `constants.rs`; metadata test's reference-snapshot omission list shrinks from `[bib]` to `[]`; GetLexerCount 139; README per-lexer table updated; supersede the "wait for upstream" deferral note with a pointer here |
+| First-party `bib` lexer | **Landed**: `lexers/bibtex.rs` implements the reference's documented behaviour with **two upstream defects fixed** (not reproduced): (1) the value-scan `IsAlphaNumeric(char)` helper shadows lexlib's `IsAlphaNumeric(int)` and recurses into itself for every ASCII byte — the compiled reference **segfaults on every `name = value` line**, which is why no reference oracle can exist for the value paths (a stronger finding than the recorded one-line-past-end crash, which is also guarded); (2) the tail fold-level over-read is guarded so the line-range access never leaves the document. A third first-party divergence is documented: `%`-comments also close at `\r`, so CRLF pairs style consistently (upstream leaves `\r` comment-styled next to a default-styled `\n`) |
+| First-party evidence for `bib` | **Landed**: corpus in the upstream `TestLexers` format (`tests/upstream-examples/bib/`, three documents: realistic values, value-free, corner cases) with hand-verified `.styled`/`.folded` outputs; the value-free document is byte-verified against the compiled reference through the clamped harness (107/107 style bytes, 6/6 fold levels); all corpus modes (whole, per-line, CRLF) green; unit tests including the no-recursion battery over every value shape |
+| `cppnocase` differential fixture | **Landed**: 555th fixture, generated through the reference; regeneration of the whole fixture tree proved byte-determinism (only the new files changed) |
+| Snapshot bookkeeping | **Landed**: constants added, metadata omission list now empty, factory thunks regenerated (139), README updated, deferral note superseded |
 
 Acceptance: `GetLexerCount() == 139` with catalogue order identical to
 the reference; all suites green; new evidence green; the ABI count
@@ -1211,16 +1218,20 @@ target is the class everything else merely consumes — the styling and
 folding model itself — which is exactly what Phases 10–12 replace
 while the classic model stays the frozen floor.
 
-## Appendix B — Current verification ledger (CI-enforced, develop @ 812aadb)
+## Appendix B — Current verification ledger (CI-enforced)
 
-554 fixture documents (1,109 committed style/level files) byte-exact
+555 fixture documents (1,111 committed style/level files) byte-exact
 against the compiled C++ reference · vendored upstream corpus: 231
-documents × 3 modes (whole-file, per-line restart, CRLF/LF) · metadata
-conformance against the reference `lexerMetadata.txt` · ABI battery ·
+upstream documents + the 3-document first-party `bib` corpus, × 3 modes
+(whole-file, per-line restart, CRLF/LF) · metadata conformance against
+the reference `lexerMetadata.txt` for all 139 names · PropertyNames
+parity: order-exact golden for all 139 names (Phase 0) · byte-integrity
+canary: 1,879 hashed test inputs with the gitattributes path guard
+(Phase 0) · ABI battery + factory thunks for all 139 entries ·
 independent C++ host round-trip on Linux + Windows · Edit-integration
 differential (styles and folds equal the reference document across
-the crate boundary) · 76 workspace tests default / 81 with the `edit`
-feature · `clippy -D warnings` both configurations · release build ·
+the crate boundary) · workspace tests (61 lib + 8 integration files)
+· `clippy -D warnings` both configurations · release build ·
 17-case benchmark suite with per-merge artifacts and the documented
 runner-variance band (−7%…+49%, median +33%).
 
@@ -1228,8 +1239,8 @@ runner-variance band (−7%…+49%, median +33%).
 
 | Phase | Status | Notes |
 | --- | --- | --- |
-| 0 — Hygiene and baselines | Not started | First items: `.gitattributes` repoint, fixture SHA canary, `PropertyNames` ordering |
-| 1 — Catalogue completion (`bib`) | Not started | First-party implementation, no upstream oracle exists |
+| 0 — Hygiene and baselines | **Complete** (2026-12-23, 0.2.0) | All items landed except the Edit-side property gap (coordinated separately). The `PropertyNames` item resolved by evidence — see §8 Phase 0 |
+| 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified; `cppnocase` fixture added (555 total) |
 | 2 — Measured head-to-head | Not started | Same machine, same documents, both engines |
 | 3 — Refined mode | Not started | Divergence ledger opens |
 | 4 — Property/fuzz engine | Not started | Stability + EOF-edge generators |

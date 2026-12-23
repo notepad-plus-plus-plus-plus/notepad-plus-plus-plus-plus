@@ -16,6 +16,10 @@
 //!   `host/host_roundtrip.cxx` verifies this from a real C++ compiler's
 //!   side (interface declarations transcribed from those headers) in CI,
 //!   on Linux and on Windows with MSVC.
+//! - The interface version constants — `lvRelease5 = 3` (returned by
+//!   `Version()`) and `dvRelease4 = 2` (the `IDocument` release hosts
+//!   implement) — were verified against the vendored Scintilla 5.7.0
+//!   `ILexer.h` (`ILexer5::lvRelease5`, `IDocument::dvRelease4`).
 //! - `GetLexerFactory` returns a working factory for every catalogue entry.
 //!   Upstream returns the module's `fnFactory`, which is null for the
 //!   `LexerSimple` based modules (`cpp`, `python`); hosts use `CreateLexer`
@@ -792,6 +796,7 @@ factory_thunks!(
     factory_135 = 135,
     factory_136 = 136,
     factory_137 = 137,
+    factory_138 = 138,
 );
 
 /// Create a factory function for the lexer at `index` (`GetLexerFactory`).
@@ -802,7 +807,7 @@ factory_thunks!(
 /// difference.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLexerFactory(index: c_uint) -> Option<LexerFactoryFunction> {
-    const THUNKS: [LexerFactoryFunction; 138] = [
+    const THUNKS: [LexerFactoryFunction; 139] = [
         factory_0,
         factory_1,
         factory_2,
@@ -941,6 +946,7 @@ pub extern "system" fn GetLexerFactory(index: c_uint) -> Option<LexerFactoryFunc
         factory_135,
         factory_136,
         factory_137,
+        factory_138,
     ];
     if (index as usize) < notepadrust_syntax::catalogue().count() {
         THUNKS.get(index as usize).copied()

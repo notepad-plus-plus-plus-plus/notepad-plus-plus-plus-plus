@@ -491,7 +491,7 @@ int main(int argc, char **argv) {
 	setLibraryProperty("roundtrip", "1"); // no-op in the reference; must not crash
 
 	const int count = getLexerCount();
-	CHECK(count == 138); // the full upstream catalogue including aliases
+	CHECK(count == 139); // the full upstream catalogue, `bib` included
 
 	// CreateLexer by name for every catalogue entry, identity round trip.
 	char name[64];

@@ -5,12 +5,18 @@
 # Differential fixtures are byte-exact test inputs and expected outputs;
 # line-ending conversion would change document lengths and break the
 # byte-for-byte comparison against the C++ reference.
-crates/lexilla/tests/fixtures/*.txt binary
-crates/lexilla/tests/fixtures/*.expected binary
-crates/lexilla/tests/fixtures/manifest.json text eol=lf
+# (The guards pointed at the pre-rename `crates/lexilla` paths until 2026-12;
+# tests/integrity.rs now also asserts that these patterns match real files.)
+crates/syntax/tests/fixtures/*.txt binary
+crates/syntax/tests/fixtures/*.expected binary
+crates/syntax/tests/fixtures/manifest.json text eol=lf
+crates/syntax/tests/SHA256SUMS text eol=lf
 
 # The upstream TestLexers corpus is byte-exact test data (documents plus
 # .styled/.folded expected outputs) taken from the Lexilla reference;
 # line-ending conversion would change document lengths and break the
 # comparison against the reference expected outputs.
-crates/lexilla/tests/upstream-examples/** binary
+crates/syntax/tests/upstream-examples/** binary
+
+# The property-names parity golden is line-order-exact text.
+crates/syntax/tests/property_names.txt text eol=lf

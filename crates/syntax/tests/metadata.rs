@@ -15,8 +15,10 @@
 //! by upstream's tooling from the primary styles and are not part of the
 //! C++ `LexicalClass` arrays, so they are skipped.
 //!
-//! The `bib` (BibTeX) lexer is not in our catalogue: the reference lexer
-//! crashes on every input (see README).
+//! The `bib` (BibTeX) lexer is a first-party port: the reference colouriser
+//! segfaults on every `name = value` line and walks one line past the
+//! document end, so its expected outputs come from hand-verified fixtures
+//! (see `crates/syntax/src/lexers/bibtex.rs` and the README).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -207,13 +209,8 @@ fn metadata_conformance() {
     let (names, lexers) = parse_metadata(&metadata_path());
     assert_eq!(names.len(), 139, "expected the full metadata catalogue");
 
-    // Catalogue parity: the reference order minus `bib` (its lexer crashes
-    // on all input and is deliberately absent from our catalogue).
-    let expected_catalogue: Vec<&str> = names
-        .iter()
-        .map(String::as_str)
-        .filter(|n| *n != "bib")
-        .collect();
+    // Catalogue parity: the full reference order, `bib` included.
+    let expected_catalogue: Vec<&str> = names.iter().map(String::as_str).collect();
     let ours: Vec<String> = notepadrust_syntax::catalogue()
         .modules()
         .iter()
@@ -227,9 +224,6 @@ fn metadata_conformance() {
     let mut failures: Vec<String> = Vec::new();
 
     for name in &names {
-        if name == "bib" {
-            continue;
-        }
         let def = &lexers[name];
         let Some(mut lexer) = notepadrust_syntax::create_lexer(name) else {
             failures.push(format!("{name}: missing lexer"));

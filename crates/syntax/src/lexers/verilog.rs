@@ -1443,3 +1443,25 @@ pub static LM_VERILOG: LexerModule = LexerModule {
     lex_classes: LEXICAL_CLASSES,
     factory: || Box::new(LexerVerilog::new()),
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The reference's sub-style surface is vestigial, and this port
+    /// reproduces it exactly: upstream constructs `SubStyles` with
+    /// `styleSubable[] = {0}` (dead data — the C-string view of
+    /// `GetSubStyleBases()` is empty), yet the compiled reference still
+    /// refuses every allocation (`AllocateSubStyles(0, 2) == -1`,
+    /// `SubStylesStart(0) == -1`, verified by probe against the 5.6.0
+    /// sources). The default trait surface is therefore correct, not an
+    /// omission; these assertions keep it that way.
+    #[test]
+    fn substyle_surface_matches_the_reference_probe() {
+        let mut lexer = LexerVerilog::new();
+        assert!(lexer.get_sub_style_bases().is_empty());
+        assert_eq!(lexer.allocate_sub_styles(0, 2), -1);
+        assert_eq!(lexer.sub_styles_start(0), -1);
+        assert_eq!(lexer.sub_styles_length(0), 0);
+    }
+}
