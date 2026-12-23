@@ -56,7 +56,7 @@ Rows are numbered and stable once published; new rows are appended.
   pairs style consistently.
 - **Tests**: the corpus CRLF mode (whole == CRLF-converted output).
 
-### L4 — capacity clamps: fixed-size word and line buffers (Phase 3; first divergence landed 0.4.0)
+### L4 — capacity clamps: fixed-size word and line buffers (Phase 3; audit complete, landed 0.4.0–0.5.0)
 
 The reference lexers carry dozens of fixed-size stack buffers; a word
 longer than the buffer is truncated (and then classified against the
@@ -82,14 +82,25 @@ compiled reference:
   16,383 bytes — the tail of a `rem` comment line falls back to
   DEFAULT. Refined mode grows the buffer (a `Vec` in the scan loop)
   and colours the whole line: **landed in 0.4.0**.
-- **Remaining line-buffer sites (the 1,000–1,024 class: sas, progress,
-  powerpro, d, coffeescript, tex, metapost, ecl, and the other
-  line-shaped buffers): audit queue.** Each site gets the same
-  treatment — a boundary fixture through the reference, then either
-  pinned-as-identical or a refined growth branch. The visualprolog
-  1,000-byte buffer is identifier collection (unobservable), so size
-  alone does not predict the class; every site is audited on
-  evidence.
+- **The audit is complete (71 fixed-buffer sites, 0.5.0).** The
+  1,000–1,024 class turned out to be two different shapes: `d`, `ecl`,
+  `sas`, `coffeescript`, `powerpro`, `abl` (progress) and the
+  100–512-byte sites collect *words* for prefix lookups (non-observable
+  by construction; representatives pinned by
+  `*_word_buffer_boundary` fixtures across every size class), while
+  the `tex` and `metapost` interface-detection *lines* and the
+  clarion *numeric-constant* buffer are observable:
+  - `tex_interface_boundary` / `metapost_interface_boundary`: a late
+    `interface=` marker on a >1,023-byte first line is cut off, so the
+    whole document styles with the wrong keyword set. **Refined grows
+    the detection line (landed 0.5.0).**
+  - `clarion_numeric_buffer_boundary`: a decimal point past byte 511
+    of a numeric constant is cut off, so a long real constant styles
+    as an integer. **Refined sizes the buffer to the token (landed
+    0.5.0).**
+  - The remaining sites (clw's label/equate/statement buffers, raku's
+    word collection, abaqus commands, the 100-class word sites) are
+    prefix lookups or length-preserving skips — pinned, no branch.
 
 Verified inventory of the ports (108 fixed-buffer sites; sizes
 verified, `file:line` evidence recorded):
@@ -189,6 +200,25 @@ re-done. Refined mode does not need to change it.
   (byte-exact through the clamped oracle), the head-to-head run with
   zero reference errors.
 
+### L10 — metapost `interface=none` panicked the port (port bug; fixed outright 0.5.0)
+
+- **Discovered by the L4 audit**: the port translated the reference's
+  guarded secondary-keyword selection
+  (`(extraInterface > 0) ? *keywordlists[extraInterface - 1] : kwEmpty`,
+  `LexMetapost.cxx`) as an unguarded
+  `self.keywords[(extra_interface - 1) as usize]` — with
+  `interface=none` the index is `usize::MAX` and the port panicked
+  (no fixture had ever covered the none path). The reference itself
+  runs fine: the guard yields an *empty* secondary list while the
+  primary list stays active.
+- **Fix**: the `kwEmpty` guard is now mirrored; the port's output on
+  an `interface=none` document is byte-identical to the compiled
+  reference (verified against the oracle), and the new
+  `metapost_interface_none` fixture pins the behaviour permanently.
+- **Tests**: the differential suite over the new fixture; classic
+  mode changed from *crash* to *oracle-exact* — the byte-exactness
+  contract was restored, not broken.
+
 ## Test-pair discipline
 
 Every row that activates refined-mode behaviour ships with:
@@ -201,6 +231,8 @@ Every row that activates refined-mode behaviour ships with:
 
 The refined-mode surface itself (`create_lexer_refined`, one
 implementation with per-divergence branch points, the C ABI stays
-classic-only) landed in 0.4.0; `tests/refined.rs` is the dual-test
-suite for every activated row, and the remaining L4 audit queue is the
-open Phase 3 work.
+classic-only) landed in 0.4.0 and the audit completed in 0.5.0;
+`tests/refined.rs` is the dual-test suite for every activated row.
+The capacity-clamp row (L4) is complete: every observable clamp grows
+in refined mode, every non-observable clamp is pinned by a boundary
+fixture.

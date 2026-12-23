@@ -155,19 +155,33 @@ fn check_metapost_interface(
     length: isize,
     styler: &mut LexAccessor<'_>,
     default_interface: i32,
+    refined: bool,
 ) -> i32 {
     let mut line_buffer = [0u8; 1024];
+    // Refined mode grows the detection line (same 1,024-byte stack
+    // buffer and cut-off behaviour as the tex lexer; pinned by
+    // `metapost_interface_boundary`).
+    let mut line_vec: Vec<u8> = Vec::new();
     let mut line_pos = 0usize;
 
     if i32::from(styler.safe_get_char_at(0, b' ')) == i32::from(b'%') {
         let mut i = 0isize;
         let bound = start_pos as isize + length;
         while i < bound {
-            line_buffer[line_pos] = styler.safe_get_char_at(i, b' ');
+            let ch = styler.safe_get_char_at(i, b' ');
+            if refined {
+                line_vec.push(ch);
+            } else {
+                line_buffer[line_pos] = ch;
+            }
             line_pos += 1;
-            if end_of_line(styler, i) || line_pos >= line_buffer.len() - 1 {
-                line_buffer[line_pos] = 0;
-                let text = &line_buffer[..line_pos + 1];
+            if end_of_line(styler, i) || (!refined && line_pos >= line_buffer.len() - 1) {
+                let text: &[u8] = if refined {
+                    &line_vec
+                } else {
+                    line_buffer[line_pos] = 0;
+                    &line_buffer[..line_pos + 1]
+                };
                 if find_substring(text, b"interface=none") {
                     return 0;
                 } else if find_substring(text, b"interface=metapost")
@@ -205,6 +219,10 @@ fn find_substring(text: &[u8], needle: &[u8]) -> bool {
 pub struct LexerMetapost {
     keywords: Vec<WordList>,
     props: PropSet,
+    /// Behavioural mode (roadmap Phase 3); see `docs/compatibility.md`.
+    /// Refined mode grows the interface-detection line past 1,024
+    /// bytes.
+    mode: crate::lexer_module::Mode,
 }
 
 impl Default for LexerMetapost {
@@ -219,6 +237,7 @@ impl LexerMetapost {
             // LexerBase keeps 38 keyword slots; the folder reads slots 3 and 4.
             keywords: (0..38).map(|_| WordList::new(false)).collect(),
             props: PropSet::new(),
+            mode: crate::lexer_module::Mode::Classic,
         }
     }
 
@@ -237,8 +256,13 @@ impl LexerMetapost {
         let process_comment = self.props.get_int("lexer.metapost.comment.process", 0) == 1;
         let default_interface = self.props.get_int("lexer.metapost.interface.default", 1);
 
-        let current_interface =
-            check_metapost_interface(start_pos, length, &mut styler, default_interface);
+        let current_interface = check_metapost_interface(
+            start_pos,
+            length,
+            &mut styler,
+            default_interface,
+            self.mode == crate::lexer_module::Mode::Refined,
+        );
 
         // 0  no keyword highlighting
         // 1  metapost keyword hightlighting
@@ -250,7 +274,16 @@ impl LexerMetapost {
             0
         };
 
-        let keyword_index = (extra_interface - 1) as usize;
+        // The reference keeps the primary list active and uses an empty
+        // WordList for the secondary when no interface is selected
+        // (`kwEmpty`, LexMetapost.cxx) - `interface=none` therefore never
+        // indexes with -1.
+        let kw_empty = WordList::new(false);
+        let keywords2: &WordList = if extra_interface > 0 {
+            &self.keywords[(extra_interface - 1) as usize]
+        } else {
+            &kw_empty
+        };
 
         let mut sc = StyleContext::new(start_pos, length, SCE_METAPOST_TEXT, styler);
 
@@ -310,9 +343,7 @@ impl LexerMetapost {
                             && self.keywords[0].in_list_str(&key_str)
                         {
                             sc.change_state(SCE_METAPOST_COMMAND);
-                        } else if self.keywords[keyword_index].exists()
-                            && self.keywords[keyword_index].in_list_str(&key_str)
-                        {
+                        } else if keywords2.exists() && keywords2.in_list_str(&key_str) {
                             sc.change_state(SCE_METAPOST_EXTRA);
                         } else {
                             sc.change_state(SCE_METAPOST_TEXT);
@@ -576,6 +607,10 @@ impl Lexer5 for LexerMetapost {
 
     fn get_name(&mut self) -> String {
         "metapost".to_string()
+    }
+
+    fn set_mode(&mut self, mode: crate::lexer_module::Mode) {
+        self.mode = mode;
     }
 
     fn get_identifier(&mut self) -> i32 {

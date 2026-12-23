@@ -4,6 +4,47 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] — 2026-12-23
+
+Roadmap Phase 3 complete: the capacity-clamp audit and the last
+refined divergences (`docs/roadmap-strongest.md`,
+`docs/compatibility.md` rows L1–L10).
+
+### Added
+
+- **The L4 capacity-clamp audit is complete** — all 71 fixed-buffer
+  sites classified on evidence: twelve new boundary fixtures
+  (generated through the compiled reference) pin the word/identifier
+  classes (100/250/256/512/1,000) as *non-observable* — a truncated
+  prefix cannot match a short keyword table — so they need no refined
+  branch; the audit found the *observable* remainder:
+  - **tex and metapost**: the `interface=` detection reads the first
+    line into a 1,024-byte buffer, so a late marker leaves the whole
+    document styled with the wrong keyword set. Refined mode grows
+    the detection line (`tex_interface_boundary`,
+    `metapost_interface_boundary` pin the classic bytes; the refined
+    halves are in `tests/refined.rs`).
+  - **clarion**: the numeric-constant buffer is 512 bytes, so a
+    decimal point past byte 511 styles a long real constant as an
+    integer. Refined mode sizes the buffer to the token
+    (`clarion_numeric_buffer_boundary`).
+- **`tests/refined.rs` grows to 10 tests** — the three new dual pairs
+  plus the existing seven.
+- **Ledger row L10 — a port bug the audit exposed**: `metapost` with
+  `interface=none` panicked the port (the reference's `kwEmpty` guard
+  was translated as an unguarded `keywords[usize::MAX]` index). Fixed
+  against the compiled oracle — the none path is now byte-identical
+  to the reference and pinned by the new
+  `metapost_interface_none` fixture. Classic mode changed from crash
+  to oracle-exact, restoring the byte-exactness contract.
+
+### Changed
+
+- Version 0.4.0 → 0.5.0. Head-to-head refreshed for the 576-fixture
+  tree: 589 cases, aggregate **0.75×**, 2 wins / 11 ties / 125 losses,
+  median 0.72 (`docs/benchmarks.md`); the SHA-256 canary covers 1,936
+  inputs.
+
 ## [0.4.0] — 2026-12-23
 
 Roadmap Phase 3, first landing: the refined-mode surface and the

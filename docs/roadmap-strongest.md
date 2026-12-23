@@ -488,7 +488,7 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable.
 | 2 | ~~Hygiene debt~~ **Closed 2026-12-23 (Phase 0)**: paths, generators, prose and doc pointers all repaired and guarded by tests | 0 |
 | 3 | ~~`PropertyNames()` ordering diverges~~ **Closed 2026-12-23 (Phase 0)**: the divergence was unverified — the reference is definition-order and the ports already match; now pinned order-exact by a golden-based parity test (the planned "sort" would have created the divergence) | 0 |
 | 4 | Property *values* cannot reach a wrapped lexer through the Edit adapter (`property_set` not surfaced; untested path) | 0 (coordinated with Edit) — **still open** |
-| 5 | ~~No measured head-to-head performance vs the compiled reference~~ **Closed 2026-12-23 (Phase 2)**: measured over every committed document, CI-gated — aggregate 0.76×, gap is systematic (see `docs/benchmarks.md`) | 2 |
+| 5 | ~~No measured head-to-head performance vs the compiled reference~~ **Closed 2026-12-23 (Phase 2)**: measured over every committed document, CI-gated — aggregate 0.75×, gap is systematic (see `docs/benchmarks.md`) | 2 |
 | 6 | Refined mode does not exist — reference quirks are preserved in classic mode by contract with no opt-out for hosts that want the *fixed* behaviour | 3 |
 | 7 | No fuzzing, and stability is enforced only on the committed corpus/fixtures, not on generated inputs | 4 |
 | 8 | Nothing ships beyond the reference catalogue — "strongest ever" needs languages the reference cannot highlight at all (Swift, Kotlin, Dockerfile, HCL/Terraform, Groovy are headline examples) | 5 |
@@ -755,13 +755,15 @@ complete at 139/139 (`bib` first-party), the hygiene batch, the
 SHA-256 byte-integrity canary, the PropertyNames parity layer, the
 `cppnocase` fixture, the prose truth-pass, and the measured
 head-to-head against the compiled reference (`docs/benchmarks.md`,
-CI-gated: aggregate **0.76×, 576 cases**, the gap is systematic and is Phase 6's
-first target). **Phase 3's refined-mode surface and first divergences
-landed** (0.4.0: `create_lexer_refined` + the `go` alias, the tcmd
-line-buffer growth — the one proven-observable clamp — cpp's inactive
-and sub-style names, strict property diagnostics for cpp, and the
-boundary fixtures that prove the other clamp classes are not
-divergences; see `docs/compatibility.md`). Phase 0's Edit-side property gap (the one item that
+CI-gated: aggregate **0.75×, 589 cases**, the gap is systematic and is Phase 6's
+first target). **Phase 3 is complete** (0.4.0–0.5.0: `create_lexer_refined` + the
+`go` alias, the capacity-clamp audit over all 71 fixed-buffer sites —
+the observable clamps (tcmd's 16,384 line, the tex/metapost interface
+lines, clarion's numeric buffer) grow in refined mode while the
+word-class clamps are pinned non-observable by boundary fixtures —
+cpp's inactive and sub-style names, strict property diagnostics, and
+the audit's port-bug fix (metapost `interface=none` panic, L10); see
+`docs/compatibility.md`). Phase 0's Edit-side property gap (the one item that
 lives outside this repository) **is closed as of 2026-12-23**: Edit 0.2.0 (`3ac52fd`) added
 `LexerInstance::property_set`/`property_get` with the upstream semantics,
 this workspace pins that revision, and `tests/edit_integration.rs` proves
@@ -808,8 +810,8 @@ reference, per lexer, same machine" now has a measured, CI-gated answer.
 
 | Task | Outcome |
 | --- | --- |
-| Same-driver benchmark harness | **Landed**: `tools/reference_bench.cpp` (compiled `-O2` against the operator-provided pinned tree) mirrors `benches/lexing.rs`'s timing discipline exactly — warm-state pass, adaptive warm-up, batched median, 5-line re-lex window with the same null rule; the Rust bench gained `--fixtures` (all 555 manifest cases), `--dump-cases`, and `--no-tiled` modes over one shared measurement core; `tools/head_to_head.py` drives both engines over every committed document (563 fixtures + 13 corpus cases) and merges per case |
-| Publish the comparison | **Landed**: `docs/benchmarks.md` — methodology (machine, compilers, flags, `lto = "thin"` disclosure), variance discipline, and the first full per-lexer table. The honest headline: **aggregate 0.76×** (reference 94.1 MB/s vs ours 71.6 over 169,604 bytes), 3 wins / 16 ties / 119 losses of 137 lexers, ratios clustered (median 0.74) — the gap is **systematic, not algorithmic**, the first Phase 6 target; re-lex windows are equivalent (33.8% vs 31.2% median share), so the incremental path is not the problem |
+| Same-driver benchmark harness | **Landed**: `tools/reference_bench.cpp` (compiled `-O2` against the operator-provided pinned tree) mirrors `benches/lexing.rs`'s timing discipline exactly — warm-state pass, adaptive warm-up, batched median, 5-line re-lex window with the same null rule; the Rust bench gained `--fixtures` (all 555 manifest cases), `--dump-cases`, and `--no-tiled` modes over one shared measurement core; `tools/head_to_head.py` drives both engines over every committed document (576 fixtures + 13 corpus cases) and merges per case |
+| Publish the comparison | **Landed**: `docs/benchmarks.md` — methodology (machine, compilers, flags, `lto = "thin"` disclosure), variance discipline, and the first full per-lexer table. The honest headline: **aggregate 0.75×** (reference 92.6 MB/s vs ours 69.7 over 182,744 bytes), 2 wins / 11 ties / 125 losses of 137 lexers, ratios clustered (median 0.72) — the gap is **systematic, not algorithmic**, the first Phase 6 target; re-lex windows are equivalent (33.8% vs 31.2% median share), so the incremental path is not the problem |
 | CI integration | **Landed**: a dedicated `head-to-head` job fetches the pinned reference (release asset `reference-lexilla-5-6-0`, sha256-verified), runs the subset shape (one fixture per lexer + corpus, full timing profile), gates against the committed `bench/head-to-head-baseline.json` (aggregate 0.75× headroom while the baseline is from the development container; per-lexer 0.55× for ≥2 KB lexers — calibrated on measured run-to-run drift where small-fixture lexers swing 2×), and uploads the results as artifacts. Dev-time tooling only; the reference never becomes a shipped dependency |
 | Dev tooling isolation | **Landed**: the reference tree comes from the pinned release asset (the exact zip the fixtures were generated from); the minimal Scintilla headers the reference build needs are vendored under `tools/reference-headers/` with the upstream license |
 
@@ -818,16 +820,16 @@ reference, per lexer, measured on the same machine"; CI gates it. ✓
 
 ### Phase 3 — refined mode (closes #6, #12)
 
-**Partially landed 2026-12-23 (0.4.0).** The mode surface, the alias
-mechanism, the diagnostics surface, and the first evidence-based
-divergences are in; the remaining capacity-clamp sites are the audit
-queue. `docs/compatibility.md` is the ledger of record (L1–L9), each
-row with its dual test pair.
+**Complete 2026-12-23 (0.4.0–0.5.0).** The mode surface, the alias
+mechanism, the diagnostics surface, and the full capacity-clamp audit
+are in. `docs/compatibility.md` is the ledger of record (L1–L10),
+each landed row with its dual test pair; `tests/refined.rs` (10
+tests) is the suite.
 
 | Task | Status |
 | --- | --- |
 | Mode surface | **Landed**: `create_lexer_refined(name)` (Rust-only, the C ABI stays classic-only), the `Mode` enum, `Lexer5::set_mode` default no-op (lexers without divergences ignore it), and refined-only language aliases (`go` → cpp with the Go digit separator, upstream Issue #401) |
-| Capacity artifacts removed | **Evidence-based, in progress**: boundary fixtures for every clamp class come first — the word/identifier classes (100/250/260/1000) are *proven non-observable* (truncated prefixes never match short keyword tables; pinned by four new fixtures) and need no branch; the tcmd 16,384 line clamp *is* observable (styling stops mid-line) and **grows in refined mode (landed)**; the remaining line-buffer sites (the 1,000–1,024 class) are the audit queue |
+| Capacity artifacts removed | **Complete (audit over all 71 sites)**: the word/identifier classes (100–1,000) are *proven non-observable* (truncated prefixes never match short keyword tables; representatives pinned in every size class) and need no branch; the observable clamps — tcmd's 16,384 line (0.4.0), the tex/metapost interface-detection lines and clarion's numeric-constant buffer (0.5.0) — **grow in refined mode**; the audit also found and fixed a port panic (metapost `interface=none`, L10) |
 | Language-correct defaults | **Landed**: `create_lexer_refined("go")` applies `lexer.cpp.digit.separator = "_"` through the ordinary property path — the exact default a Go host needs, without touching the pinned catalogue |
 | Named inactive and sub-styles | **Landed**: refined `name_of_style`/`description_of_style` name inactive base styles and sub-styles after their base style (the `inactive ` convention the port's `tags_of_style` already uses); classic keeps the reference's TODO |
 | Strict property diagnostics | **Landed for cpp** (`Lexer5::unknown_properties`, library-wide default empty; recording in refined mode only) — lexers adopt as their refined branches land |
@@ -1239,7 +1241,7 @@ while the classic model stays the frozen floor.
 
 ## Appendix B — Current verification ledger (CI-enforced)
 
-563 fixture documents (1,126 committed style/level files) byte-exact
+576 fixture documents (1,152 committed style/level files) byte-exact
 against the compiled C++ reference · vendored upstream corpus: 231
 upstream documents + the 3-document first-party `bib` corpus, × 3 modes
 (whole-file, per-line restart, CRLF/LF) · metadata conformance against
@@ -1257,7 +1259,7 @@ runner-variance band (−7%…+49%, median +33%) · **measured head-to-head
 vs the compiled reference (Phase 2)**: all committed documents through both
 engines, one machine, one methodology; CI job gates the subset shape
 against the committed baseline and attaches artifacts
-(`docs/benchmarks.md`: aggregate 0.76×, per-lexer table) ·
+(`docs/benchmarks.md`: aggregate 0.75×, per-lexer table) ·
 **refined-mode dual suite (Phase 3)**: `tests/refined.rs` — classic
 halves equal the pinned oracle bytes, refined halves assert the
 documented improvements (the tcmd line growth, the Go alias default,
@@ -1276,8 +1278,8 @@ proving which clamps are observable · the third reference-bug record
 | 2 — Measured head-to-head | Not started | Same machine, same documents, both engines |
 =======
 | 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (559 total, including the erlang word-buffer boundary fixture) |
-| 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate 0.76×, systematic gap identified; `docs/benchmarks.md` + CI gate + pinned reference asset |
-| 3 — Refined mode | **In progress** (2026-12-23, 0.4.0) | surface + aliases + diagnostics landed; tcmd line clamp grows (the proven-observable class), word classes proven non-divergent; cpp names + Go default live; remaining line-buffer sites = the L4 audit queue |
+| 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate 0.75×, systematic gap identified; `docs/benchmarks.md` + CI gate + pinned reference asset |
+| 3 — Refined mode | **Complete** (2026-12-23, 0.4.0 + 0.5.0) | surface + aliases + diagnostics; the 71-site capacity audit: observable clamps grow (tcmd line, tex/metapost interface lines, clarion numeric), word classes pinned non-observable; cpp names + Go default live; the audit fixed the metapost `interface=none` port panic (L10) |
 >>>>>>> 481213e (Land roadmap Phase 2: the measured head-to-head vs the C++ reference (0.3.0))
 | 3 — Refined mode | Not started | Divergence ledger opens |
 | 4 — Property/fuzz engine | Not started | Stability + EOF-edge generators |

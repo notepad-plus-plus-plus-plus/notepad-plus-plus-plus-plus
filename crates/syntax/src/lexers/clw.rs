@@ -117,13 +117,25 @@ fn is_a_numeric_base_character(i_char: i32, b_case_sensitive: bool) -> bool {
 
 /// `SetNumericConstantState` — whether the buffered numeric constant
 /// contains a point.
-fn set_numeric_constant_state(sc_doc: &StyleContext<'_>) -> bool {
+///
+/// The reference buffers the constant into a 512-byte stack array
+/// (`cNumericString[512]`); a decimal point past byte 511 of a longer
+/// constant is cut off, so the reference styles a real constant as an
+/// integer (pinned by `clarion_numeric_buffer_boundary`). Refined mode
+/// sizes the buffer to the whole token and sees the late point.
+fn set_numeric_constant_state(sc_doc: &StyleContext<'_>, refined: bool) -> bool {
     let mut c_numeric_string = [0u8; 512];
-    sc_doc.get_current(&mut c_numeric_string);
+    let mut c_numeric_vec: Vec<u8> = Vec::new();
+    let buf: &mut [u8] = if refined {
+        c_numeric_vec.resize(sc_doc.length_current().max(1) as usize, 0);
+        &mut c_numeric_vec
+    } else {
+        &mut c_numeric_string
+    };
+    sc_doc.get_current(buf);
 
     // Loop through the string until end of string (NULL termination)
-    c_numeric_string
-        .iter()
+    buf.iter()
         .take_while(|&&b| b != 0)
         .filter(|&&b| b == b'.')
         .count()
@@ -235,6 +247,10 @@ pub struct LexerClw {
     case_sensitive: bool,
     name: &'static str,
     identifier: i32,
+    /// Behavioural mode (roadmap Phase 3); see `docs/compatibility.md`.
+    /// Refined mode grows the numeric-constant buffer instead of
+    /// truncating at 512 bytes.
+    mode: crate::lexer_module::Mode,
 }
 
 impl LexerClw {
@@ -247,6 +263,7 @@ impl LexerClw {
             case_sensitive,
             name,
             identifier,
+            mode: crate::lexer_module::Mode::Classic,
         }
     }
 
@@ -520,7 +537,10 @@ impl LexerClw {
                     || is_a_numeric_base_character(sc_doc.ch, b_case_sensitive))
                 {
                     // If the number was a real
-                    if set_numeric_constant_state(&sc_doc) {
+                    if set_numeric_constant_state(
+                        &sc_doc,
+                        self.mode == crate::lexer_module::Mode::Refined,
+                    ) {
                         // Colour the matched string to the real constant
                         // state
                         sc_doc.change_state(SCE_CLW_REAL_CONSTANT);
@@ -798,6 +818,10 @@ impl Lexer5 for LexerClw {
 
     fn get_identifier(&mut self) -> i32 {
         self.identifier
+    }
+
+    fn set_mode(&mut self, mode: crate::lexer_module::Mode) {
+        self.mode = mode;
     }
 }
 

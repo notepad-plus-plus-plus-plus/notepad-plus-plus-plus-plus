@@ -29,7 +29,7 @@ line and reads a fold level one line past the document end, so there is
 no reference output to port against; see
 `crates/syntax/src/lexers/bibtex.rs`). Verification runs in layers:
 
-1. **Differential fixtures** (563 fixture documents, 1,126 committed
+1. **Differential fixtures** (576 fixture documents, 1,152 committed
    style/level files): self-authored documents run through both the Rust
    port and the compiled C++ reference; style bytes and fold levels must
    match exactly.
@@ -374,16 +374,16 @@ worth knowing when reading the numbers:
 
 ### Measured against the C++ reference (head-to-head)
 
-`tools/head_to_head.py` runs the same committed documents (the 563
+`tools/head_to_head.py` runs the same committed documents (the 576
 differential fixtures plus the 13 corpus cases) through our engine and
 the compiled reference on one machine — release profile with
 `lto = "thin"` vs `g++ -O2` against the pinned reference tree (release
 asset `reference-lexilla-5-6-0`) — under one timing discipline
 (`benches/lexing.rs` / `tools/reference_bench.cpp`). The first full
 measurement (`docs/benchmarks.md` has the methodology and the
-per-lexer table): reference **94.1 MB/s** aggregate, ours **71.6 MB/s**
-— **0.76×**, honest and unsmoothed. The per-lexer ratios cluster
-tightly (median 0.74): the gap is systematic — a common cost driver in
+per-lexer table): reference **92.6 MB/s** aggregate, ours **69.7 MB/s**
+— **0.75×**, honest and unsmoothed. The per-lexer ratios cluster
+tightly (median 0.72): the gap is systematic — a common cost driver in
 the runtime, not any lexer's algorithm — and the re-lex windows are
 equivalent (34% vs 31% of a full pass). CI runs the subset shape, gates
 it against `bench/head-to-head-baseline.json`, and attaches the results

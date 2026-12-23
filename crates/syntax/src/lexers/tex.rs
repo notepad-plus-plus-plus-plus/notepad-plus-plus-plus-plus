@@ -149,8 +149,15 @@ fn check_tex_interface(
     length: isize,
     styler: &mut LexAccessor<'_>,
     default_interface: i32,
+    refined: bool,
 ) -> i32 {
     let mut line_buffer = [0u8; 1024];
+    // Refined mode grows the detection line: the reference reads the
+    // first line into a 1,024-byte stack buffer and a marker beyond
+    // byte 1,022 is cut off, leaving the default (wrong) interface
+    // active for the whole document (pinned by
+    // `tex_interface_boundary`); refined reads the whole line.
+    let mut line_vec: Vec<u8> = Vec::new();
     let mut line_pos = 0usize;
 
     // some day we can make something lexer.tex.mapping=(all,0)(nl,1)(en,2)...
@@ -159,11 +166,20 @@ fn check_tex_interface(
         let mut i = 0isize;
         let bound = start_pos as isize + length;
         while i < bound {
-            line_buffer[line_pos] = styler.safe_get_char_at(i, b' ');
+            let ch = styler.safe_get_char_at(i, b' ');
+            if refined {
+                line_vec.push(ch);
+            } else {
+                line_buffer[line_pos] = ch;
+            }
             line_pos += 1;
-            if end_of_line(styler, i) || line_pos >= line_buffer.len() - 1 {
-                line_buffer[line_pos] = 0;
-                let text = &line_buffer[..line_pos + 1];
+            if end_of_line(styler, i) || (!refined && line_pos >= line_buffer.len() - 1) {
+                let text: &[u8] = if refined {
+                    &line_vec
+                } else {
+                    line_buffer[line_pos] = 0;
+                    &line_buffer[..line_pos + 1]
+                };
                 if find_substring(text, b"interface=all") {
                     return 0;
                 } else if find_substring(text, b"interface=tex") {
@@ -213,6 +229,10 @@ fn find_substring(text: &[u8], needle: &[u8]) -> bool {
 pub struct LexerTex {
     keywords: Vec<WordList>,
     props: PropSet,
+    /// Behavioural mode (roadmap Phase 3); see `docs/compatibility.md`.
+    /// Refined mode grows the interface-detection line past 1,024
+    /// bytes.
+    mode: crate::lexer_module::Mode,
 }
 
 impl Default for LexerTex {
@@ -229,6 +249,7 @@ impl LexerTex {
             // lists, which is an empty list there.
             keywords: (0..38).map(|_| WordList::new(false)).collect(),
             props: PropSet::new(),
+            mode: crate::lexer_module::Mode::Classic,
         }
     }
 
@@ -249,8 +270,13 @@ impl LexerTex {
         let mut newif_done = false;
         let mut in_comment = false;
 
-        let mut current_interface =
-            check_tex_interface(start_pos, length, &mut styler, default_interface);
+        let mut current_interface = check_tex_interface(
+            start_pos,
+            length,
+            &mut styler,
+            default_interface,
+            self.mode == crate::lexer_module::Mode::Refined,
+        );
 
         if current_interface == 0 {
             use_keywords = false;
@@ -680,6 +706,10 @@ impl Lexer5 for LexerTex {
 
     fn get_name(&mut self) -> String {
         "tex".to_string()
+    }
+
+    fn set_mode(&mut self, mode: crate::lexer_module::Mode) {
+        self.mode = mode;
     }
 
     fn get_identifier(&mut self) -> i32 {

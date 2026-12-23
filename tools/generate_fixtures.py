@@ -4568,6 +4568,18 @@ FIXTURES = [
      b"\\anythingatall {goes}\n"
      b"\\section{ok}\n"),
 
+    # Interface-detection boundary: the reference reads the first
+    # line into a 1,024-byte buffer (lineBuffer[1024]) and searches it
+    # for the interface marker; the marker beyond byte 1,022 is cut
+    # off, so the reference keeps the default interface (and styles the
+    # document with the wrong keyword set). The short-marker fixtures
+    # above pin the detected behaviour; this one pins the miss.
+    ("tex", "interface_boundary",
+     [TEX_KW1, TEX_KW2, "-", "-"], "-",
+     b"%" + b"p" * 1_100 + b" interface=nl\n"
+     b"\\hoofdstuk{Titel}\n"
+     b"\\section{Sub}\n"),
+
     ("tex", "auto_if_off",
      [TEX_KW1, "-", "-", "-"], "lexer.tex.auto.if=0",
      b"\\newif\\iffoo\n"
@@ -5109,6 +5121,26 @@ FIXTURES = [
      b"endfig;\n"
      b"end.\n"
      b"% trailing comment\n"),
+
+    # Interface-detection boundary: the same 1,024-byte first-line
+    # buffer as the tex lexer; the marker beyond byte 1,022 is cut off.
+    # A late `interface=metafun` is the observable one: the miss keeps
+    # interface 1 (the secondary list is the primary), the hit selects
+    # the second keyword list, so `loadmodule` flips between plain text
+    # and the metafun keyword style. (`interface=none` is also pinned:
+    # the none path was a port panic, fixed against the oracle.)
+    ("metapost", "interface_boundary",
+     [MP_KW_METAPOST, MP_KW_METAFUN, "-", "-"], "-",
+     b"%" + b"p" * 1_100 + b" interface=metafun\n"
+     b"def f = 3; enddef;\n"
+     b"loadmodule report;\n"
+     b"end\n"),
+
+    ("metapost", "interface_none",
+     [MP_KW_METAPOST, MP_KW_METAFUN, "-", "-"], "-",
+     b"% interface=none\n"
+     b"def g = 4; enddef;\n"
+     b"loadmodule report;\n"),
 
     ("metapost", "folding",
      [MP_KW_METAPOST, "-", "begingroup", "endgroup"], "fold=1;fold.compact=1",
@@ -5955,6 +5987,14 @@ FIXTURES = [
      b"data _null_;\n"
      b"  z = \"unterminated\n"),
 
+    # Word-buffer boundary: the reference collects macro names and
+    # identifiers into 1,000-byte buffers (s[1000]).
+    ("sas", "word_buffer_boundary",
+     [SAS_KW1, SAS_KW2, SAS_KW3, SAS_KW4], "-",
+     b"%" + b"m" * 1_050 + b";\n"
+     b"data " + b"x" * 1_050 + b";\n"
+     b"run;\n"),
+
     ("sas", "folding",
      [SAS_KW1, "-", "-", "-"], "fold=1",
      b"data a;\n"
@@ -6091,6 +6131,17 @@ FIXTURES = [
      b"unittest {\n"
      b"    assert(fn(1) == 1);\n"
      b"}\n"),
+
+    # Word-buffer boundary: the reference collects identifiers into a
+    # 1,000-byte buffer (s[1000]) for keyword classification, and
+    # doc-comment words into a 100-byte one; these tokens exceed them,
+    # pinning the truncation behaviour (prefix lookups cannot match the
+    # short keyword tables, so the styling is uniform).
+    ("d", "word_buffer_boundary",
+     [D_KW1, "-", D_DOC, D_TYPES, D_KW5, D_KW6, D_KW7], "-",
+     b"module " + b"m" * 1_050 + b";\n"
+     b"int " + b"x" * 120 + b" = 1;\n"
+     b"real short = 2;\n"),
 
     ("d", "comments_and_docs",
      [D_KW1, "-", D_DOC, "-", "-", "-", "-"], "-",
@@ -7617,6 +7668,14 @@ FIXTURES = [
      b"  'single quoted'\n"
      b"  \"double #{'nested'} quoted\"\n"),
 
+    # Word-buffer boundary: the reference collects identifiers into
+    # a 1,000-byte buffer (s[1000]).
+    ("coffeescript", "word_buffer_boundary",
+     [CS_COFFEE_KW, CS_COFFEE_KW2, "-", CS_COFFEE_GLOBAL], "-",
+     b"str" + b"i" * 1_050 + b" = 1\n"
+     b"fn" + b"f" * 120 + b" = -> 2\n"
+     b"x = 3\n"),
+
     ("coffeescript", "regex_verbose",
      [CS_COFFEE_KW, CS_COFFEE_KW2, "-", CS_COFFEE_GLOBAL], "-",
      b"pattern = /ab+c/gi\n"
@@ -7857,6 +7916,16 @@ FIXTURES = [
      b"w := abs(x);\n"
      b"v := utf8(blob);\n"),
 
+    # Word-buffer boundary: 1,000-byte identifier collection
+    # (s[1000]) in both the identifier and doxygen paths.
+    ("ecl", "word_buffer_boundary",
+     [ECL_KW, ECL_KW_SECONDARY, ECL_KW_BLOCK, ECL_KW_TYPES, ECL_KW4, ECL_KW5, ECL_KW6,
+      "-"],
+     "-",
+     b"import " + b"m" * 1_050 + b";\n"
+     b"string " + b"x" * 120 + b" = 'a';\n"
+     b"boolean short;\n"),
+
     ("ecl", "doxygen",
      [ECL_KW, ECL_KW_SECONDARY, ECL_KW_BLOCK, ECL_KW_TYPES, ECL_KW4, ECL_KW5, ECL_KW6,
       "-"],
@@ -8030,6 +8099,13 @@ FIXTURES = [
      b"'set name'\n"
      b"\"data string\"\n"
      b"plain words without commas\n"),
+
+    # Command-word boundary: the reference collects *commands into a
+    # 256-byte buffer (word[256]).
+    ("abaqus", "word_buffer_boundary", ["-", "-", "-", "-"], "-",
+     b"*" + b"c" * 300 + b", value=1\n"
+     b"*step\n"
+     b"*end step\n"),
 
     ("abaqus", "folding", ["-", "-", "-", "-"], "fold=1;fold.compact=1",
      b"** input deck\n"
@@ -8496,6 +8572,15 @@ FIXTURES = [
      b's = "unterminated\n'
      b"x = y\n"),
 
+    # Word-buffer boundary: the reference collects identifiers into
+    # a 1,000-byte buffer (identifier[1000]) and words into 100-byte
+    # buffers in the function path.
+    ("powerpro", "word_buffer_boundary",
+     [POWERPRO_KW1, POWERPRO_KW2, POWERPRO_KW3, POWERPRO_KW4], "-",
+     b"macro " + b"m" * 1_050 + b" 100\n"
+     b"endmacro\n"
+     b"rawstr = \'" + b"x" * 120 + b"\'\n"),
+
     ("powerpro", "folding",
      [POWERPRO_KW1, POWERPRO_KW2, POWERPRO_KW3, POWERPRO_KW4],
      "fold=1;fold.comment=1",
@@ -8518,6 +8603,29 @@ FIXTURES = [
 
     # ------------------------------------------------------------------
     # Clarion (clarion, clarionnocase)
+    # Numeric-constant boundary: the reference buffers the numeric
+    # constant into a 512-byte buffer (cNumericString[512]) to test for
+    # a decimal point; the point beyond byte 511 of a longer constant
+    # is cut off, so the reference styles a real constant as an
+    # integer. The word entries below pin the statement/label buffers
+    # (512) whose truncation is not observable.
+    ("clarion", "numeric_buffer_boundary",
+     [CLW_KW, CLW_COMPILER_DIRECTIVES, CLW_RUNTIME_EXPRESSIONS, CLW_BUILTIN_PROCS,
+      CLW_STRUCTS_DATATYPES, CLW_ATTRIBUTES, CLW_STANDARD_EQUATES, CLW_RESERVED_LABELS],
+     "-",
+     b"x = " + b"1" * 550 + b"." + b"5" * 50 + b"\n"
+     b"y = " + b"2" * 600 + b"\n"
+     b"z = 3.5\n"),
+
+    ("clarion", "word_buffer_boundary",
+     [CLW_KW, CLW_COMPILER_DIRECTIVES, CLW_RUNTIME_EXPRESSIONS, CLW_BUILTIN_PROCS,
+      CLW_STRUCTS_DATATYPES, CLW_ATTRIBUTES, CLW_STANDARD_EQUATES, CLW_RESERVED_LABELS],
+     "-",
+     b"  CODE\n"
+     b"  " + b"s" * 600 + b" = 1\n"
+     b"  IF " + b"w" * 120 + b" = 2\n"
+     b"  END\n"),
+
     # ------------------------------------------------------------------
     ("clarion", "basic",
      [CLW_KW, CLW_COMPILER_DIRECTIVES, CLW_RUNTIME_EXPRESSIONS, CLW_BUILTIN_PROCS,
@@ -8604,6 +8712,19 @@ FIXTURES = [
      b"    window window1\n"
      b"    end\n"
      b"  end\n"),
+
+    # --- Progress / ABL (abl) ---
+
+    # Word-buffer boundary (and the first fixture group for the
+    # lexer): the reference collects identifiers into a 1,000-byte
+    # buffer (s[1000]); keywords from the corpus SciTE.properties.
+    ("abl", "word_buffer_boundary",
+     ["as define display message name object progress run using variable visible",
+      "-", "-", "-"],
+     "-",
+     b"define variable " + b"m" * 1_050 + b" as integer no-undo.\n"
+     b"define variable " + b"x" * 120 + b" as character.\n"
+     b"message \"hi\".\n"),
 
     # --- Visual Prolog (visualprolog) ---
 
@@ -9724,6 +9845,17 @@ FIXTURES = [
      b"class Calculations {\n"
      b"\tmethod TOP($/) { }\n"
      b"}\n"),
+
+    # Word-buffer boundary: the reference collects words into
+    # 100-byte buffers (s[100]) but skips by the true word length, so
+    # truncation cannot reach the styling (the audit's evidence).
+    ("raku", "word_buffer_boundary",
+     [RAKU_KW, RAKU_FUNCTIONS, RAKU_TYPES_BASIC, RAKU_TYPES_COMPOSITE,
+      RAKU_TYPES_DOMAIN, RAKU_TYPES_EXCEPTIONS, RAKU_ADVERBS],
+     "-",
+     b"my " + b"\x24" + b"l" * 150 + b" = 1;\n"
+     b"my " + b"w" * 120 + b" = 2;\n"
+     b"my short = 3;\n"),
 
     ("raku", "quoting",
      [RAKU_KW, RAKU_FUNCTIONS, RAKU_TYPES_BASIC, RAKU_TYPES_COMPOSITE,

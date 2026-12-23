@@ -268,3 +268,120 @@ fn parse_expected(content: &str) -> Vec<i32> {
     }
     panic!("no style line in fixture expected file");
 }
+
+#[test]
+fn tex_interface_marker_found_in_refined_mode() {
+    // L4 (interface-detection line): the reference reads the first
+    // line into a 1,024-byte buffer, so a late `interface=` marker is
+    // cut off and the whole document styles with the default
+    // interface's keyword set (pinned by `tex_interface_boundary`).
+    // Refined reads the whole line and honours the marker.
+    let mut text = vec![b'%'];
+    text.extend(std::iter::repeat_n(b'p', 1_100));
+    text.extend_from_slice(b" interface=nl\n");
+    text.extend_from_slice(b"\\hoofdstuk{Titel}\n");
+    text.extend_from_slice(b"\\section{Sub}\n");
+
+    let mut classic = notepadrust_syntax::create_lexer("tex").unwrap();
+    let _ = classic.word_list_set(0, b"section chapter");
+    let _ = classic.word_list_set(1, b"hoofdstuk inwerp");
+    let classic_styles = styles_of(classic.as_mut(), &text);
+    let hoofdstuk = text.windows(10).position(|w| w == b"\\hoofdstuk").unwrap();
+    assert_eq!(
+        classic_styles[hoofdstuk] as i32, SCE_TEX_TEXT,
+        "classic misses the late marker: \\hoofdstuk is not a keyword"
+    );
+
+    let mut refined = notepadrust_syntax::create_lexer_refined("tex").unwrap();
+    let _ = refined.word_list_set(0, b"section chapter");
+    let _ = refined.word_list_set(1, b"hoofdstuk inwerp");
+    let refined_styles = styles_of(refined.as_mut(), &text);
+    for (i, style) in refined_styles
+        .iter()
+        .enumerate()
+        .take(hoofdstuk + 10)
+        .skip(hoofdstuk)
+    {
+        assert_eq!(
+            i32::from(*style),
+            SCE_TEX_COMMAND,
+            "refined honours the late interface=nl marker (byte {i})"
+        );
+    }
+    // The flip is real: the two modes disagree on the same bytes.
+    assert_ne!(classic_styles[hoofdstuk], refined_styles[hoofdstuk]);
+}
+
+#[test]
+fn metapost_interface_marker_found_in_refined_mode() {
+    // Same clamp class: a late `interface=metafun` selects the second
+    // keyword list in refined mode; classic keeps interface 1 (whose
+    // secondary list IS the primary), so `loadmodule` stays plain text.
+    let mut text = vec![b'%'];
+    text.extend(std::iter::repeat_n(b'p', 1_100));
+    text.extend_from_slice(b" interface=metafun\n");
+    text.extend_from_slice(b"def f = 3; enddef;\n");
+    text.extend_from_slice(b"loadmodule report;\n");
+
+    let mut classic = notepadrust_syntax::create_lexer("metapost").unwrap();
+    let _ = classic.word_list_set(0, b"begingroup end def vardef");
+    let _ = classic.word_list_set(1, b"loadmodule report");
+    let classic_styles = styles_of(classic.as_mut(), &text);
+    let loadmodule = text.windows(10).position(|w| w == b"loadmodule").unwrap();
+    assert_eq!(classic_styles[loadmodule] as i32, SCE_METAPOST_TEXT);
+
+    let mut refined = notepadrust_syntax::create_lexer_refined("metapost").unwrap();
+    let _ = refined.word_list_set(0, b"begingroup end def vardef");
+    let _ = refined.word_list_set(1, b"loadmodule report");
+    let refined_styles = styles_of(refined.as_mut(), &text);
+    for (i, style) in refined_styles
+        .iter()
+        .enumerate()
+        .take(loadmodule + 10)
+        .skip(loadmodule)
+    {
+        assert_eq!(
+            i32::from(*style),
+            SCE_METAPOST_EXTRA,
+            "refined selects the metafun list (byte {i})"
+        );
+    }
+    assert_ne!(classic_styles[loadmodule], refined_styles[loadmodule]);
+}
+
+#[test]
+fn clarion_late_decimal_point_seen_in_refined_mode() {
+    // L4 (numeric-constant buffer): the reference buffers the constant
+    // into 512 bytes, so a decimal point past byte 511 is cut off and
+    // a long real constant styles as an integer (pinned by
+    // `clarion_numeric_buffer_boundary`). Refined sees the late point.
+    let mut text: Vec<u8> = b"x = ".to_vec();
+    text.extend(std::iter::repeat_n(b'1', 550));
+    text.push(b'.');
+    text.extend(std::iter::repeat_n(b'5', 50));
+    text.push(b'\n');
+    text.extend_from_slice(b"z = 3.5\n");
+
+    let mut classic = notepadrust_syntax::create_lexer("clarion").unwrap();
+    let classic_styles = styles_of(classic.as_mut(), &text);
+    assert_eq!(
+        classic_styles[4] as i32, SCE_CLW_INTEGER_CONSTANT,
+        "classic truncates: the long real constant styles as integer"
+    );
+    let z = text.windows(3).position(|w| w == b"3.5").unwrap();
+    assert_eq!(
+        classic_styles[z] as i32, SCE_CLW_REAL_CONSTANT,
+        "the short 3.5 constant is real in classic (the point is in range)"
+    );
+
+    let mut refined = notepadrust_syntax::create_lexer_refined("clarion").unwrap();
+    let refined_styles = styles_of(refined.as_mut(), &text);
+    for (i, style) in refined_styles.iter().enumerate().take(4 + 600).skip(4) {
+        assert_eq!(
+            i32::from(*style),
+            SCE_CLW_REAL_CONSTANT,
+            "refined styles the whole long constant as real (byte {i})"
+        );
+    }
+    assert_ne!(classic_styles[4], refined_styles[4]);
+}
