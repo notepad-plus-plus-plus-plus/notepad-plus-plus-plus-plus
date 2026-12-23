@@ -12834,8 +12834,12 @@ section("Backup"),
                 .gap_2()
                 .text_size(px(13.))
                 .child(div().font_weight(FontWeight::MEDIUM).child(format!(
-                    "{APP_NAME} {}",
-                    env!("CARGO_PKG_VERSION")
+                    "{APP_NAME} {} ({})",
+                    env!("CARGO_PKG_VERSION"),
+                    match npp_updater::current_build_identity().kind {
+                        npp_updater::BuildKind::Official => "official build",
+                        npp_updater::BuildKind::Development => "development build",
+                    }
                 )))
                 .child(div().child("An independent, native Rust text editor."))
                 .child(div().child(format!(
