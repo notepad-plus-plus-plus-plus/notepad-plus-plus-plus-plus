@@ -1,19 +1,46 @@
 # The mastery roadmap: making Syntax the strongest lexical-analysis library
 
-Status: **adopted programme of record** (2026-12). This document is the
-strategic roadmap for Syntax (`notepadrust-syntax`): what "the strongest
-lexical analysis and syntax-highlighting library" means, measured; how the
-reference library compares against ours, class by class and file by file;
-the final architecture we are building toward; and the phased work
-programme that gets us there.
+Status: **adopted programme of record** (2026-12, unified edition). This
+document is the strategic roadmap for Syntax (`notepadrust-syntax`):
+what "the strongest lexical analysis and syntax-highlighting library"
+means, measured; how the reference compares against ours, class by class
+and file by file; the final architecture we are building toward; and
+the phased work programme that gets us there.
+
+Two reference inspections back this document, both performed against
+source trees at the operator's archive: **Lexilla 5.6.0** (the direct
+behavioural reference for this library: 125 lexer files / 139 registered
+modules, 33 lexlib support files, its test system and protocol) and
+**Scintilla 5.7.0** (`rel-5-7-0`, hg `d514f026a734`, released 2026-12-04:
+the editor Lexilla was extracted from — 74 core files, 40,020 lines in
+`src/`, plus platforms, docs, and its test suite), inspected because it
+is the library the project followed to maturity and because its design
+defines the host contract our engine must exceed. Every file of both
+references has a disposition in this document (their catalogue in §3,
+Scintilla's 74-file map in Appendix A).
+
+The programme has **two tracks with one floor**. The **1.0 track**
+(Phases 0–9) completes the strongest possible *classic-architecture*
+lexer library: full catalogue, measured head-to-head performance,
+quirk-freedom within the frozen protocol, property-proven stability,
+portability to `no_std`/WASM, and the documentation discipline of a
+first-party product. The **2.0 track** (Phases 10–14, the ENGINE-2
+architecture of §7.7) supersedes the classic *model itself* — span
+styling with unbounded style IDs, typed checkpoint state, restart at any
+position with convergence detection, budgeted host-scheduled lexing,
+transactional deltas, typed fold trees, lexer composition, and a
+declarative PatternLexer — because "strongest" must eventually mean
+structurally beyond what the reference protocol can express. The classic
+engine is the compatibility floor and the differential oracle for every
+step of the 2.0 track: **the floor never drops.**
 
 The goal is **not** to become a 1:1 replica of the reference — its bugs
 and quirks are its own. The goal is to beat it in every corner:
 everything it does correctly, we match byte-for-byte and prove with a
 pinned oracle; everything it does wrong, we either make structurally
 impossible, inherited fixed, test against, or fix outright in an
-opt-in refined mode. Nothing new we build may introduce a quirk of our
-own.
+opt-in refined mode or the 2.0 engine. Nothing new we build may
+introduce a quirk of our own.
 
 Everything asserted here is either verified against source (named files,
 the vendored reference tree, or the compiled-reference fixture oracle)
@@ -41,13 +68,17 @@ harness:
 | 9 | Portability | Self-contained build with **no** peer-project headers; `no_std` + `alloc` engine and a WASM build (Phase 7); pure Rust, zero third-party runtime dependencies |
 | 10 | Honesty and maintainability | Provenance recorded for every data table and vendored artifact; per-lexer documentation generated from the code that ships; measured claims only; this roadmap's scoreboard kept current |
 
-Scope boundary: Syntax is a byte-oriented, single-pass, incremental
-lexer library — the classic lexer-library role. It is not a GUI editing
-engine (that is Edit's role, reached through the `LexerInstance`
-contract), not a tree-sitter-class incremental parser, and not a syntax
-validator. "Strongest" means: the best implementation of lexical
-styling and folding for editing hosts — correct, stable, safe, fast,
-embeddable everywhere, and honest about what it claims.
+Scope boundary: for the 1.0 track Syntax is a byte-oriented,
+single-pass, incremental lexer library — the classic lexer-library
+role. It is not a GUI editing engine (that is Edit's role, reached
+through the `LexerInstance` contract), not a tree-sitter-class
+incremental parser, and not a syntax validator. The 2.0 track (§7.7)
+supersedes the *byte-oriented* and *single-pass* descriptors — span
+styling, typed state, convergence — while remaining a lexer library,
+not a GUI engine, not a full parser, and not a validator. "Strongest"
+means: the best implementation of lexical styling and folding for
+editing hosts — correct, stable, safe, fast, embeddable everywhere, and
+honest about what it claims.
 
 ---
 
@@ -80,6 +111,104 @@ ships in a built library (`PROVENANCE.md`). This roadmap names the
 reference freely because it is a private engineering document; the
 public README keeps the first-party identity the ecosystem contract
 requires.
+
+### 2.1 The wider reference: Scintilla 5.7.0, the editor behind the library
+
+Scintilla is the whole editor component Lexilla was carved out of:
+74 core files (40,020 lines) in three layers. The facts that matter
+to this library's design, all verified against source:
+
+- **Data structures** — `CellBuffer` is a gap buffer plus a parallel
+  `SplitVector<char> style` holding **one style byte per character
+  byte**; undo saves "only the characters - not the formatting"
+  (CellBuffer.cxx:531); `PerLine` keeps fold levels as plain
+  `SplitVector<int>` and lexer line states as single `int` per line.
+- **Document** — styling is a pull protocol over an `endStyled`
+  watermark that edits clamp backward; re-lex restarts at
+  `LineStartPosition(GetEndStyled())` and is seeded by exactly **one
+  byte**: `styleStart = StyleAt(start-1)` (Document.cxx:76–102). A
+  `performingStyle` flag guards reentrancy because folding itself can
+  trigger styling of child lines.
+- **View stack** — `Editor` (9,155 lines, ~470 SCI messages),
+  `ScintillaBase` (the lexer bridge via `LexState`),
+  `EditView`/`MarginView`/`PositionCache` (rendering), `ViewStyle`
+  (`basicStyleSize = 256` — the style byte is the hard ceiling;
+  "extended styles" above 255 exist only as offset channels for
+  margin/annotation text), `ContractionState` (fold *visibility*, view
+  state — correctly separated from levels).
+- **The decisive fact** — the only lexer-coupled object in the entire
+  view stack is `LexState`. Everything downstream consumes four flat
+  products: a style byte per position, an `int` level per line, an
+  `int` state per line, and marker/indicator/annotation overlays. A
+  host producing better versions of those products — plus deltas —
+  replaces Scintilla's whole styling pipeline without touching
+  rendering. That is exactly the 2.0 track's premise, and the Edit
+  contracts of §11 are the other half.
+
+The full 74-file disposition map (every Scintilla source file → ours /
+ENGINE-2 / Edit / application) is Appendix A.
+
+### 2.2 The references' verification story, quantified
+
+Direct inspection of both trees; this is the baseline the whole
+programme is measured against:
+
+- **Scintilla has no CI at all** — no workflow files of any kind; its
+  tests run only on developer machines. ~53 headless Catch2 unit
+  cases (~2,000 assertions) over internal data structures (no
+  styling, no editor, no lexers); 256 functional `unittest` methods
+  that drive the real Windows DLL through a **live GUI window**
+  (Windows-only, never automated); 9 performance tests that print
+  timings with zero thresholds; 12 Win32 marshalling tests (the only
+  DBCS text assertions in either project, at the API layer).
+- **Lexilla** runs CI on three OSes with the strongest verification in
+  the ecosystem: 11 lexlib unit cases plus `TestLexers` — 231 example
+  documents with `.styled`/`.folded` goldens covering **62 of 139
+  lexer names (45%)**, whole-file vs per-line and LF-vs-CRLF
+  self-consistency, ILexer5 contract checks, and a metadata golden.
+- **65 of 125 reference lexer files have zero example tests**,
+  including LexHaskell, LexLisp, all three LexBasic variants,
+  LexHex, LexEiffel, LexTeX; untested sibling modules exist even in
+  covered files (`xml`, `phpscript`, `cppnocase`).
+- **Tested nowhere in either project**: incremental re-lex after
+  edits or undo/redo, DBCS lexing (their `TestDocument` hardcodes
+  UTF-8 and carries a literal `// TODO: invalid UTF-8`), invalid
+  UTF-8 lexing, folding after edits, fold-contraction behaviour,
+  bidirectional text, IME composition, rendering/layout, performance
+  thresholds, fuzzing, threading.
+
+We already run the reference corpus × 3 modes, 554 compiled-reference
+fixture documents (1,109 committed style/level files), metadata
+conformance, an ABI battery plus an **independent** C++ host on Linux
+and Windows, and benchmarks with artifacts — strictly stronger than
+either project today, with the open items (fuzzing, generated-input
+properties) scheduled in Phases 4 and 14.
+
+### 2.3 Scintilla's documented hard limits — the numbers this library removes
+
+| Limit | Value (source) | Ours (1.0 → 2.0) |
+| --- | --- | --- |
+| Styles | 256 (byte 0–255), predefined 32–39, extended styles via offsets above 255, substyles contiguous & freed only all-at-once | 0–255 classic (frozen) → unbounded `u32` over spans (ENGINE-2) |
+| Indicators / markers / margins / keyword lists | 44 / 32 / 5 / 9 | host-side (Edit) — 2.0 span payload removes the byte coupling |
+| Fold levels | 12-bit number (max 4095) + 2 flag bits per line `int` | classic ints frozen → typed fold tree, unbounded depth |
+| Positions | bytes; 2 GB default document ceiling; `SCI_POSITIONRELATIVE` past end returns magic `0` | byte API frozen for hosts; ENGINE-2 maps char↔byte, `usize` internally |
+| Invalid UTF-8 | `0xDC80+byte` sentinels, "not valid Unicode code points" | ENGINE-2: typed `Invalid(byte)` tokens; DBCS converted at the boundary |
+| Configuration | string bags; keys where "extra spaces … are significant"; keyword semantics "entirely up to the lexer"; property discovery = "searching the source code" | 1.0: schema conformance grows per phase; 2.0: typed, validated, introspectable, errors-not-drops |
+| Undo & derived state | "Styling information is not stored in undo actions" (Design.html); undo collects "until memory runs out" | 1.0: out of scope (Edit); 2.0: engine emits transactional deltas for the host to fold in |
+| Threading | instances on different threads "should be avoided" (official guidance) | 1.0: `OnceLock` init, `Send` instances; 2.0: pure `&self`, `Send + Sync`, zero locks |
+| Line height | uniform, from the tallest style ("for performance") | view-side; noted for Edit/app coordination (§11) |
+
+### 2.4 Their own acknowledged gaps (ScintillaToDo, unfixed at 5.7.0)
+
+Quoted: "good folding for languages that inherited poor folding from
+another language's folding code"; "simple pattern based styling";
+height lines "based upon tallest text"; "composition of lexing for
+mixed languages … by combining lexers"; "stream folding which could be
+used to fold up the contents of HTML elements". The first, second,
+fourth and fifth are lexer-engine items — delivered by Phases 12–13
+(fold model, composition, PatternLexer). The third is a view-layer
+restriction (§11 coordination). Nothing on their "unlikely to do" list
+is worth wanting.
 
 ---
 
@@ -258,6 +387,36 @@ bulk-suppressed static analysis; the factory trap; and the `bib`
 over-read — which is why Phase 1 ships a first-party implementation
 instead of waiting for upstream.
 
+### 4.1 The editor-layer classes — Scintilla's 27-year history, and what we do about each
+
+The table above covers the *lexer-layer* record. Scintilla's own
+release history (1999–2026) adds fifteen recurring *editor-layer*
+classes. They are listed here because they define what the strongest
+lexical engine must give its host: several are fixed inside our
+architecture, the rest are Edit/application fixes our contracts must
+make possible (§11). Representative evidence is from
+`doc/ScintillaHistory.html`; every root cause was verified against the
+5.7.0 source where cited.
+
+| # | Class (representative cases) | Root cause | Disposition |
+| --- | --- | --- | --- |
+| 1 | Fold-state corruption near folds (1.39→3.7.3, recurring 15 years; "text irretrievably hidden") | levels (document) and contraction (view) reconciled by hand after edits | 2.0 fold tree derived purely from spans; visibility is host state over an immutable tree (Phase 12) |
+| 2 | Per-lexer folding bugs (Fortran features removed over bugs, VHDL hang, JSON resume, Matlab rewrites) | hand-written folders, no fold tests | declarative fold configs + shared derivation (Phase 12); classic folders remain as shims |
+| 3 | UTF-8/DBCS byte-vs-character bugs (27 years of them) | raw byte array; each consumer decodes defensively | ENGINE-2: one validated UTF-8 decoding layer, typed invalid bytes, DBCS converted at boundary (Phases 10–11) |
+| 4 | IME composition bugs (104 mentions; indicator slots 32–35 reserved for IME) | composition foreign to insert/undo model | Edit-side (§11): tentative transactions over our snapshot API |
+| 5 | Undo coalescing + non-transactional derived state ("Fix lexing after undo at end of document" 5.5.9; 5.4.2→5.4.3 one-release regression) | "only the characters - not the formatting" | 2.0: engine returns per-edit deltas; host folds them into undo (Phases 10–11 + §11 contract) |
+| 6 | Style staleness / incremental edge cases (3.5.0, 3.6.7, the 1024-char styling bug 4.2.2) | watermark + line-restart + hidden lexer-object state | typed full checkpoint state, restart anywhere, convergence detection (Phase 10; property suite both modes) |
+| 7 | 8-bit style ceiling + substyle/offset history | style byte per character is the storage atom | ENGINE-2 spans, `u32` IDs (Phase 10); classic bytes frozen |
+| 8 | Rectangular selection / virtual space (six-at-once 2.02; still fixing in 5.7.0) | selection modeled as (anchor, caret) pairs | Edit-side (§11): geometric selection; we provide char positions |
+| 9 | Line ends (CRLF two bytes, styles mismatch across it 4.3.3; ConverEOLS regression 5.6.1) | raw CR/LF bytes; per-lexer line-end opt-ins | 2.0: line breaks are line-index facts; spans never straddle a CR/LF split (Phase 11 line-end matrix) |
+| 10 | Large docs / long lines (64K and 8000-char line crashes; 2 GB ceiling; "GETSTYLEDTEXT not safe for huge documents") | monolithic buffer + per-byte styling + sync styling | 2.0: `usize` positions, spans, budgeted resumable lexing (Phase 10 gates) |
+| 11 | Threading races (their own new feature raced in 5.6.4→5.6.6; "should be avoided") | shared mutable state | 1.0: race-free init, `Send`; 2.0: pure `&self`, `Send + Sync`, zero locks; race-detector suite in CI (Phase 14) |
+| 12 | Platform drift (D2D DBCS broken for years 3.3.1–3.3.2; a11y crashes) | every port re-implements the text stack | library has no platform code at all; ABI is pure C; independent host on 3 OSes (Phases 7, 14) |
+| 13 | Configuration strings (renamed properties; silent drops; source-code search as discovery) | untyped string bags, no schema | 1.0: schema conformance grows; 2.0: typed validated introspectable config, errors-not-drops (Phase 10) |
+| 14 | Annotation/marker/indicator bookkeeping (annotations deleted on wrong line 3.4.0; indicator hang 3.2.3) | line-attached metadata vs shifting line arrays | engine never owns line-attached metadata; decorations are span-derived; markers/annotations are host data (§11) |
+| 15 | Bidirectional text (still "experimental and incomplete" after 5 years) | geometry assumes x = Σ preceding widths | app/Edit-side; our spans expose run boundaries (and directional payload where the language defines it) for a bidi-aware layout (§11) |
+| — | **Meta: memory safety** (168+ crash-fix entries) | C++ with manual lifetime management | already impossible by construction here — `#![forbid(unsafe_code)]` engine, unsafe confined to the audited ABI crate; fuzzed in Phases 4/14 |
+
 ---
 
 ## 5. Capability matrix — Syntax today vs the reference 5.6.0
@@ -340,7 +499,7 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable.
 
 ---
 
-## 7. The final architecture — Syntax 1.0
+## 7. The final architectures — the two-mode classic engine (1.0) and the ENGINE-2 track (2.0)
 
 Design goals, in order: (1) never break the frozen compatibility
 surface (byte-exact classic mode, the 8 symbols, the 28-slot vtable,
@@ -348,7 +507,9 @@ surface (byte-exact classic mode, the 8 symbols, the 28-slot vtable,
 (2) make the refined path measurably the best lexer engine available;
 (3) keep the engine zero-dependency, safe, deterministic, stable;
 (4) make the library first-class in the wider host ecosystem (Rust, C,
-Edit, embedded, WASM).
+Edit, embedded, WASM); (5) with ENGINE-2 (§7.7), supersede the classic
+*model* itself while the classic engine stays the frozen floor and the
+differential oracle.
 
 ### 7.1 The engine, layer by layer
 
@@ -460,6 +621,121 @@ bounded by O(document + keyword lists). The vendored corpus keeps the
 reference licence, stays byte-exact and test-only. Every generated
 artifact's generator is committed with its provenance.
 
+### 7.7 The 2.0 engine track — ENGINE-2
+
+The one-sentence model:
+
+> The engine becomes a **pure function** — `(text snapshot,
+> configuration, checkpoint states, range, budget) → (style spans, fold
+> tree, updated checkpoints, deltas)` — with typed state, unbounded
+> styles, and convergence detection; the classic engine remains the
+> compatibility floor and the differential oracle.
+
+Twelve structural pillars, each naming the reference weakness it
+removes (taxonomy §4/§4.1, limits §2.3):
+
+1. **Span styling, unbounded style IDs.** `u32` style IDs over
+   run-length spans; point query O(log n), range read O(k + log n),
+   bulk append mirroring the classic path's complexity. The 256-style
+   ceiling, substyle contiguity, and extended-style offsets all die;
+   style-byte materialization exists only at compatibility boundaries
+   and is measured.
+2. **Typed checkpoint state.** Every lexer declares its state type
+   (`Clone + PartialEq + Serialize + Send + 'static`), stored sparsely
+   at checkpoints — `SparseState` generalized. Deep states (cpp
+   inactive-code tracking, LaTeX nesting, HTML context stacks) become
+   fully captured and host-persistable as versioned blobs.
+3. **Restart at any checkpoint.** No watermark protocol exposed to
+   hosts; no line-start-only restarts. Line-anchored states remain
+   available as a compatibility mode.
+4. **Convergence detection.** Because states are comparable,
+   incremental re-lex stops at the first downstream checkpoint whose
+   state matches the stored one and declares the remainder unchanged.
+   No classic engine can express this; it is the largest
+   incremental-work win available.
+5. **Pure engine, host-scheduled.** `&self`, `Send + Sync`, no locks;
+   lexing takes a **budget** (deadline/cancellation token checked at
+   safe boundaries) and returns resumable progress. Hosts schedule —
+   UI slices, viewport-first, background threads — and the "should be
+   avoided" thread guidance becomes meaningless.
+6. **Transactional deltas.** Every call returns exact deltas (span
+   diffs, fold diffs, checkpoint updates) so the host can mirror and
+   fold them into undo — the fix for the reference's own admission
+   that styling is not stored in undo actions.
+7. **Typed fold trees + declarative folding.** A tree of regions
+   (start, end, kind, label), unbounded depth, whitespace/header as
+   data not bits; declarative fold configurations replace per-lexer
+   folklore; stream folds (their ToDo: HTML element contents) fall
+   out of region ranges; a shim reproduces classic SC_FOLDLEVEL ints
+   exactly.
+8. **Schema-validated configuration.** Typed descriptors (name, type,
+   default, range, description) published by every lexer; unknown or
+   invalid settings produce errors, never silent drops; keyword sets
+   get declared names and semantics.
+9. **UTF-8 core, typed invalidity.** Validated UTF-8 over a
+   character-stream API; invalid bytes are `Invalid(byte)` tokens, not
+   sentinel codepoints; DBCS documents convert at the boundary
+   (EncodeDetect); char↔byte position mapping for hosts.
+10. **Lexer composition.** Embedded languages become first-class
+    range delegations with composite state — the fix for the
+    HTML mega-lexer where five languages live in one file and
+    keyword sets are positional folklore.
+11. **Declarative PatternLexer.** A rules engine for config formats
+    and simple languages, authorable **without Rust** as data —
+    their ToDo's "simple pattern based styling", plus the
+    user-defined-language capability Notepad++ bolted on at app
+    level. New languages ship as data (Phase 13's declarative route).
+12. **Verification supremacy.** Born with the harness: differential
+    vs classic + compiled reference, incremental property suites
+    (any edit sequence → re-lex == from-scratch), invalid-input
+    corpora, fold invariants, perf gates, fuzz (Phase 14).
+
+The interface sketch (design targets, not final signatures):
+
+```rust
+pub trait SourceText {                 // host's immutable view
+    fn len_bytes(&self) -> usize;
+    fn slice_bytes(&self, range: Range<usize>) -> &[u8];  // validated UTF-8
+    fn line_span(&self, line: usize) -> Range<usize>;
+    fn line_count(&self) -> usize;
+    fn position_map(&self) -> &dyn PositionMap;          // char<->byte
+}
+
+pub trait StyleSink {                  // spans, never per-byte
+    fn style(&mut self, range: Range<usize>, style: StyleId);       // StyleId = u32
+    fn fold(&mut self, region: FoldRegion);
+    fn decoration(&mut self, kind: DecorationKind, range: Range<usize>, value: u32);
+}
+
+pub trait Lexer2: Send + Sync {
+    fn id(&self) -> &'static str;
+    fn config_schema(&self) -> &'static ConfigSchema;
+    fn lex(&self, text: &dyn SourceText, range: Range<usize>,
+           seed: &LexStateBlob, sink: &mut dyn StyleSink,
+           budget: &mut Budget) -> Step<LexProgress>;
+    fn decode_state(&self, blob: &LexStateBlob) -> Box<dyn AnyState>;
+}
+```
+
+Design rules: object-safe by default (catalogue over `dyn Lexer2`);
+states are erased-but-typed versioned blobs; every public type
+`Send + Sync`; budget checks at every buffer refill and line boundary.
+
+**Compatibility strategy — the floor never drops.** The classic engine
+stays authoritative for parity forever; a lexer moves to ENGINE-2 only
+when its implementation passes the full differential suite (v2 ==
+classic == compiled reference on its fixtures and corpus documents)
+plus the incremental property suite; `style_byte_at`/`fold_level_ints`
+shims materialize v2 spans into classic formats for Lexilla-ABI hosts
+and Edit's current API, with the cost measured; upstream Lexilla
+releases absorb into classic first via the regen tools, then v2 picks
+them up differentially.
+
+**Crate layout addition:** `crates/syntax-engine` (zero-dependency,
+`#![forbid(unsafe_code)]`) carries the v2 core; the catalogue facade
+routes v2-first with classic fallback per name. Nothing ever leaves
+the catalogue.
+
 ---
 
 ## 8. The work programme
@@ -472,10 +748,11 @@ relevant), the cabi build, and — where the phase touches behaviour —
 the differential/corpus/metadata suites green and byte-unchanged unless
 the phase says otherwise. "Closes" tags reference §6.2.
 
-**Status (2026-12-23):** this roadmap adopted; no phase landed yet.
-Baseline verification recorded: fmt/clippy/workspace tests (73 tests
-incl. the `edit` feature integration) and the cabi build all green on
-the current tree.
+**Status (2026-12-23, unified edition):** this roadmap adopted
+(including the ENGINE-2 track); no phase landed yet. Baseline
+verification recorded: fmt/clippy/workspace tests (76 tests default,
+81 with the `edit` feature) and the cabi build all green on the
+current tree.
 
 ### Phase 0 — hygiene and baselines (immediate; closes #2, #3, #4)
 
@@ -552,7 +829,7 @@ stability property holds for classic **and** refined.
 | --- | --- |
 | Policy first | Default builds keep the exact reference catalogue (139) — the observable contract. New first-party lexers ship behind an opt-in `extended` feature (Rust API); exclusion from the frozen C ABI catalogue is a documented decision revisited only with an additive v2 |
 | ID and style allocation | First-party `SCLEX_*` ids from a documented high range (reference's highest is 142; we allocate from 200 upward and record the policy); each new lexer owns its own style byte space, metadata, and docs |
-| Candidate set (gated on demand + corpus) | Swift, Kotlin, Dockerfile, HCL/Terraform, Groovy — headline languages the reference cannot highlight at all; each must clear the same evidence bar as a ported lexer: corpus, hand-verified fixtures, folding, metadata, benchmark case, per-lexer docs |
+| Candidate set (gated on demand + corpus) | Swift, Kotlin, Dockerfile, HCL/Terraform, Groovy — headline languages the reference cannot highlight at all; each must clear the same evidence bar as a ported lexer: corpus, hand-verified fixtures, folding, metadata, benchmark case, per-lexer docs. Languages may also arrive as **data** through the Phase-13 PatternLexer once that engine exists — same evidence bar either way |
 | Re-baselining policy | The pin is 5.6.0. If the reference ships a 6.x, re-baselining is a deliberate, fixture-regenerating event with its own changelog entry — never silent drift |
 
 Acceptance: `extended` builds with new lexers at the ported-lexer
@@ -601,6 +878,100 @@ claims traceable to committed artifacts.
 | Final campaign | Extended fuzz + soak; full head-to-head; stability suite over the complete corpus; coverage report |
 | Scoreboard refresh | §5/§6 of this document updated with final numbers — where we lead, where we tie, and the honest story for anything left |
 | Release | CHANGELOG, tagged 1.0.0, suites re-verified one final time against the pinned reference |
+
+### Part B — the 2.0 programme (Phases 10–14, ENGINE-2)
+
+Each phase ends with the full 1.0 gate discipline plus its own gate
+below. The classic floor is never modified by 2.0 work — divergence is
+added, not substituted.
+
+### Phase 10 — ENGINE-2 core *(closes 2.0 pillars 1–6, 8, 9, 12)*
+
+| Task | Detail |
+| --- | --- |
+| `crates/syntax-engine` | `SourceText`/`PositionMap`, `StyleSink`, span store (point/range/bulk), typed state blobs + checkpoint index, budget/cancellation, fold-tree data model + derivation skeleton, config schema types — zero dependencies, `#![forbid(unsafe_code)]` |
+| Incremental engine | seed → lex range → progress + delta, with convergence detection and delta determinism |
+| Pilot bindings | `null`, `errorlist` (stateless), `bash` (simple states), `cpp` (deep states + substyles) via a classic-bridge reusing existing lexer bodies for validation |
+| Property harness | randomized edit sequences (seeded, ≥10k per pilot): incremental re-lex == from-scratch, including convergence cutoffs |
+
+Acceptance: pilot property suite green; span-store complexity asserted
+in benches (O(log n) point, O(k + log n) range); budget interruption at
+any boundary resumes exactly; 10,000-style round-trip test; no
+dependency added; all classic suites byte-unchanged.
+
+### Phase 11 — priority languages on ENGINE-2
+
+Migrate with typed states, in the order users edit: `cpp`
+(+`cppnocase`), `python`, `rust`, `json`, `yaml`, `toml`, `markdown`,
+`sql`, `bash` (full), `html`/`xml` structure (composition completes in
+Phase 13), `css`, JavaScript-in-HTML, `diff`, `props`, `makefile`. Each
+ships: config schema, declarative fold config, DBCS round-trip
+(boundary conversion), invalid-UTF-8 corpus, line-end matrix
+(LF/CRLF/CR/NEL/LS/PS). Edit adapter v2 prototype fed by spans.
+
+Acceptance: ≥15 priority names on ENGINE-2, each passing differential
+parity (v2 == classic == compiled reference on its fixtures + corpus
+docs), the incremental property suite, DBCS and invalid-input corpora,
+fold invariants; v2-vs-classic benchmarks side by side, no whole-document
+regression beyond the documented noise band.
+
+### Phase 12 — breadth migration + fold model v2
+
+Mechanical state-extraction tooling in `tools/` (parse classic
+line-state usage → emit typed state enums + checkpoint glue), batches
+of ~20 lexers through Phase-11-scale checks; holdouts stay on classic
+and are listed. Full declarative fold configuration; fold-tree
+derivation with kinds and labels; **stream folds** with the
+HTML-element demo; classic-level shim byte-exact against classic
+folders; repair of the known-bad folders (Fortran do-labels — features
+upstream removed over bugs; VHDL; Matlab; SQL variants) with proper
+models, differentially validated where the reference was correct and
+documented where we deliberately diverge from a bug. Closes their ToDo
+items on folding.
+
+Acceptance: ≥80% of the 139 names ENGINE-2-served with all checks,
+100% still served via routing, zero fixture regressions across the
+full suite; fold invariants (nesting validity, edit-consistency) on
+all v2 lexers; shim conformance on all fixtures; holdout list
+published in the phase log.
+
+### Phase 13 — composition, PatternLexer, and languages beyond the reference
+
+`CompositeLexer` (range delegation, composite state); hypertext
+rebuilt as html + js + css + php composition, differentially validated
+against the classic mega-lexer; `PatternLexer` engine + declarative
+format + validation; new languages shipped as **data** through it.
+Unified with the Phase-5 `extended` catalogue: both routes (code-based
+first-party lexers and declarative PatternLexer configs) clear the
+same evidence bar — corpus, hand-verified fixtures, folding, metadata,
+benchmark case, per-lexer docs. Verified-absent-from-the-reference
+candidates for the declarative route: `graphql`, `hcl`/`terraform`,
+`just`, `protobuf`, `thrift`; code-route candidates per Phase 5
+(Swift, Kotlin, Dockerfile, Groovy, HCL via either route). User-defined
+language authoring documented. Closes their ToDo items on pattern
+styling and composition.
+
+Acceptance: composite hypertext parity suite byte-exact vs classic on
+its corpus + fixtures; ≥3 new languages shipped with full evidence;
+PatternLexer configs validated against their schema at load.
+
+### Phase 14 — interop hardening, peak verification, 2.0
+
+v2 C ABI (versioned, additive — frozen the way v1 is); macOS CI
+mirroring the Linux job; machine-readable style/config metadata for
+100% of the catalogue; state-blob stability tests; seeded differential
+fuzz campaign (v2 vs classic vs compiled reference on generated
+corpora; time-budgeted in CI, on-demand long runs documented);
+multi-threaded whole-catalogue test under race detection;
+variance-aware perf gates (in-run medians; flag only beyond the
+documented runner band, with a re-run protocol); API stability
+charter; **2.0** tagged. Closes every open item in §2.2's
+"tested nowhere" list.
+
+Acceptance: three-platform CI green including ABI conformance; fuzz
+campaign clean over the documented budget; race-detector suite green;
+metadata conformance 100%; the §12.2 ledger audited row by row from
+CI artifacts.
 
 ---
 
@@ -672,7 +1043,50 @@ constraints):**
 
 ---
 
-## 11. Definition of done — the "strongest" bar
+## 11. Ecosystem coordination — Edit and the application
+
+We are the lexical engine; the fixes for the reference's editor-layer
+bug classes (§4.1) live in `notepadrust/Edit` and the application.
+This section is the contract we owe them; items are *their* work,
+tracked here so the architecture stays coherent. Nothing here blocks
+our phases.
+
+**To Edit (document/undo/selection/search):**
+
+1. **Transactional derived state** — accept our per-edit
+   span/fold/state deltas into undo actions, closing their own
+   "only the characters - not the formatting" admission (Phases 10–11
+   deliver deltas; Edit owns folding them in).
+2. **Span-native styling storage** — replace per-byte style arrays
+   with span mirrors; layout caches key on our span revisions instead
+   of a style clock.
+3. **Character-based position APIs** over the byte-position map we
+   provide; line breaks as atomic tokens (a CRLF can never carry two
+   styles — their bug 4.3.3); uniform Unicode line ends with no
+   lexer involvement.
+4. **IME composition as a first-class tentative transaction** over our
+   snapshot API (their 104-mention bug class).
+5. **Geometry-aware selection** — rectangle and virtual space as
+   coordinates, not emulation over (anchor, caret) pairs.
+6. **Snapshot-based background reads** for host-scheduled lexing
+   threads.
+
+**To the application:** adopt Edit + Syntax per the ecosystem
+dependency policy (the pending main-repo swap this library exists to
+unblock); rendering consumes spans and fold trees directly rather than
+byte-materializing; bidirectional layout (their own bug class 15)
+builds on the run boundaries our spans expose.
+
+**From us to them, guaranteed by this plan:** pure `&self` engine,
+`Send + Sync`, no internal threads; budgeted and resumable lexing;
+typed deltas; versioned state blobs; a documented error model; stable
+semver after each track's release.
+
+---
+
+## 12. Definition of done — the "strongest" bar
+
+### 12.1 The 1.0 bar
 
 Syntax 1.0 is finished when all of the following are true and **each is
 demonstrated by a committed, reproducible artifact**:
@@ -726,3 +1140,106 @@ proven as a property rather than promised, its performance measured
 against the compiled reference on the same machine — and a safety,
 threading, and portability posture the reference cannot reach from
 C++.
+
+### 12.2 The 2.0 bar — the surpass ledger
+
+Syntax 2.0 is finished when the twelve boxes above still hold **and**
+every row of this ledger is auditable from CI artifacts, with the
+reference columns established by the inspections of §2–§4:
+
+| Axis | Reference (verified) | Ours at 2.0 |
+| --- | --- | --- |
+| Language breadth | 139 catalogue names | all 139 served (ENGINE-2 or classic routing) **plus** first-party languages the reference cannot highlight, by code and by data |
+| Style model | one style byte per character; 256-style ceiling; substyle/offset workarounds | unbounded `u32` IDs over spans; byte materialization only at frozen compatibility boundaries |
+| Lex restart state | one style byte at `start-1` + one `int` per line + hidden object state; line-start restarts only | typed, serializable, host-persistable checkpoint state; restart at any checkpoint; convergence detection |
+| Folding | 12-bit level + flag bits in a per-line `int`; hand-written folders; folklore quality | typed fold tree, unbounded depth, kinds and labels, stream folds, declarative configs; classic-level shim byte-exact |
+| Configuration | untyped strings; discovery by source search; silent drops | typed, validated, introspectable schemas for 100% of lexers; errors, never drops |
+| Unicode | byte positions; UTF-8 correctness accidental in lexers; `0xDC80` sentinels; DBCS ad hoc | UTF-8-only engine core over a character-stream API; typed invalid bytes; DBCS by lossless boundary conversion |
+| Concurrency | thread guidance "should be avoided"; UI-thread styling; no cancellation | pure `&self`, `Send + Sync`, zero locks, host-scheduled with budgets and cancellation |
+| Derived-state transactionality | "not stored in undo actions" | engine emits deltas per edit; host folds them into undo |
+| Incremental verification | nothing edit-based anywhere; 45% of lexers with example tests at all | incremental == from-scratch property suites on generated inputs for 100% of the catalogue, plus the corpora and fixtures |
+| Extensibility | none in-library; embedding is hard-coded per lexer | first-class lexer composition; declarative PatternLexer; user-defined languages as data |
+| Memory safety | 168+ crash-fix entries | `#![forbid(unsafe_code)]` engine; `unsafe` confined to the audited ABI crate; fuzz campaign clean |
+| Performance | no gates; eyeball timings | measured head-to-head per lexer vs the compiled reference on one machine; variance-aware CI gates; single-digit-µs incremental windows |
+
+---
+
+## Appendix A — Scintilla 5.7.0 file map and dispositions
+
+Every `src/` file of the editor reference (74 files, 40,020 lines),
+with its disposition: **PORTED** = in `notepadrust-syntax` byte-exact;
+**ENGINE-2** = superseded by the §7.7 core; **EDIT** =
+`notepadrust/Edit` domain (contract in §11); **APP** = application
+domain.
+
+| Scintilla file (lines) | Role | Disposition |
+| --- | --- | --- |
+| `Document.cxx/.h` (3,640+750) | text, line index, watchers, styling dispatch (`endStyled`, `EnsureStyledTo`) | ENGINE-2 contract; host side EDIT; our `edit_adapter` + `test_support` implement the lexer-facing half |
+| `CellBuffer.cxx/.h` (1,382+226) | gap buffer, per-byte styles, undo hookup | EDIT; per-byte styling → ENGINE-2 spans; style-in-undo → §11.1 |
+| `RunStyles.cxx` (326), `SplitVector.h` (334), `Partitioning.h` (238), `SparseVector.h` (224) | run/sparse/partition structures | EDIT (their storage); ENGINE-2 designs its own span index informed by them |
+| `PerLine.cxx/.h` (553+130) | markers, fold levels, line states, annotations, tab stops | levels + states → ENGINE-2 (checkpoints + fold tree); markers/annotations/tab stops → EDIT |
+| `ContractionState.cxx` (421) | fold visibility | EDIT — separation preserved |
+| `ChangeHistory.cxx` (503), `UndoHistory.cxx` (645) | undo actions, editions | EDIT; our deltas make styling transactional-capable |
+| `CharacterCategoryMap.cxx` (4,385) + `CharacterType.h` | Unicode categories (17.0.0), UAX #31 | PORTED (`character_category*.rs`) |
+| `UniConversion.cxx/.h` (458) | UTF-8 helpers | PORTED |
+| `CharClassify.cxx/.h` | word/space/punctuation sets | PORTED semantics; ENGINE-2 supersedes with categories |
+| `DBCS.cxx/.h` (134) | cp932/936/949/950/1361 tables | boundary conversion (EncodeDetect) + ENGINE-2 UTF-8 core |
+| `CaseConvert.cxx` (798) + `CaseFolder.cxx` | embedded case tables | ASCII folding PORTED; full Unicode case → ENGINE-2 (nocase lexers over non-ASCII) |
+| `ScintillaBase.cxx/.h` (1,169+109) | lexer bridge (`LexState`), autocomplete, calltips | lexer bridge → PORTED counterpart (`edit_adapter`, `syntax-cabi` host); autocomplete/calltips → APP |
+| `Editor.cxx/.h` (9,155+761) | editing engine, ~470 SCI messages, styling orchestration | EDIT/APP; orchestration replaced by ENGINE-2 host scheduling |
+| `EditView.cxx` (2,889), `MarginView.cxx` (526), `PositionCache.cxx` (1,245), `ViewStyle.cxx/.h` (811+261), `Style.cxx/.h` | rendering, margins, layout cache, style definitions (`basicStyleSize = 256`) | APP; consume our spans / fold tree / metadata |
+| `LineMarker.cxx` (601), `Indicator.cxx` (328), `XPM.cxx` (328) | markers/indicators/images | APP |
+| `Selection.cxx` (629) | multi-selection, rectangle emulation | EDIT |
+| `RESearch.cxx` (935) | POSIX-lite regex | EDIT (search; already being made incremental there) |
+| `AutoComplete.cxx` (313), `CallTip.cxx` (352), `KeyMap.cxx` (176) | UX widgets, key bindings | APP |
+| `Geometry.*`, `Position.h`, `Platform.h` | types, platform abstraction | APP |
+| `EditModel.cxx/.h` (192+119) | shared editor state | EDIT/APP |
+| `UniqueString.cxx`, `ElapsedPeriod.h`, `Debugging.h` | utilities | N/A |
+| `EditThreads.h`/`RunThreads.h` | layout worker pool | APP — our engine is host-scheduled |
+
+Plus: `lexlib/` (33 files) — every class PORTED (the §3.1 table); the
+125 reference lexer files — PORTED (the §3.3 accounting); `include/`
+— `ILexer.h`/`Sci_Position.h` PORTED as the C ABI, the
+`Scintilla*` headers EDIT/APP-facing (§2.1 contract); platforms
+(`win32/` 14 files, `gtk/` 8, `cocoa/` 10, `qt/` 4) — APP; `test/` —
+superseded by our suites (§2.2).
+
+**The map's conclusion:** of the ~70k core+lexer reference lines, the
+lexical half is already ours and better-verified; the document half is
+Edit's; the rendering half is the application's. The one high-leverage
+target is the class everything else merely consumes — the styling and
+folding model itself — which is exactly what Phases 10–12 replace
+while the classic model stays the frozen floor.
+
+## Appendix B — Current verification ledger (CI-enforced, develop @ 812aadb)
+
+554 fixture documents (1,109 committed style/level files) byte-exact
+against the compiled C++ reference · vendored upstream corpus: 231
+documents × 3 modes (whole-file, per-line restart, CRLF/LF) · metadata
+conformance against the reference `lexerMetadata.txt` · ABI battery ·
+independent C++ host round-trip on Linux + Windows · Edit-integration
+differential (styles and folds equal the reference document across
+the crate boundary) · 76 workspace tests default / 81 with the `edit`
+feature · `clippy -D warnings` both configurations · release build ·
+17-case benchmark suite with per-merge artifacts and the documented
+runner-variance band (−7%…+49%, median +33%).
+
+## Appendix C — Phase log (update at every phase review)
+
+| Phase | Status | Notes |
+| --- | --- | --- |
+| 0 — Hygiene and baselines | Not started | First items: `.gitattributes` repoint, fixture SHA canary, `PropertyNames` ordering |
+| 1 — Catalogue completion (`bib`) | Not started | First-party implementation, no upstream oracle exists |
+| 2 — Measured head-to-head | Not started | Same machine, same documents, both engines |
+| 3 — Refined mode | Not started | Divergence ledger opens |
+| 4 — Property/fuzz engine | Not started | Stability + EOF-edge generators |
+| 5 — Beyond the reference catalogue | Not started | `extended` feature; see also Phase 13 |
+| 6 — Performance programme | Not started | Driven by Phase 2 data |
+| 7 — Portability (no_std/WASM/macOS) | Not started | |
+| 8 — Docs and host ergonomics | Not started | |
+| 9 — Syntax 1.0 | Not started | |
+| 10 — ENGINE-2 core | Not started | Pilots: `null`, `errorlist`, `bash`, `cpp` |
+| 11 — Priority languages on ENGINE-2 | Not started | Order fixed in the phase table |
+| 12 — Breadth + fold model v2 | Not started | Tooling first; holdouts listed |
+| 13 — Composition + PatternLexer | Not started | Hypertext parity is the keystone test |
+| 14 — Interop, peak verification, 2.0 | Not started | Closes every §2.2 open item |
