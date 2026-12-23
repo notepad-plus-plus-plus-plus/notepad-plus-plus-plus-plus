@@ -31,6 +31,10 @@
 
 #include <windows.h>
 
+/* The real SendMessage traffic needs user32; MSVC does not link it
+ * into DLLs by default. */
+#pragma comment(lib, "user32")
+
 /* The interface shapes, in our own words. */
 typedef struct BridgeNppData {
     HWND nppHandle;      /* the application main window */
