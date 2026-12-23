@@ -456,6 +456,26 @@ impl PluginSet {
         }
     }
 
+    /// The number of loaded plugins (the notification pump's
+    /// delivery loop count).
+    pub fn plugin_count(&self) -> usize {
+        self.plugins.len()
+    }
+
+    /// Delivers one `SCN_*` notification to plugin `index` as its
+    /// own struct copy — the pump's copy-per-plugin rule (§5.6): a
+    /// plugin writing into its copy cannot affect any other. The
+    /// copy is zero-initialized in the fields the notification does
+    /// not use by construction (`SCNotification::new` + field sets).
+    /// Out-of-range indexes are ignored (the set only shrinks at
+    /// shutdown, when the pump is sealed).
+    pub fn deliver_scn_copy(&mut self, index: usize, notification: &SCNotification) {
+        if let Some(entry) = self.plugins.get_mut(index) {
+            let mut copy = *notification;
+            entry.module.notify(&mut copy);
+        }
+    }
+
     /// The plugin id allocators (`NPPM_ALLOCATECMDID`,
     /// `NPPM_ALLOCATEMARKER`, `NPPM_ALLOCATEINDICATOR`).
     pub fn allocators_mut(&mut self) -> &mut BridgeAllocators {

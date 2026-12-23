@@ -33,6 +33,26 @@ pub enum ViewId {
     Sub,
 }
 
+impl ViewId {
+    /// The view's array index (0/1) — the sci gateway and the pump
+    /// index their per-view state with it.
+    pub fn index(self) -> usize {
+        match self {
+            ViewId::Main => 0,
+            ViewId::Sub => 1,
+        }
+    }
+
+    /// The view for an array index (the inverse of [`ViewId::index`]).
+    pub fn from_index(index: usize) -> Option<Self> {
+        match index {
+            0 => Some(ViewId::Main),
+            1 => Some(ViewId::Sub),
+            _ => None,
+        }
+    }
+}
+
 /// A guest editor handle minted by `NPPM_CREATESCINTILLAHANDLE`
 /// (M6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

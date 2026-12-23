@@ -4591,6 +4591,7 @@ dependencies = [
 name = "npp-plugin-bridge"
 version = "0.1.0"
 dependencies = [
+ "notepadrust-edit",
  "tempfile",
 ]
 
