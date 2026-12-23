@@ -155,6 +155,9 @@ struct ScriptedHost {
     active: [Option<DocKey>; 2],
     selection: [SelectionSnapshot; 2],
     undo_stack: Vec<WidgetTxn>,
+    /// Whether patch batches land as one whole-buffer replacement
+    /// (the application's shape) or as per-patch edits.
+    whole_buffer: bool,
     /// Every patch batch the bridge pushed, (view, patches).
     applied: Vec<(ViewId, Vec<TextPatch>)>,
     /// The number of scroll requests.
@@ -170,6 +173,7 @@ impl ScriptedHost {
             active: [None, None],
             selection: [SelectionSnapshot::default(); 2],
             undo_stack: Vec::new(),
+            whole_buffer: false,
             applied: Vec::new(),
             scrolls: 0,
             selections_set: Vec::new(),
@@ -275,6 +279,14 @@ impl BridgeHost for ScriptedHost {
             .unwrap_or(false)
     }
 
+    fn apply_style(&self) -> npp_plugin_bridge::interop::ApplyStyle {
+        if self.whole_buffer {
+            npp_plugin_bridge::interop::ApplyStyle::WholeBuffer
+        } else {
+            npp_plugin_bridge::interop::ApplyStyle::PerPatch
+        }
+    }
+
     fn apply_patches(&mut self, view: ViewId, patches: &[TextPatch]) -> bool {
         // One widget transaction: the patches are sequential in
         // evolving coordinates (the app's edit contract), so they
@@ -285,6 +297,24 @@ impl BridgeHost for ScriptedHost {
             Some(key) => key.0 as usize - 1,
             None => return false,
         };
+        let original = self.docs[index].text.clone();
+        if self.whole_buffer {
+            // The application's shape: the patches are folded into the
+            // text and the whole document is replaced as one
+            // transaction; the widget's undo emits one whole-range
+            // edit.
+            let mut text = original.clone();
+            for patch in patches {
+                let patch = patch.clone();
+                apply_patch_to(&mut text, &patch);
+            }
+            let undo_edits = vec![WidgetEdit::new(0, text.len(), original)];
+            self.docs[index].text = text;
+            self.undo_stack.push(WidgetTxn { undo_edits });
+            self.applied.push((view, patches.to_vec()));
+            self.mark_dirty(view);
+            return true;
+        }
         let mut removed: Vec<Vec<u8>> = Vec::with_capacity(patches.len());
         for patch in patches {
             removed.push(self.docs[index].text[patch.start..patch.end].to_vec());
@@ -943,4 +973,47 @@ fn engine_matches_widget_after_multi_patch_plugin_edit() {
     harness.widget_undo();
     assert_eq!(harness.host.text(ViewId::Main), b"ONE TWO three".to_vec());
     assert_eq!(harness.engine_text(), b"ONE TWO three".to_vec());
+}
+
+#[test]
+fn whole_buffer_host_undo_interleave() {
+    // The application's application style: every patch batch lands
+    // as one whole-document replacement, and the widget's undo emits
+    // one whole-range edit. The pairing ledger must match that exact
+    // shape and replay the engine's undo.
+    let mut harness = Harness::new();
+    harness.host.whole_buffer = true;
+    harness.open(b"");
+    harness.host.selection[0] = SelectionSnapshot {
+        caret: 0,
+        anchor: 0,
+    };
+
+    harness.type_char(0x61, b"a");
+    harness.type_char(0x62, b"b");
+    assert_eq!(harness.host.text(ViewId::Main), b"ab".to_vec());
+
+    // The plugin replaces the selection with "XY".
+    harness.send(SCI_SETSEL, 0, 2);
+    let text_ptr = harness.memory.store_z(b"XY");
+    harness.send(SCI_REPLACESEL, 0, text_ptr);
+    assert_eq!(harness.host.text(ViewId::Main), b"XY".to_vec());
+    assert_eq!(harness.engine_text(), b"XY".to_vec());
+
+    // One Ctrl+Z: the widget's whole-range undo edit matches the
+    // ledger's whole-buffer shape; the engine replays its undo.
+    harness.widget_undo();
+    assert_eq!(harness.host.text(ViewId::Main), b"ab".to_vec());
+    assert_eq!(harness.engine_text(), b"ab".to_vec());
+
+    // Two: the typed "b" comes back (the plain mirror path).
+    harness.widget_undo();
+    assert_eq!(harness.host.text(ViewId::Main), b"a".to_vec());
+    assert_eq!(harness.send(SCI_GETTEXT, 0, 0), 1);
+    assert_eq!(harness.engine_text(), b"a".to_vec());
+
+    // A plugin SCI_UNDO afterwards is a no-op: its step was replayed.
+    harness.send(SCI_UNDO, 0, 0);
+    assert_eq!(harness.host.text(ViewId::Main), b"a".to_vec());
+    assert_eq!(harness.engine_text(), b"a".to_vec());
 }

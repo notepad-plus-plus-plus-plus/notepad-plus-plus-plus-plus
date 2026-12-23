@@ -45,6 +45,7 @@ use crate::abi::consts::SC_MOD_BEFOREDELETE;
 use crate::abi::consts::SC_MOD_BEFOREINSERT;
 use crate::abi::consts::SC_PERFORMED_UNDO;
 use crate::host::PluginSet;
+use crate::interop::ApplyStyle;
 use crate::interop::BridgeHost;
 use crate::interop::DocKey;
 use crate::interop::SelectionSnapshot;
@@ -558,6 +559,14 @@ impl Bridge {
         }
     }
 
+    /// Flushes the view's pending widget edits into the engine now
+    /// (the lazy mirror's flush, exposed for the application's
+    /// sync-to-widget drain: the engine is the authority, so the
+    /// drain flushes first, then pushes the engine's text).
+    pub fn flush_pending(&mut self, view: ViewId) {
+        self.views[view.index()].flush_pending();
+    }
+
     /// Re-binds a view to the host's active document (the app calls
     /// this when the active tab of the view changes). The engine is
     /// seeded with the document's full text; the seed is neither a
@@ -810,10 +819,20 @@ impl Bridge {
                 // batch creates stands behind the engine's undo
                 // step(s). Undo-produced transactions pair with
                 // SCI_REDO; forward steps (and redos) with
-                // SCI_UNDO.
+                // SCI_UNDO. The undo-edit shape follows the host's
+                // application style — whatever the widget emits when
+                // the user undoes the transaction.
+                let undo_edits = match host.apply_style() {
+                    ApplyStyle::PerPatch => undo_edits_from_events(&events),
+                    ApplyStyle::WholeBuffer => {
+                        let doc_len = v.engine.document().len();
+                        let new_text = v.engine.document().slice_copy(0..doc_len);
+                        whole_buffer_undo_edit(&events, new_text.as_deref().unwrap_or(&[]))
+                    }
+                };
                 v.ledger.push(LedgerEntry {
                     engine_action: if is_undo { SCI_REDO } else { SCI_UNDO },
-                    undo_edits: undo_edits_from_events(&events),
+                    undo_edits,
                 });
             }
             let mask = v.event_mask;
@@ -1089,6 +1108,30 @@ fn modification_to_patch(modification: &Modification) -> Option<TextPatch> {
             Vec::new(),
         ))
     }
+}
+
+/// The edits the app's widget emits when the user undoes one
+/// whole-buffer bridge transaction: one whole-range edit restoring
+/// the pre-transaction text, reconstructed by applying the event
+/// inverses in reverse to the engine's post-dispatch text.
+fn whole_buffer_undo_edit(events: &[Modification], new_text: &[u8]) -> Vec<WidgetEdit> {
+    let mut old = new_text.to_vec();
+    for event in events.iter().rev() {
+        if event.modification_type & (SC_MOD_BEFOREINSERT | SC_MOD_BEFOREDELETE) != 0 {
+            continue;
+        }
+        let insertion = event.modification_type & modification_flags::INSERT_TEXT != 0;
+        let deletion = event.modification_type & modification_flags::DELETE_TEXT != 0;
+        if insertion {
+            let end = (event.position + event.length).min(old.len());
+            let start = event.position.min(end);
+            old.splice(start..end, std::iter::empty());
+        } else if deletion {
+            let start = event.position.min(old.len());
+            old.splice(start..start, event.text.clone().unwrap_or_default());
+        }
+    }
+    vec![WidgetEdit::new(0, new_text.len(), old)]
 }
 
 /// The edits the app's widget emits when the user undoes one bridge

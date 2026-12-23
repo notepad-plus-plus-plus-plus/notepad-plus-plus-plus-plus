@@ -1539,6 +1539,32 @@ M2 is in progress. Landed so far:
   with the plugin-set borrow already closed, so a plugin that
   reenters the message loop from inside `beNotified` re-derives the
   set's state cleanly.
+
+- Tranche 3 (the application wiring, §11's M2 steps): the app's
+  `plugin_bridge.rs` gained the bridge core and the host adapter.
+  The adapter follows §4.4's context discipline — the window
+  procedures run without a GPUI context, so queries (text,
+  selection, dirty state) are served from a snapshot the shell
+  refreshes on every editor notification, and mutations (patches,
+  plugin-moved selections) are queued for the shell's drain, which
+  runs where a window and context exist: after a plugin menu
+  command returns (same stack, after the plugin's code is done) and
+  on every render. The drain is engine-authoritative: the queued
+  widget edits flush into the engine, then its text lands as one
+  whole-buffer transaction through the same single-undoable
+  replacement path the split view uses — the exact shape the
+  pairing ledger's whole-buffer mode matches, so a widget undo of
+  a plugin edit replays the engine's `SCI_UNDO` (`ApplyStyle`
+  declares the shape; a portable test locks both styles). The
+  shell's edit-event subscription pushes widget edit batches into
+  the gateway (with the typed-character classification driving
+  `SCN_CHARADDED`), the dirty-flag flip pushes the savepoint
+  transition, tab switches re-bind the view, the drain marks
+  plugin-edited tabs modified (the restoring guard suppresses the
+  echo back into the engine), and `attach_bridge` receives the
+  core and host pointers (stable addresses inside the shell
+  entity's field, the same rule the plugin set follows). Remaining
+  for M2: the text-transformer conformance plugin in Windows CI.
 | M2 | `sci` Phase A (view mirrors, text family, undo rule) + `notify` core | text-transformer plugin edits the live document and observes `SCN_MODIFIED`/`SCN_CHARADDED`; undo interleave test passes |
 | M3 | search/selection/marker/indicator/margin families + allocations | the reference search-and-mark plugin behavior passes conformance; `NPPM_ALLOCATE*` round-trips |
 | M4 | `nppm` document services (open/save/reload/switch/encoding/format/lang) + BufferID registry + statusbar + version/dirs | the document-persona plugin passes: open, save, reload, encoding queries, tab activation |
