@@ -52,7 +52,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 [[package]]
 name = "notepadrust-edit"
 version = "0.1.0"
-source = "git+https://github.com/notepadrust/Edit?rev=f1659575dc81c81851e7e49ba24854d1ea3478bc#f1659575dc81c81851e7e49ba24854d1ea3478bc"
+source = "git+https://github.com/notepadrust/Edit?rev=317e8df3a64f7da0ed168371010b1b3bac0c47a0#317e8df3a64f7da0ed168371010b1b3bac0c47a0"
 dependencies = [
  "fancy-regex",
  "thiserror",
