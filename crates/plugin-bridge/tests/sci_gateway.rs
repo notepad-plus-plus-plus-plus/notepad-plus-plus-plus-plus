@@ -1017,3 +1017,34 @@ fn whole_buffer_host_undo_interleave() {
     assert_eq!(harness.host.text(ViewId::Main), b"a".to_vec());
     assert_eq!(harness.engine_text(), b"a".to_vec());
 }
+
+#[test]
+fn multi_step_transaction_undo_replays_every_engine_step() {
+    // A target-range replace is two engine undo steps (the delete
+    // and the insert) in one widget transaction: the ledger's
+    // replay steps the engine until it reaches the target — both
+    // steps, not just the last one.
+    let mut harness = Harness::new();
+    harness.host.whole_buffer = true;
+    harness.open(b"one two three");
+
+    // The plugin replaces [4..7) through the target range.
+    harness.send(2190, 4, 0); // SCI_SETTARGETSTART
+    harness.send(2192, 7, 0); // SCI_SETTARGETEND
+    let replacement = harness.memory.store_z(b"TWO");
+    harness.send(2194, usize::MAX, replacement); // SCI_REPLACETARGET
+    assert_eq!(harness.host.text(ViewId::Main), b"one TWO three".to_vec());
+    assert_eq!(harness.engine_text(), b"one TWO three".to_vec());
+
+    // The widget undoes the transaction: the whole-buffer shape
+    // matches and the engine replays both steps.
+    harness.widget_undo();
+    assert_eq!(harness.host.text(ViewId::Main), b"one two three".to_vec());
+    assert_eq!(harness.engine_text(), b"one two three".to_vec());
+
+    // And the engine's stack is coherent: a plugin SCI_UNDO does
+    // nothing further (the steps were replayed by the pairing).
+    harness.send(SCI_UNDO, 0, 0);
+    assert_eq!(harness.host.text(ViewId::Main), b"one two three".to_vec());
+    assert_eq!(harness.engine_text(), b"one two three".to_vec());
+}
