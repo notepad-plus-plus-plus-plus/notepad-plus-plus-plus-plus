@@ -1425,11 +1425,27 @@ M1 is in progress. Landed so far, in two tranches:
   locked `abi` offsets, and command invocation. `sink` carries the
   HWND-to-target registry.
 
-Remaining for M1: the Windows window sinks (main-window subclass and
-the SciCompat child class), the app `BridgeHost` implementation, and
-the "hello" conformance plugin with its CI build. The Win32 module
-cross-checks with `cargo check/clippy --target x86_64-pc-windows-msvc`
-from Linux before every push.
+- Tranche 3 (the window sinks): `sink::win` (cfg(windows))
+  subclasses the main window with the routing procedure of §5.3 —
+  `WM_COMMAND` in the menu range runs the mapped command and returns
+  without relay; the dynamic range relays to every `messageProc` and
+  returns `TRUE`; everything else calls the original procedure and
+  relays after it — and creates the two hidden `WS_CHILD`
+  "NotepadSciCompat" editor windows registered in the sink registry
+  (the class name is our own; the windows are real so plugins can
+  `SendMessage`, `GetParent`, and subclass them like the reference's
+  editor handles). The `Attached` token owns the subclass lifetime:
+  drop restores the original procedure and destroys the children.
+  Each message re-derives the routing state from the thread's sink
+  slot (the "every dispatch re-derives its state" rule); the full
+  no-borrow-spans-a-plugin-call hardening belongs to the M2
+  notification core.
+
+Remaining for M1: the app `BridgeHost` implementation and startup
+wiring (attach, off-thread scan, load, the Plugins menu, shutdown
+ordering), and the "hello" conformance plugin with its CI build. The
+Win32 module cross-checks with `cargo check/clippy --target
+x86_64-pc-windows-msvc` from Linux before every push.
 | M2 | `sci` Phase A (view mirrors, text family, undo rule) + `notify` core | text-transformer plugin edits the live document and observes `SCN_MODIFIED`/`SCN_CHARADDED`; undo interleave test passes |
 | M3 | search/selection/marker/indicator/margin families + allocations | the reference search-and-mark plugin behavior passes conformance; `NPPM_ALLOCATE*` round-trips |
 | M4 | `nppm` document services (open/save/reload/switch/encoding/format/lang) + BufferID registry + statusbar + version/dirs | the document-persona plugin passes: open, save, reload, encoding queries, tab activation |

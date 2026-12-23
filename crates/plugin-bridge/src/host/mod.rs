@@ -259,6 +259,18 @@ impl PluginSet {
         &self.npp_data
     }
 
+    /// Sets the window handles before the first plugin loads — the
+    /// attach step creates the editor child windows after the set
+    /// exists, and `setInfo` needs their handles. Returns false once
+    /// plugins are loaded (their `setInfo` already ran).
+    pub fn set_npp_data(&mut self, npp_data: NppData) -> bool {
+        if !self.plugins.is_empty() {
+            return false;
+        }
+        self.npp_data = npp_data;
+        true
+    }
+
     /// The number of loaded plugins.
     pub fn len(&self) -> usize {
         self.plugins.len()

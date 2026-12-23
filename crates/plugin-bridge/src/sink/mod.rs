@@ -18,6 +18,10 @@
 
 use std::collections::HashMap;
 
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub mod win;
+
 /// Which editor view a window backs. Notepad++ hands plugins exactly
 /// two editor handles ("main" and "second"); the bridge mirrors that
 /// fixed pair.
