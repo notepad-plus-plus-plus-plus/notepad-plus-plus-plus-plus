@@ -529,7 +529,21 @@ documented and test-pinned), `Candidate::encoding` is typed,
 `detect_encoding` returns `Encoding`; label provenance is recorded in
 `THIRD-PARTY-NOTICES.md`; the full suite and the differential ABI
 oracle (383,182 lines, zero differences at the pinned revision) are
-green; zero new dependencies. Phases 2–9 remain ahead.
+green; zero new dependencies. **Phase 2 landed in the 0.3.0 change:
+Modern mode is live** — `Detector::modern()` with the strict UTF-8
+validation stage (two-sequence evidence gate, truncation-safe), the
+opt-in BOM-less UTF-16/32 heuristic, the byte-evidence tie-breaks
+(with the measured honest residuals recorded in `docs/roadmap.md`:
+152 → 153 corpus top-1, one changed answer, three documented misses
+with no byte evidence to act on), richer single-byte candidates,
+`Method` provenance on every answer, and the measured calibration
+curve (`calibrated_confidence()`, drift alarm in
+`tests/calibration.rs`, short-input caveat measured and documented);
+`Candidate` gained the `method` field (documented 0.x breaking
+change); the differential ABI oracle re-run green (383,182 lines,
+zero differences); the acceptance bar "every rule has a corpus-sample
+test" is met by `tests/modern.rs` (22 tests). Phases 3–9 remain
+ahead.
 
 ### Phase 0 — hygiene and baselines (immediate; landed 2026-12)
 
@@ -549,7 +563,7 @@ green; zero new dependencies. Phases 2–9 remain ahead.
 | Provenance | `THIRD-PARTY-NOTICES.md` gains the label-data provenance entry (WHATWG Encoding Standard as factual source; iconv alias names as public charset-registry data) |
 | Acceptance | label↔encoding round-trip tests; full suite green; compat ABI untouched (differential suite unchanged and green); zero new dependencies |
 
-### Phase 2 — modern mode I: Unicode-stage correctness (closes #2 calibration)
+### Phase 2 — modern mode I: Unicode-stage correctness (closes #2 calibration; landed 2026-12, v0.3.0)
 
 | Task | Detail |
 | --- | --- |

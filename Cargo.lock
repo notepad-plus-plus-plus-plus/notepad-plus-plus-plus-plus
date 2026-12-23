@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "encode-detect"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "encode-detect-capi"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "encode-detect",
  "encode-detect-ffi",
@@ -16,14 +16,14 @@ dependencies = [
 
 [[package]]
 name = "encode-detect-ffi"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "encode-detect",
 ]
 
 [[package]]
 name = "uchardet-compat"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "encode-detect",
  "encode-detect-ffi",

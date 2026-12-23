@@ -3,7 +3,8 @@
 //! used as a drop-in in scripts and test harnesses.
 //!
 //! Usage: encode-detect [-V|--verbose] [-l|--language] [-w|--weight LANG:WEIGHT]
-//!                 [-v|--version] [-h|--help] [--chunk-size N] [FILE...]
+//!                 [--modern] [--bomless-utf16-32] [-v|--version] [-h|--help]
+//!                 [--chunk-size N] [FILE...]
 //!
 //! Without options prints the detected encoding of candidate 0 per file
 //! ("unknown" when nothing was detected). `--verbose` prints the whole
@@ -14,6 +15,11 @@
 //!
 //! `--chunk-size` is an EncodeDetect extension used for differential testing;
 //! upstream always reads in 64 KiB blocks (the default here too).
+//!
+//! `--modern` and `--bomless-utf16-32` are EncodeDetect extensions arming
+//! Modern mode (strict UTF-8 validation, tie-breaks, richer candidates,
+//! `Method` provenance in the verbose list) and its opt-in BOM-less
+//! UTF-16/32 heuristic.
 
 use std::io::Read;
 
@@ -42,8 +48,17 @@ fn detect_file(
     show_lang: bool,
     chunk: usize,
     weights: &Weights,
+    modern: bool,
+    bomless: bool,
 ) -> i32 {
-    let mut detector = encode_detect::Detector::new();
+    let mut detector = if modern {
+        encode_detect::Detector::modern()
+    } else {
+        encode_detect::Detector::new()
+    };
+    if bomless {
+        detector.set_bomless_utf16_32(true);
+    }
     weights.apply(&mut detector);
     let mut buffer = vec![0u8; chunk.max(1)];
     let mut failed = false;
@@ -89,9 +104,16 @@ fn detect_file(
         for cand in detector.candidates() {
             let enc = cand.encoding.name();
             let conf = cand.confidence;
+            // Modern mode adds the provenance column; the compat output
+            // stays byte-identical to the reference tool.
+            let method = if modern {
+                format!(", {:?}", cand.method)
+            } else {
+                String::new()
+            };
             match cand.language {
-                Some(lang) => println!("\t{enc} / {lang} ({conf:.6})"),
-                None => println!("\t{enc} ({conf:.6})"),
+                Some(lang) => println!("\t{enc} / {lang} ({conf:.6}{method})"),
+                None => println!("\t{enc} ({conf:.6}{method})"),
             }
         }
     } else if show_lang {
@@ -148,6 +170,9 @@ fn show_usage() {
     );
     println!(" -V, --verbose         Show all candidates and their confidence value.");
     println!(" -w, --weight          Tweak language weights.");
+    println!("     --modern          Arm Modern mode (strict UTF-8 validation, tie-breaks,");
+    println!("                        richer candidates, method provenance in --verbose).");
+    println!("     --bomless-utf16-32 With --modern: also run the BOM-less UTF-16/32 heuristic.");
     println!("     --chunk-size N    Feed the detector in N-byte chunks (differential testing).");
     println!();
 }
@@ -156,6 +181,8 @@ fn main() {
     let mut verbose = false;
     let mut show_lang = false;
     let mut chunk = BUFFER_SIZE;
+    let mut modern = false;
+    let mut bomless = false;
     let mut files: Vec<String> = Vec::new();
     let mut weights = Weights {
         entries: Vec::new(),
@@ -188,6 +215,11 @@ fn main() {
         match arg {
             "-V" | "--verbose" => verbose = true,
             "-l" | "--language" => show_lang = true,
+            "--modern" => modern = true,
+            "--bomless-utf16-32" => {
+                modern = true; // the heuristic is a Modern-mode stage
+                bomless = true;
+            }
             "-v" | "--version" => {
                 show_version();
                 return;
@@ -223,13 +255,21 @@ fn main() {
     let multiple = files.len() > 1;
     let mut rc = 0;
     if files.is_empty() {
-        rc = detect_file(None, verbose, show_lang, chunk, &weights);
+        rc = detect_file(None, verbose, show_lang, chunk, &weights, modern, bomless);
     } else {
         for f in &files {
             if multiple {
                 print!("{f}: ");
             }
-            rc |= detect_file(Some(f), verbose, show_lang, chunk, &weights);
+            rc |= detect_file(
+                Some(f),
+                verbose,
+                show_lang,
+                chunk,
+                &weights,
+                modern,
+                bomless,
+            );
         }
     }
     std::process::exit(rc);

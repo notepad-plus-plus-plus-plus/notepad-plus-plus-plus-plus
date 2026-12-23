@@ -1,6 +1,8 @@
 //! Shared prober infrastructure: probing states, the candidate type, and
 //! the two input filters inherited from the Mozilla detector.
 
+use crate::modern::Method;
+
 /// Outcome of a prober after seeing data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProbingState {
@@ -12,12 +14,16 @@ pub(crate) enum ProbingState {
     NotMe,
 }
 
-/// One `(encoding, language, confidence)` candidate.
+/// One `(encoding, language, confidence)` candidate with the provenance
+/// of how the answer was reached. The prober pipeline fills
+/// [`Method::Statistical`]; the Unicode-stage shortcuts
+/// (BOM/validation/heuristic) fill their own.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Candidate {
     pub encoding: &'static str,
     pub language: Option<&'static str>,
     pub confidence: f32,
+    pub method: Method,
 }
 
 /// `FilterWithoutEnglishLetters`: keep only segments that contain a high

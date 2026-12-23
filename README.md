@@ -35,6 +35,14 @@ any input, and the same bytes always produce the same answer.
 - **Ranked candidates.** Not just one guess: every detection returns
   candidates with confidences, so you can decide yourself when the
   answer is ambiguous.
+- **Modern mode.** `Detector::modern()` layers the stages the
+  reference never had on the same statistical core: whole-input strict
+  UTF-8 validation, an opt-in BOM-less UTF-16/32 heuristic, byte-
+  evidence tie-breaks for the pairs the language models provably
+  cannot separate, richer single-byte alternatives, and calibrated
+  confidence — every answer carries `Method` provenance (`Bom`,
+  `ValidatedUtf8`, `Statistical`, `Heuristic`). The default stays
+  bit-exact compat mode.
 - **Language identification.** On UTF-8 input, EncodeDetect also reports
   the language (38 models, plus CJK classification).
 - **Language weighting.** Know the text is probably Russian? Weight the
@@ -72,6 +80,15 @@ fn main() {
     for c in d.candidates() {
         println!("{:10} {:?} {:.2}", c.encoding.name(), c.language, c.confidence);
     }
+
+    // Or arm the Modern stages (strict UTF-8 validation, tie-breaks,
+    // provenance, calibrated confidence):
+    let mut m = Detector::modern();
+    m.feed(&bytes);
+    m.finish();
+    let top = m.best().unwrap();
+    println!("{} via {:?}, calibrated {:.2}",
+             top.encoding.name(), top.method, top.calibrated_confidence());
 
     // Or detect straight from any reader (file, socket, ...):
     let file = std::fs::File::open("example.txt").unwrap();

@@ -19,7 +19,7 @@ default-members = [
 exclude = ["examples/rust", "examples/alloc-bench"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 authors = ["notepadrust contributors"]
 repository = "https://github.com/notepadrust/EncodeDetect"

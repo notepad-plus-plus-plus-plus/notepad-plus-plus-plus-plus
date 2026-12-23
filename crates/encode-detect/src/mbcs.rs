@@ -10,6 +10,7 @@ use crate::data::sm::{
 };
 use crate::jpcntx::{ContextKind, JapaneseContextAnalysis};
 use crate::lang_detect::{CjkDetector, LanguageDetector};
+use crate::modern::Method;
 use crate::prober::Candidate;
 use crate::prober::ProbingState;
 use crate::sm::{CodingStateMachine, E_ITS_ME, E_START};
@@ -713,6 +714,7 @@ impl MbcsGroupProber {
                     encoding: "UTF-8",
                     language: d.language(),
                     confidence: utf8_cf * lang_conf,
+                    method: Method::Statistical,
                 });
             }
         }
@@ -731,6 +733,7 @@ impl MbcsGroupProber {
                     encoding: p.encoding,
                     language: p.language,
                     confidence: cf,
+                    method: Method::Statistical,
                 });
             }
         }
@@ -740,6 +743,7 @@ impl MbcsGroupProber {
                 encoding: "BIG5",
                 language: Some("zh"),
                 confidence: big5_cf,
+                method: Method::Statistical,
             });
         }
         for p in [&self.euctw, &self.johab] {
@@ -749,6 +753,7 @@ impl MbcsGroupProber {
                     encoding: p.encoding,
                     language: p.language,
                     confidence: cf,
+                    method: Method::Statistical,
                 });
             }
         }

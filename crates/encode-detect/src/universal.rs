@@ -1,9 +1,12 @@
 //! The universal detector orchestration (port of `nsUniversalDetector`):
 //! BOM shortcut, input-state classification, prober lifecycle and the
-//! `DataEnd` decision.
+//! `DataEnd` decision. Modern mode layers the Unicode-stage correctness
+//! decisions on top of the same core.
 
 use crate::esc::EscCharsetProber;
 use crate::mbcs::MbcsGroupProber;
+use crate::modern::MIN_UTF8_SEQUENCES;
+use crate::modern::{Method, ModernState};
 use crate::prober::Candidate;
 use crate::prober::ProbingState;
 use crate::sbcs::SbcsGroupProber;
@@ -76,7 +79,8 @@ enum InputState {
 }
 
 /// Port of `nsUniversalDetector` with upstream's default configuration
-/// (`NS_FILTER_ALL`, Latin-1 prober disabled, as in `uchardet_new`).
+/// (`NS_FILTER_ALL`, Latin-1 prober disabled, as in `uchardet_new`),
+/// optionally running the Modern-mode Unicode stages (`modern: Some`).
 pub(crate) struct UniversalDetector {
     input_state: InputState,
     nbsp_found: bool,
@@ -88,6 +92,16 @@ pub(crate) struct UniversalDetector {
     shortcut_charset: Option<&'static str>,
     shortcut_language: Option<&'static str>,
     shortcut_confidence: f32,
+    /// Provenance of the shortcut result: `Bom` when a byte-order mark
+    /// matched, `Statistical` when the escape prober decided.
+    shortcut_method: Method,
+    /// Whether the BOM-less UTF-16/32 heuristic may answer (Modern
+    /// mode only; configuration, so it survives resets like language
+    /// weights).
+    bomless_utf16_32: bool,
+    /// Modern-mode state (`None` = compat mode, bit-exact reference
+    /// behaviour only).
+    modern: Option<ModernState>,
     mbcs_group: Option<MbcsGroupProber>,
     sbcs_group: Option<SbcsGroupProber>,
     esc_prober: Option<EscCharsetProber>,
@@ -105,10 +119,27 @@ impl UniversalDetector {
             shortcut_charset: None,
             shortcut_language: None,
             shortcut_confidence: 0.01,
+            shortcut_method: Method::Statistical,
+            bomless_utf16_32: false,
+            modern: None,
             mbcs_group: None,
             sbcs_group: None,
             esc_prober: None,
         }
+    }
+
+    /// A detector with the Modern-mode Unicode stages armed.
+    pub(crate) fn modern() -> Self {
+        let mut d = UniversalDetector::new();
+        d.modern = Some(ModernState::new());
+        d
+    }
+
+    /// Enable or disable the BOM-less UTF-16/32 heuristic (Modern mode
+    /// only; a compat detector ignores it). Configuration, not state:
+    /// the flag survives resets.
+    pub(crate) fn set_bomless_utf16_32(&mut self, enabled: bool) {
+        self.bomless_utf16_32 = enabled;
     }
 
     pub(crate) fn reset(&mut self) {
@@ -121,6 +152,10 @@ impl UniversalDetector {
         self.shortcut_charset = None;
         self.shortcut_language = None;
         self.shortcut_confidence = 0.01;
+        self.shortcut_method = Method::Statistical;
+        if let Some(m) = self.modern.as_mut() {
+            m.reset();
+        }
         if let Some(p) = self.esc_prober.as_mut() {
             p.reset();
         }
@@ -145,6 +180,18 @@ impl UniversalDetector {
     /// (everything below 0x80 that is not ESC and not `~`) are skipped
     /// eight bytes at a time.
     pub(crate) fn handle_data(&mut self, buf: &[u8]) {
+        // The Modern trackers see every fed byte — even after the
+        // compat pipeline has decided (`done`): they are whole-input
+        // trackers whose decision comes at `data_end`, and a
+        // statistical shortcut firing mid-stream must not blind them
+        // (with chunked feeds the reference pipeline routinely stops
+        // early; the validation stage still has to see the tail).
+        // Compat detectors have no Modern state: for them this is a
+        // no-op and the reference's feed-after-done behaviour below
+        // is untouched.
+        if let Some(m) = self.modern.as_mut() {
+            m.observe(buf);
+        }
         if self.done {
             return;
         }
@@ -297,17 +344,173 @@ impl UniversalDetector {
             // DataEnd before any data has been sent).
             return Vec::new();
         }
+        if self.modern.is_some() {
+            self.modern_data_end()
+        } else {
+            self.compat_data_end()
+        }
+    }
 
+    /// The Modern-mode decision tree, in order:
+    ///
+    /// 1. a BOM or escape-prover shortcut set while feeding (BOM hits
+    ///    report [`Method::Bom`]);
+    /// 2. the opt-in BOM-less UTF-16/32 NUL-parity heuristic
+    ///    ([`Method::Heuristic`], below the BOM's certainty by
+    ///    construction);
+    /// 3. the ASCII-state answers (the NBSP → ISO-8859-1 quirk kept
+    ///    for continuity, labelled [`Method::Heuristic`]; pure 7-bit
+    ///    input → ASCII, [`Method::ValidatedUtf8`]);
+    /// 4. whole-input strict UTF-8 with at least
+    ///    [`MIN_UTF8_SEQUENCES`] non-ASCII sequences → `UTF-8`
+    ///    outright ([`Method::ValidatedUtf8`]), with the statistical
+    ///    candidates kept below for their language information (the
+    ///    best UTF-8 language is adopted onto the validated answer
+    ///    so language answers survive the stage);
+    /// 5. the statistical ranking — richer than compat (the single-
+    ///    byte group's top entries, not just its winner) — with the
+    ///    byte-evidence tie-breaks applied.
+    ///
+    /// An input that validates as UTF-8 with too little evidence
+    /// (fewer than [`MIN_UTF8_SEQUENCES`] sequences) deliberately
+    /// falls through to the statistical ranking instead of guessing.
+    fn modern_data_end(&mut self) -> Vec<Candidate> {
+        // 1. BOM / escape shortcut, provenance already recorded.
+        if let Some(cs) = self.shortcut_charset {
+            self.done = true;
+            return vec![Candidate {
+                encoding: cs,
+                language: self.shortcut_language,
+                confidence: self.shortcut_confidence,
+                method: self.shortcut_method,
+            }];
+        }
+
+        // 2. BOM-less UTF-16/32 heuristic (opt-in).
+        if self.bomless_utf16_32
+            && let Some((encoding, confidence)) =
+                self.modern.as_ref().and_then(|m| m.nul().classify())
+        {
+            self.done = true;
+            return vec![Candidate {
+                encoding: encoding.name(),
+                language: None,
+                confidence,
+                method: Method::Heuristic,
+            }];
+        }
+
+        // 3. ASCII-state answers (the compat state-based shortcuts,
+        // honestly labelled).
+        if self.input_state != InputState::HighByte {
+            self.done = true;
+            if self.nbsp_found {
+                // ASCII + NBSP is a good ISO-8859-1 candidate.
+                return vec![Candidate {
+                    encoding: "ISO-8859-1",
+                    language: None,
+                    confidence: 0.99,
+                    method: Method::Heuristic,
+                }];
+            }
+            // Pure 7-bit input validates as ASCII; input with escape
+            // sequences the escape probers rejected falls back to ASCII
+            // as a default, not a validation.
+            let method = if self.input_state == InputState::PureAscii {
+                Method::ValidatedUtf8
+            } else {
+                Method::Heuristic
+            };
+            return vec![Candidate {
+                encoding: "ASCII",
+                language: None,
+                confidence: 0.99,
+                method,
+            }];
+        }
+
+        // 4. Whole-input strict UTF-8 with enough non-ASCII evidence.
+        let validated = self.modern.as_ref().is_some_and(|m| {
+            m.validator().is_valid() && m.validator().sequences() >= MIN_UTF8_SEQUENCES
+        });
+        if validated {
+            self.done = true;
+            let mut out = vec![Candidate {
+                encoding: "UTF-8",
+                language: None,
+                confidence: 0.99,
+                method: Method::ValidatedUtf8,
+            }];
+            let stats = self.group_candidates(true);
+            // Adopt the best UTF-8 language onto the validated answer
+            // (the statistical UTF-8 probers keep their own candidate
+            // below; the collector's dedup merges the pair).
+            let best_lang = stats
+                .iter()
+                .filter(|c| c.encoding == "UTF-8" && c.language.is_some())
+                .max_by(|a, b| a.confidence.partial_cmp(&b.confidence).unwrap())
+                .and_then(|c| c.language);
+            out[0].language = best_lang;
+            out.extend(stats);
+            return out;
+        }
+
+        // 5. Statistical ranking + byte-evidence tie-breaks.
+        let mut out = self.group_candidates(true);
+        if let Some(m) = self.modern.as_ref() {
+            crate::modern::apply_tie_breaks(&mut out, m.seen());
+        }
+        out
+    }
+
+    /// The group-prober candidate collection shared by both modes:
+    /// MBCS group candidates first, then the single-byte group's.
+    /// Compat mode takes the SBCS group's single winner; Modern mode
+    /// its top entries.
+    fn group_candidates(&mut self, modern_sbcs: bool) -> Vec<Candidate> {
+        let mut out = Vec::new();
+        if let Some(p) = self.mbcs_group.as_mut() {
+            for c in p.candidates() {
+                if c.confidence > MINIMUM_THRESHOLD {
+                    out.push(c);
+                }
+            }
+        }
+        if let Some(p) = self.sbcs_group.as_mut() {
+            if modern_sbcs {
+                for c in p.candidates_modern() {
+                    if c.confidence > MINIMUM_THRESHOLD {
+                        out.push(c);
+                    }
+                }
+            } else {
+                let c = p.candidate();
+                if c.confidence > MINIMUM_THRESHOLD {
+                    out.push(c);
+                }
+            }
+        }
+        out
+    }
+
+    /// The compat `DataEnd`: the reference decision tree, byte for byte.
+    fn compat_data_end(&mut self) -> Vec<Candidate> {
         if self.shortcut_charset.is_none() {
             match self.input_state {
                 InputState::EscAscii | InputState::PureAscii => {
                     if self.nbsp_found {
                         // ASCII + NBSP is a good ISO-8859-1 candidate.
                         self.shortcut_charset = Some("ISO-8859-1");
+                        self.shortcut_method = Method::Heuristic;
                     } else {
                         // ASCII with ESC or "~{" is still ASCII until
                         // proven otherwise.
                         self.shortcut_charset = Some("ASCII");
+                        self.shortcut_method = if self.input_state == InputState::PureAscii {
+                            Method::ValidatedUtf8
+                        } else {
+                            Method::Heuristic
+                        };
                     }
                     self.shortcut_confidence = 0.99;
                 }
@@ -321,27 +524,12 @@ impl UniversalDetector {
                 encoding: cs,
                 language: self.shortcut_language,
                 confidence: self.shortcut_confidence,
+                method: self.shortcut_method,
             }];
         }
 
         if self.input_state == InputState::HighByte {
-            let mut out = Vec::new();
-            // MBCS group candidates first, then the single SBCS candidate,
-            // in upstream prober order.
-            if let Some(p) = self.mbcs_group.as_mut() {
-                for c in p.candidates() {
-                    if c.confidence > MINIMUM_THRESHOLD {
-                        out.push(c);
-                    }
-                }
-            }
-            if let Some(p) = self.sbcs_group.as_mut() {
-                let c = p.candidate();
-                if c.confidence > MINIMUM_THRESHOLD {
-                    out.push(c);
-                }
-            }
-            return out;
+            return self.group_candidates(false);
         }
 
         // eEscAscii with no detection and no shortcut falls through to
@@ -359,6 +547,7 @@ impl UniversalDetector {
             self.shortcut_charset = Some(c.encoding);
             self.shortcut_language = c.language;
             self.shortcut_confidence = c.confidence;
+            self.shortcut_method = Method::Statistical;
         }
         self.done = true;
     }
@@ -371,6 +560,7 @@ impl UniversalDetector {
                         // EF BB BF: UTF-8 BOM.
                         self.shortcut_charset = Some("UTF-8");
                         self.shortcut_confidence = 0.99;
+                        self.shortcut_method = Method::Bom;
                     }
                 }
                 0xFE => {
@@ -378,6 +568,7 @@ impl UniversalDetector {
                         // FE FF: UTF-16, big endian BOM.
                         self.shortcut_charset = Some("UTF-16");
                         self.shortcut_confidence = 0.99;
+                        self.shortcut_method = Method::Bom;
                     }
                 }
                 0xFF => {
@@ -386,10 +577,12 @@ impl UniversalDetector {
                             // FF FE 00 00: UTF-32 (LE).
                             self.shortcut_charset = Some("UTF-32");
                             self.shortcut_confidence = 0.99;
+                            self.shortcut_method = Method::Bom;
                         } else {
                             // FF FE: UTF-16, little endian BOM.
                             self.shortcut_charset = Some("UTF-16");
                             self.shortcut_confidence = 0.99;
+                            self.shortcut_method = Method::Bom;
                         }
                     }
                 }
@@ -397,6 +590,7 @@ impl UniversalDetector {
                     // 00 00 FE FF: UTF-32 (BE).
                     self.shortcut_charset = Some("UTF-32");
                     self.shortcut_confidence = 0.99;
+                    self.shortcut_method = Method::Bom;
                 }
                 _ => {}
             }

@@ -20,6 +20,7 @@ whole.
 | Verbatim compatibility header | `include/uchardet.h` | Mozilla tri-license, upstream notice preserved in the file |
 | Test corpus | `crates/encode-detect/tests/corpus/**` | MPL-1.1 |
 | Encoding label data (factual data) | `crates/encode-detect/src/encoding.rs` (label tables only) | factual data, permissive sources — see §4 |
+| Charset-difference byte sets (factual data) | `crates/encode-detect/src/modern.rs` (tie-break byte sets only) | factual data, permissive sources — see §5 |
 
 The Mozilla Public License 1.1 text is in
 [LICENSE-MPL-1.1](LICENSE-MPL-1.1).
@@ -108,6 +109,21 @@ additionally filtered by first-party editorial decisions (the
 WHATWG-fold deviations documented in the module): labels are only
 carried where they unambiguously resolve to the detector's result
 values.
+
+### 5. Charset-difference byte sets — `crates/encode-detect/src/modern.rs`
+
+The Modern-mode tie-break byte sets (the positions where ISO-8859-1
+and ISO-8859-15 differ, the windows-1252 C1 area, and the
+language-distinctive letter byte values per Cyrillic charset) are
+**factual data** read off the published charset definitions (the same
+registry sources as §4): which byte value maps to which character in
+which charset is standard, published fact, and the sets record only
+those relationships. No code or table was copied from any third
+party; the *selection* of which differences are decisive evidence
+(for example, excluding the fraction positions ¼ ½ ¾ as
+ISO-8859-15 differentiators because they are common in ISO-8859-1
+prose) is a first-party editorial decision, measured against the
+labelled corpus and pinned by tests.
 
 ## About the engine
 

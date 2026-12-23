@@ -66,10 +66,15 @@ already. Not worth it until a real workload asks.
 
 ### BOM-less UTF-16/UTF-32
 
-Currently BOM-less UTF-16 legitimately detects as UTF-8 (family
+~~Currently BOM-less UTF-16 legitimately detects as UTF-8 (family
 behaviour, documented). A separately-enabled heuristic (null-byte
 ratio + byte-pair parity) could offer it as an extra candidate
-without touching the default path.
+without touching the default path.~~ — **done (2026-12-23, v0.3.0,
+Modern mode)**: `Detector::modern()` +
+`set_bomless_utf16_32(true)`; NUL-ratio + residue-alignment
+classification, `Method::Heuristic` provenance, confidence below the
+BOM's 0.99 by construction, off by default and ignored in compat
+mode.
 
 Integration context (2026-12): the application's core crate
 (`notepadrust/notepadrust`, `crates/core/src/encoding.rs` at the
@@ -78,25 +83,49 @@ for exactly this disambiguation, applied only to input that failed
 strict UTF-8 validation. A library-side opt-in here would let the
 application drop that copy — which also argues for its confidence
 semantics to be designed so a caller can keep distinguishing a
-confident BOM hit from a heuristic guess.
+confident BOM hit from a heuristic guess. **That is the shipped
+design**: the heuristic answer carries `Method::Heuristic` and a
+sub-0.99 confidence, so the distinction survives the API boundary.
 
 ### Confidence calibration
 
-Confidence is a ranking score, not a probability; users thresholding
-at "0.9 means 90% sure" get wrong intuitions. A calibrated mode
-(e.g. logistic fit against the labelled corpus + the accuracy
-suite's independent samples) would make thresholds meaningful. The
-accuracy suite (`tests/accuracy.rs`) is the evaluation harness for
-this.
+~~Confidence is a ranking score, not a probability; users thresholding
+at "0.9 means 90% sure" get wrong intuitions.~~ — **done
+(2026-12-23, v0.3.0)**: `Candidate::calibrated_confidence()`
+interpolates a committed monotone curve fit on 327 measured points
+(corpus full + 512 B + fifteen independent samples;
+`src/calibration.rs` records the fit and its honest limits,
+`tests/calibration.rs` re-measures the same deterministic population
+every run — the drift alarm). Compat-mode raw confidences are
+unchanged and documented as such. The measured short-input caveat is
+recorded: at 64-byte truncations raw 0.99 answers are only ~30 %
+correct (a different regime, deliberately not fitted; Phase 5's
+size-bucketed bake-off publishes per-bucket calibration).
 
 ### Ambiguous-encoding disambiguation
 
 The known confusions — ISO-8859-1 ↔ ISO-8859-15, windows-1252 vs
 the ISO charsets, Hebrew logical/visual on short samples, short
 Cyrillic across ru/uk/be — are genuine information limits at the
-byte level. Where distinguishing characters exist in the sample,
-ranking tie-breaks could be improved; the accuracy suite pins the
-current known-misdetection set so any change is measured.
+byte level. **Modern mode (v0.3.0) ships the byte-evidence
+tie-breaks** where distinguishing bytes exist: measured corpus
+delta 152 → 153 top-1 (`es/iso-8859-15` fixed; exactly one changed
+answer, pinned in `tests/modern.rs`). The honest residuals:
+
+- `da/iso-8859-1` (detects as -15): no differentiator bytes in the
+  sample — nothing to act on; genuinely indistinguishable.
+- `he/iso-8859-8` (detects as WINDOWS-1255): the ISO-8859-8 entry is
+  *rejected* by the statistical core on this sample, so no tie-break
+  can promote it without breaking the "never promote what the core
+  rejected" invariant; revisiting belongs to Phase 4/5 (better
+  models, then the bake-off).
+- `zh/gb18030` (detects as WINDOWS-1251): short, statistically
+  ambiguous sample.
+- Fraction bytes (¼ ½ ¾) are deliberately not ISO-8859-15
+  differentiators — corpus `no/iso-8859-1.txt` uses ¾ legitimately
+  (this is why the first tie-break cut regressed it before the
+  differentiator set was corrected; the regression is now a pinned
+  test).
 
 ## API and integration
 

@@ -6,6 +6,7 @@
 //! keeps it disabled exactly like upstream; it is not part of the default
 //! detection pipeline.
 
+use crate::modern::Method;
 use crate::prober::Candidate;
 use crate::prober::ProbingState;
 use crate::prober::filter_with_english_letters;
@@ -132,6 +133,7 @@ impl Latin1Prober {
             encoding: "WINDOWS-1252",
             language: None,
             confidence: self.confidence(),
+            method: Method::Statistical,
         }
     }
 }

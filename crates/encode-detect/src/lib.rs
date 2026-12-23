@@ -47,6 +47,52 @@
 //! assert_eq!(Encoding::for_label(b"koi8-r"), Some(Encoding::Koi8R));
 //! ```
 //!
+//! # Modern mode
+//!
+//! The default pipeline is **compat mode**: answers reproduce the
+//! reference detector bit-for-bit, guarded by the differential ABI
+//! suite. [`Detector::modern`] arms the Modern stages on top of the
+//! same statistical core — compat answers are never changed, only
+//! better ones added:
+//!
+//! * strict whole-input UTF-8 validation answers `UTF-8` outright
+//!   (with its language from the statistical probers);
+//! * byte-evidence tie-breaks for the known ambiguous pairs the
+//!   language models provably cannot separate (ISO-8859-1 ↔ -15 ↔
+//!   windows-1252, short Cyrillic languages);
+//! * richer single-byte candidate lists;
+//! * an opt-in BOM-less UTF-16/32 heuristic.
+//!
+//! Every answer then carries [`Method`] provenance — how it was
+//! reached — and [`Candidate::calibrated_confidence`] maps the raw
+//! ranking score to an empirical accuracy estimate.
+//!
+//! ```
+//! use encode_detect::{Detector, Encoding, Method};
+//!
+//! // Valid UTF-8 answers by validation, not statistics:
+//! let text = "Рыбаки покинули гавань до рассвета. Лодки везли сети.";
+//! let mut d = Detector::modern();
+//! d.feed(text.as_bytes());
+//! d.finish();
+//! let top = d.best().unwrap();
+//! assert_eq!(top.encoding, Encoding::Utf8);
+//! assert_eq!(top.method, Method::ValidatedUtf8);
+//! assert_eq!(top.language, Some("ru"));
+//!
+//! // BOM-less UTF-16 (opt-in) is a heuristic answer, distinguishable
+//! // from a BOM hit by its method:
+//! let le: Vec<u8> = b"BOM-less text".iter().flat_map(|&c| [c, 0]).collect();
+//! let mut d = Detector::modern();
+//! d.set_bomless_utf16_32(true);
+//! d.feed(&le);
+//! d.finish();
+//! let top = d.best().unwrap();
+//! assert_eq!(top.encoding, Encoding::Utf16);
+//! assert_eq!(top.method, Method::Heuristic);
+//! assert!(top.confidence < 0.99);
+//! ```
+//!
 //! # API model
 //!
 //! * [`Detector::feed`] feeds bytes; empty slices are no-ops.
@@ -74,9 +120,11 @@
 //! `UHC`, Big5 is `BIG5`, Shift-JIS is `SHIFT_JIS`, and BOM-less
 //! UTF-16/UTF-32 detection is not attempted beyond the high-byte
 //! heuristics — BOM-less UTF-16 Japanese text, for instance,
-//! legitimately detects as UTF-8, a documented behaviour EncodeDetect
-//! preserves). [`Encoding::for_label`] resolves WHATWG-style labels
-//! (aliases) to the same typed values.
+//! legitimately detects as UTF-8 in compat mode, a documented
+//! behaviour EncodeDetect preserves; Modern mode's opt-in heuristic
+//! covers the NUL-structured cases).
+//! [`Encoding::for_label`] resolves WHATWG-style labels (aliases) to
+//! the same typed values.
 //!
 //! # Guarantees
 //!
@@ -101,6 +149,7 @@
 
 #![forbid(unsafe_code)]
 
+mod calibration;
 mod chardist;
 mod data;
 mod encoding;
@@ -112,6 +161,7 @@ mod lang_detect;
 #[allow(dead_code)]
 mod latin1;
 mod mbcs;
+mod modern;
 mod prober;
 mod sbcs;
 mod sm;
@@ -124,17 +174,21 @@ use prober::Candidate as InternalCandidate;
 use universal::UniversalDetector;
 
 pub use encoding::{Encoding, Family};
+pub use modern::{Method, Mode};
 pub use stream::{DetectingReader, detect_reader};
 
 /// The EncodeDetect version this crate was built from
 /// (`"0.1.0"`-style semver).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// One detection result: an encoding, an optional language and a
-/// confidence in `0.0..=1.0`.
+/// One detection result: an encoding, an optional language, a
+/// confidence in `0.0..=1.0`, and the provenance of how the answer
+/// was reached.
 ///
 /// Confidence is a relative score for ranking the candidates of one
-/// detection — not a calibrated probability.
+/// detection — not a calibrated probability; see
+/// [`calibrated_confidence`](Self::calibrated_confidence) for the
+/// empirical-accuracy mapping.
 ///
 /// The encoding is the typed [`Encoding`] value; its
 /// [`name`](Encoding::name) is the iconv-compatible string (and the
@@ -150,6 +204,11 @@ pub struct Candidate {
     pub language: Option<&'static str>,
     /// Confidence between 0.0 and 1.0.
     pub confidence: f32,
+    /// How this answer was reached (BOM, validation, statistics,
+    /// heuristic). Compat-mode answers carry the same provenance
+    /// labels; only Modern mode has stages beyond statistics and
+    /// shortcuts.
+    pub method: Method,
 }
 
 impl Candidate {
@@ -160,6 +219,20 @@ impl Candidate {
     /// accessor.
     pub fn encoding_name(&self) -> &'static str {
         self.encoding.name()
+    }
+
+    /// The calibrated accuracy estimate of this candidate's raw
+    /// confidence: the empirical frequency with which a top-1 answer
+    /// of that raw score was correct, measured on the labelled corpus
+    /// and independent samples (`tests/calibration.rs` re-verifies the
+    /// committed curve).
+    ///
+    /// The mapping is fit on top-1 answers; for lower-ranked candidates
+    /// it is an upper-bound estimate. BOM-less UTF-16/32 heuristic
+    /// answers have no labelled samples yet — their provenance
+    /// ([`Method::Heuristic`]) is the honest signal.
+    pub fn calibrated_confidence(&self) -> f32 {
+        calibration::calibrated(self.confidence)
     }
 }
 
@@ -174,9 +247,12 @@ impl Candidate {
 /// requires `&mut`, enforced by the borrow checker).
 ///
 /// Instances start with the default configuration: all languages, all
-/// probers, no language weights.
+/// probers, no language weights. The default mode is
+/// [`Mode::Compat`](Mode::Compat) (the bit-exact reference pipeline);
+/// [`modern`](Self::modern) arms the Modern stages.
 pub struct Detector {
     inner: UniversalDetector,
+    mode: Mode,
     candidates: Vec<Candidate>,
     weighed: Vec<Candidate>,
     weights: HashMap<String, f32>,
@@ -192,6 +268,7 @@ impl Default for Detector {
 impl std::fmt::Debug for Detector {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Detector")
+            .field("mode", &self.mode)
             .field("n_candidates", &self.candidates.len())
             .field("weights", &self.weights)
             .field("default_weight", &self.default_weight)
@@ -200,15 +277,79 @@ impl std::fmt::Debug for Detector {
 }
 
 impl Detector {
-    /// Creates a new detector.
+    /// Creates a new detector in compat mode (the default).
     pub fn new() -> Self {
         Detector {
             inner: UniversalDetector::new(),
+            mode: Mode::Compat,
             candidates: Vec::new(),
             weighed: Vec::new(),
             weights: HashMap::new(),
             default_weight: 1.0,
         }
+    }
+
+    /// Creates a new detector with the Modern-mode stages armed:
+    /// whole-input strict UTF-8 validation, byte-evidence tie-breaks,
+    /// richer single-byte candidates and [`Method`] provenance on
+    /// every answer. The BOM-less UTF-16/32 heuristic stays opt-in via
+    /// [`set_bomless_utf16_32`](Self::set_bomless_utf16_32).
+    ///
+    /// Compat answers are never changed by Modern mode — the stages
+    /// only add better answers where the reference's statistics
+    /// provably cannot decide.
+    ///
+    /// ```
+    /// # use encode_detect::{Detector, Encoding, Method};
+    /// let mut d = Detector::modern();
+    /// // Two non-ASCII sequences (ä, ö) clear the evidence gate:
+    /// d.feed("Der Fjord war eng, das Wetter aber schön. Die Fässer rollten.".as_bytes());
+    /// d.finish();
+    /// let top = d.best().unwrap();
+    /// assert_eq!(top.encoding, Encoding::Utf8);
+    /// assert_eq!(top.method, Method::ValidatedUtf8);
+    /// ```
+    pub fn modern() -> Self {
+        Detector {
+            inner: UniversalDetector::modern(),
+            mode: Mode::Modern,
+            candidates: Vec::new(),
+            weighed: Vec::new(),
+            weights: HashMap::new(),
+            default_weight: 1.0,
+        }
+    }
+
+    /// The detector's mode (compat or modern).
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// Enables or disables the BOM-less UTF-16/32 heuristic (NUL-ratio
+    /// and residue alignment). Off by default.
+    ///
+    /// Modern mode only: in compat mode the flag is stored (and
+    /// survives resets) but never consulted, exactly like the
+    /// reference family, which does not attempt BOM-less UTF-16/32
+    /// detection. When the heuristic answers, the candidate carries
+    /// [`Method::Heuristic`] and a confidence below the BOM's 0.99, so
+    /// a caller can keep telling a certain BOM hit from a heuristic
+    /// guess.
+    ///
+    /// ```
+    /// # use encode_detect::{Detector, Encoding, Method};
+    /// let le: Vec<u8> = b"no BOM here".iter().flat_map(|&c| [c, 0]).collect();
+    /// let mut d = Detector::modern();
+    /// d.set_bomless_utf16_32(true);
+    /// d.feed(&le);
+    /// d.finish();
+    /// let top = d.best().unwrap();
+    /// assert_eq!(top.encoding, Encoding::Utf16);
+    /// assert_eq!(top.method, Method::Heuristic);
+    /// ```
+    pub fn set_bomless_utf16_32(&mut self, enabled: bool) -> &mut Self {
+        self.inner.set_bomless_utf16_32(enabled);
+        self
     }
 
     /// Feeds data to the detector. Empty slices are no-ops (the
@@ -354,6 +495,7 @@ impl Detector {
             encoding,
             language: cand.language,
             confidence: cand.confidence,
+            method: cand.method,
         };
         match pos {
             Some(p) => self.candidates.insert(p, new),
@@ -379,6 +521,7 @@ impl Detector {
                 encoding: c.encoding,
                 language: c.language,
                 confidence,
+                method: c.method,
             };
             let pos = self.weighed.iter().position(|w| w.confidence < confidence);
             match pos {

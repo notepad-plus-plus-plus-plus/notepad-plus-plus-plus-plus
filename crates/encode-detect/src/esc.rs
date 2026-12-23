@@ -3,6 +3,7 @@
 //! reaching `eItsMe` wins immediately with confidence 0.99.
 
 use crate::data::sm::{HZSM_MODEL, ISO2022_CNSM_MODEL, ISO2022_JPSM_MODEL, ISO2022_KRSM_MODEL};
+use crate::modern::Method;
 use crate::prober::Candidate;
 use crate::prober::ProbingState;
 use crate::sm::{CodingStateMachine, E_ITS_ME};
@@ -71,6 +72,7 @@ impl EscCharsetProber {
                 encoding: MACHINES[i].1,
                 language: Some(MACHINES[i].2),
                 confidence: 0.99,
+                method: Method::Statistical,
             }],
             None => Vec::new(),
         }

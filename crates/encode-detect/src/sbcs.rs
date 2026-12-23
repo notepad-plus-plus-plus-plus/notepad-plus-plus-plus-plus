@@ -2,6 +2,7 @@
 //! logical/visual prober, and the group that runs every model (ports of
 //! `nsSBCharSetProber`, `nsHebrewProber`, `nsSBCSGroupProber`).
 
+use crate::modern::Method;
 use crate::prober::{Candidate, ProbingState, filter_without_english_letters_into};
 
 // Special orders in the generated charToOrderMap tables.
@@ -708,6 +709,102 @@ impl SbcsGroupProber {
             encoding,
             language: Some(language),
             confidence,
+            method: Method::Statistical,
+        }
+    }
+
+    /// Modern mode: expose the group's top entries, not only its
+    /// winner.
+    ///
+    /// The compat contract reports the single best single-byte
+    /// prober; Modern mode keeps that winner first (identically —
+    /// including the group-level 0.99/0.01 confidence semantics) and
+    /// then lists the next best entries up to
+    /// [`SBCS_MODERN_CANDIDATES`] so the alternatives behind the
+    /// winner are visible to callers and available to the
+    /// byte-evidence tie-breaks. Equal confidences keep prober-slot
+    /// order — exactly the order the compat winner scan would pick.
+    pub(crate) fn candidates_modern(&mut self) -> Vec<Candidate> {
+        const SBCS_MODERN_CANDIDATES: usize = 8;
+        // Resolve `best_guess` exactly like `candidate()` so the
+        // winner and its group-level confidence match compat.
+        let winner_conf = match self.state {
+            ProbingState::FoundIt => 0.99,
+            ProbingState::NotMe => 0.01,
+            ProbingState::Detecting => self.confidence(),
+        };
+        if self.best_guess == -1 {
+            self.best_guess = 0;
+        }
+        let winner = self.best_guess as usize;
+
+        // Collect the active model entries in prober-slot order with
+        // their per-entry names (Hebrew naming resolved through the
+        // name prober, mirroring `candidate()`).
+        let mut rows: Vec<(usize, f32, &'static str, &'static str)> = Vec::new();
+        for i in 0..self.entries.len() {
+            if !self.is_active[i] || i == winner {
+                continue;
+            }
+            let (name, lang) = self.entry_name(i);
+            let conf = self.entry_confidence(i);
+            if conf > 0.0 {
+                rows.push((i, conf, name, lang));
+            }
+        }
+        rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+
+        let mut out = Vec::with_capacity(SBCS_MODERN_CANDIDATES);
+        let (winner_name, winner_lang) = self.entry_name(winner);
+        out.push(Candidate {
+            encoding: winner_name,
+            language: Some(winner_lang),
+            confidence: winner_conf,
+            method: Method::Statistical,
+        });
+        for &(_, conf, name, lang) in rows.iter().take(SBCS_MODERN_CANDIDATES - 1) {
+            out.push(Candidate {
+                encoding: name,
+                language: Some(lang),
+                confidence: conf,
+                method: Method::Statistical,
+            });
+        }
+        out
+    }
+
+    /// The (charset name, language) an entry would report, with the
+    /// Hebrew-pair naming resolved through the name prober.
+    fn entry_name(&self, i: usize) -> (&'static str, &'static str) {
+        match &self.entries[i] {
+            GroupEntry::Model(p) => {
+                let encoding = match p.name_prober_index() {
+                    Some(h) => {
+                        let (logical_conf, visual_conf) = {
+                            let lp = match &self.entries[h + 1] {
+                                GroupEntry::Model(p) => p.confidence(),
+                                _ => 0.0,
+                            };
+                            let vp = match &self.entries[h + 2] {
+                                GroupEntry::Model(p) => p.confidence(),
+                                _ => 0.0,
+                            };
+                            (lp, vp)
+                        };
+                        match &self.entries[h] {
+                            GroupEntry::Hebrew(hp) => hp.charset_name(logical_conf, visual_conf),
+                            _ => unreachable!(),
+                        }
+                    }
+                    None => p.charset_name(),
+                };
+                (encoding, p.language())
+            }
+            GroupEntry::Hebrew(_) => {
+                // The Hebrew entry itself never reports a candidate;
+                // its model probers do (via `name_prober_index` above).
+                ("WINDOWS-1255", "he")
+            }
         }
     }
 }
