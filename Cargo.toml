@@ -6,6 +6,7 @@ members = [
     "crates/function-list",
     "crates/search",
     "crates/settings",
+    "crates/updater",
 ]
 default-members = ["crates/app"]
 

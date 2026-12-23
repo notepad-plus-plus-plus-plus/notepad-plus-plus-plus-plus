@@ -46,6 +46,20 @@ pub fn user_session_file() -> Result<PathBuf, SettingsError> {
     user_config_dir().map(|dir| dir.join("session.toml"))
 }
 
+/// Returns the per-user update cache directory:
+/// `%LOCALAPPDATA%/notepadrust/updates` on Windows and the platform's
+/// equivalent elsewhere.
+///
+/// Downloaded update packages are machine-local caches, not roaming
+/// data, so they follow the platform's *local* data directory rather
+/// than the roaming directory the settings live in. The directory is
+/// not created; the update cache creates it on demand.
+pub fn user_updates_dir() -> Result<PathBuf, SettingsError> {
+    dirs::data_local_dir()
+        .map(|base| base.join(APP_CONFIG_DIR).join("updates"))
+        .ok_or(SettingsError::ConfigDirUnknown)
+}
+
 /// Returns the full path of the per-user crash-recovery backup directory:
 /// `<user_config_dir>/backups`.
 ///

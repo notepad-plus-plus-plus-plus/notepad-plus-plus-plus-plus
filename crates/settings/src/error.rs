@@ -30,6 +30,10 @@ pub enum SettingsError {
         reason: String,
     },
 
+    /// An update preference is outside its allowed shape.
+    #[error("invalid update preference: {0}")]
+    InvalidUpdatePreference(String),
+
     /// A value parsed successfully but is outside its allowed range or
     /// otherwise rejected by the preference model.
     #[error("invalid value for `{field}`: {problem}")]

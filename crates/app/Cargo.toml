@@ -23,6 +23,8 @@ npp-core = { path = "../core" }
 npp-function-list = { path = "../function-list" }
 npp-search = { path = "../search" }
 npp-settings = { path = "../settings" }
+# The update system: service thread, verification, and the installer.
+npp-updater = { path = "../updater" }
 # The Theme Gallery parses its embedded JSON theme set; both crates are
 # already in the dependency graph through the GPUI stack, and serde_json
 # is the ecosystem's chosen JSON implementation.

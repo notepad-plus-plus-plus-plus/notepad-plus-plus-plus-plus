@@ -6,6 +6,7 @@ mod clipboard_history;
 mod shell;
 mod syntax_bridge;
 mod themes;
+pub mod update;
 mod watch;
 mod workspace;
 
@@ -287,6 +288,18 @@ fn initial_title(startup: &StartupDocument) -> SharedString {
 /// bindings in the `Input` context; these are context-free so they work
 /// while the editor has focus.
 fn main() {
+    // `-v`/`--version` prints the version and exits before anything
+    // opens, like the reference's `-v`: the release pipeline runs it
+    // to confirm a package's stamped version matches its tag.
+    if env::args().any(|argument| argument == "-v" || argument == "--version") {
+        let identity = npp_updater::current_build_identity();
+        let kind = match identity.kind {
+            npp_updater::BuildKind::Official => "official build",
+            npp_updater::BuildKind::Development => "development build",
+        };
+        println!("{APP_NAME} {} ({kind})", identity.version);
+        return;
+    }
     // Every path after the program name opens in its own tab; `-nosession`
     // skips the last-session restore, `-openSession <file>` loads a named
     // session instead, `-ro` opens the command-line files read-only, and

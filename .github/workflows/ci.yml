@@ -95,15 +95,21 @@ jobs:
       - name: Test
         run: cargo test --workspace --all-targets
 
-      - name: Build release binary
-        run: cargo build --release -p notepad
+      - name: Build release binaries
+        # NOTEPAD_OFFICIAL_BUILD stamps the executable as a release
+        # pipeline artifact; local cargo builds stay development
+        # builds. The updater ships in the same package.
+        env:
+          NOTEPAD_OFFICIAL_BUILD: "1"
+        run: cargo build --release -p notepad -p npp-updater
 
-      - name: Package release binary
+      - name: Package release binaries
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist | Out-Null
           Copy-Item target/release/notepad.exe dist/
-          Compress-Archive -Path dist/notepad.exe -DestinationPath notepad-x86_64-pc-windows-msvc.zip
+          Copy-Item target/release/notepad-updater.exe dist/
+          Compress-Archive -Path dist/notepad.exe,dist/notepad-updater.exe -DestinationPath notepad-x86_64-pc-windows-msvc.zip
 
       - name: Upload build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -193,65 +199,162 @@ jobs:
       needs.changes.outputs.code == 'true' &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/develop'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: windows-latest
+    timeout-minutes: 40
     permissions:
       contents: write
+    env:
+      RUST_MIN_STACK: "33554432"
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
+      - name: Install Rust toolchain from rust-toolchain.toml
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+
+      - name: Cache cargo build state
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Locate the Windows SDK shader compiler
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter fxc.exe -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -like '*x64*' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if ($fxc) {
+            "GPUI_FXC_PATH=$($fxc.FullName)" | Add-Content -Path $env:GITHUB_ENV
+            Write-Host "Found fxc.exe: $($fxc.FullName)"
+          } else {
+            Write-Host "fxc.exe not found; continuing without GPUI_FXC_PATH"
+          }
+
       - name: Read the release version from the workspace manifest
         id: version
+        shell: pwsh
         run: |
-          python3 - <<'PY'
-          import os
-          import tomllib
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"$' |
+            Select-Object -First 1).Matches.Groups[1].Value
+          "version=$version" | Add-Content -Path $env:GITHUB_OUTPUT
+          Write-Host "workspace version: $version"
 
-          with open("Cargo.toml", "rb") as f:
-              data = tomllib.load(f)
-          version = data["workspace"]["package"]["version"]
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"version={version}\n")
-          print(f"workspace version: {version}")
-          PY
-
-      - name: Pick the next development build number
+      - name: Pick the release tag and pre-release stamp
         id: tag
+        shell: pwsh
         run: |
-          set -euo pipefail
-          V="${{ steps.version.outputs.version }}"
-          LAST="$(git tag --list "v${V}-dev.*" --sort=-v:refname | head -n 1 || true)"
-          if [ -z "$LAST" ]; then
-            N=1
-          else
-            N=$(( ${LAST##*-dev.} + 1 ))
-          fi
-          TAG="v${V}-dev.${N}"
-          echo "Computed tag: $TAG"
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-            echo "::error::Tag ${TAG} already exists. A code-relevant push to develop must produce the next unused dev build number."
+          $v = "${{ steps.version.outputs.version }}"
+          if ($v -like '*-*') {
+            # A version that already carries a pre-release (for example
+            # 0.2.0-beta.1) is published under its own tag, with no
+            # additional dev suffix.
+            $tag = "v$v"
+            $stamp = ""
+          } else {
+            $last = git tag --list "v$v-dev.*" --sort=-v:refname |
+              Select-Object -First 1
+            if ($last) {
+              $n = 1 + [int]($last -replace '^.*-dev\.', '')
+            } else {
+              $n = 1
+            }
+            $tag = "v$v-dev.$n"
+            $stamp = "-dev.$n"
+          }
+          if (git rev-parse -q --verify "refs/tags/$tag") {
+            Write-Error "Tag $tag already exists; a code push to develop must produce the next unused dev build number."
             exit 1
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          }
+          "tag=$tag" | Add-Content -Path $env:GITHUB_OUTPUT
+          "stamp=$stamp" | Add-Content -Path $env:GITHUB_OUTPUT
+          Write-Host "Computed tag: $tag (stamp: '$stamp')"
 
-      - name: Download the build artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: notepad-x86_64-pc-windows-msvc
+      - name: Build the stamped release binaries
+        env:
+          NOTEPAD_OFFICIAL_BUILD: "1"
+          NOTEPAD_BUILD_PRERELEASE: ${{ steps.tag.outputs.stamp }}
+        run: cargo build --release -p notepad -p npp-updater
+
+      - name: Verify the stamped version matches the tag
+        shell: pwsh
+        run: |
+          $expected = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          $output = (& target\release\notepad.exe --version) | Select-Object -First 1
+          Write-Host "notepad.exe reports: $output"
+          if ($output -notlike "Notepad $expected *") {
+            Write-Error "notepad.exe reports '$output' but the release tag is $expected."
+            exit 1
+          }
+
+      - name: Package the release binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item target/release/notepad.exe dist/
+          Copy-Item target/release/notepad-updater.exe dist/
+          Compress-Archive -Path dist/notepad.exe,dist/notepad-updater.exe -DestinationPath notepad-x86_64-pc-windows-msvc.zip
+          $hash = (Get-FileHash -Algorithm SHA256 notepad-x86_64-pc-windows-msvc.zip).Hash.ToLower()
+          "$hash  notepad-x86_64-pc-windows-msvc.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+
+      - name: Build the signing tool
+        run: cargo build --release -p npp-updater --bin release-sign
+
+      - name: Sign the update manifest and release notes
+        shell: pwsh
+        env:
+          NOTEPAD_UPDATE_SIGNING_KEY: ${{ secrets.NOTEPAD_UPDATE_SIGNING_KEY }}
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          $notes = "release-notes/v$v.json"
+          if (-not (Test-Path $notes)) {
+            # Development builds publish a minimal note unless the
+            # release ships a curated one.
+            $summary = "Development build of $v."
+            @{
+              schema = 1
+              version = "$v"
+              date = (Get-Date -Format "yyyy-MM-dd")
+              title = "Notepad $v"
+              summary = "$summary"
+              categories = @()
+              breaking_changes = @()
+              upgrade_notes = @()
+              release_url = "https://github.com/notepadrust/notepadrust/releases/tag/${{ steps.tag.outputs.tag }}"
+            } | ConvertTo-Json -Depth 5 | Out-File -Encoding utf8NoBOM release-notes-generated.json
+            $notes = "release-notes-generated.json"
+          }
+          & target\release\release-sign.exe sign `
+            --package notepad-x86_64-pc-windows-msvc.zip `
+            --version $v `
+            --channel beta `
+            --date (Get-Date -Format "yyyy-MM-dd") `
+            --notes $notes `
+            --out dist-signed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item dist-signed/update-manifest.json .
+          Copy-Item dist-signed/update-manifest.sig .
+          Copy-Item dist-signed/release-notes.json .
+          Copy-Item dist-signed/release-notes.sig .
 
       - name: Create the development prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.tag.outputs.tag }}" \
-            --target "$GITHUB_SHA" \
-            --prerelease \
-            --title "Notepad ${{ steps.tag.outputs.tag }}" \
-            --generate-notes \
-            notepad-x86_64-pc-windows-msvc.zip
+          gh release create "${{ steps.tag.outputs.tag }}" `
+            --target "$env:GITHUB_SHA" `
+            --prerelease `
+            --title "Notepad ${{ steps.tag.outputs.tag }}" `
+            --generate-notes `
+            notepad-x86_64-pc-windows-msvc.zip `
+            SHA256SUMS.txt `
+            update-manifest.json `
+            update-manifest.sig `
+            release-notes.json `
+            release-notes.sig
+
+      - name: Verify the published release like the application does
+        run: cargo run --release -p npp-updater --bin release-sign -- verify --tag "${{ steps.tag.outputs.tag }}"
 
   release-stable:
     name: Publish stable release
@@ -260,57 +363,133 @@ jobs:
       needs.changes.outputs.code == 'true' &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: windows-latest
+    timeout-minutes: 40
     permissions:
       contents: write
+    env:
+      RUST_MIN_STACK: "33554432"
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
+      - name: Install Rust toolchain from rust-toolchain.toml
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+
+      - name: Cache cargo build state
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Locate the Windows SDK shader compiler
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter fxc.exe -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -like '*x64*' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if ($fxc) {
+            "GPUI_FXC_PATH=$($fxc.FullName)" | Add-Content -Path $env:GITHUB_ENV
+            Write-Host "Found fxc.exe: $($fxc.FullName)"
+          } else {
+            Write-Host "fxc.exe not found; continuing without GPUI_FXC_PATH"
+          }
+
       - name: Read the release version from the workspace manifest
         id: version
+        shell: pwsh
         run: |
-          python3 - <<'PY'
-          import os
-          import tomllib
-
-          with open("Cargo.toml", "rb") as f:
-              data = tomllib.load(f)
-          version = data["workspace"]["package"]["version"]
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"version={version}\n")
-          print(f"workspace version: {version}")
-          PY
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"$' |
+            Select-Object -First 1).Matches.Groups[1].Value
+          "version=$version" | Add-Content -Path $env:GITHUB_OUTPUT
+          Write-Host "workspace version: $version"
 
       - name: Fail when the stable tag already exists
         id: tag
+        shell: pwsh
         run: |
-          set -euo pipefail
-          TAG="v${{ steps.version.outputs.version }}"
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-            echo "::error::Stable tag ${TAG} already exists. Bump [workspace.package].version in Cargo.toml before merging to main."
+          $v = "${{ steps.version.outputs.version }}"
+          if ($v -like '*-*') {
+            Write-Error "The workspace version $v is a pre-release; merge a plain stable version to main to publish it."
             exit 1
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          }
+          if (git rev-parse -q --verify "refs/tags/v$v") {
+            Write-Error "Stable tag v$v already exists. Bump [workspace.package].version in Cargo.toml before merging to main."
+            exit 1
+          }
+          "tag=v$v" | Add-Content -Path $env:GITHUB_OUTPUT
 
-      - name: Download the build artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: notepad-x86_64-pc-windows-msvc
+      - name: Build the release binaries
+        env:
+          NOTEPAD_OFFICIAL_BUILD: "1"
+        run: cargo build --release -p notepad -p npp-updater
+
+      - name: Verify the binary version matches the tag
+        shell: pwsh
+        run: |
+          $expected = "${{ steps.version.outputs.version }}"
+          $output = (& target\release\notepad.exe --version) | Select-Object -First 1
+          Write-Host "notepad.exe reports: $output"
+          if ($output -notlike "Notepad $expected *") {
+            Write-Error "notepad.exe reports '$output' but the release tag is $expected."
+            exit 1
+          }
+
+      - name: Package the release binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item target/release/notepad.exe dist/
+          Copy-Item target/release/notepad-updater.exe dist/
+          Compress-Archive -Path dist/notepad.exe,dist/notepad-updater.exe -DestinationPath notepad-x86_64-pc-windows-msvc.zip
+          $hash = (Get-FileHash -Algorithm SHA256 notepad-x86_64-pc-windows-msvc.zip).Hash.ToLower()
+          "$hash  notepad-x86_64-pc-windows-msvc.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+
+      - name: Build the signing tool
+        run: cargo build --release -p npp-updater --bin release-sign
+
+      - name: Sign the update manifest and release notes
+        shell: pwsh
+        env:
+          NOTEPAD_UPDATE_SIGNING_KEY: ${{ secrets.NOTEPAD_UPDATE_SIGNING_KEY }}
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          $notes = "release-notes/v$v.json"
+          if (-not (Test-Path $notes)) {
+            Write-Error "A stable release needs its curated notes file release-notes/v$v.json."
+            exit 1
+          }
+          & target\release\release-sign.exe sign `
+            --package notepad-x86_64-pc-windows-msvc.zip `
+            --version $v `
+            --channel stable `
+            --date (Get-Date -Format "yyyy-MM-dd") `
+            --notes $notes `
+            --out dist-signed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item dist-signed/update-manifest.json .
+          Copy-Item dist-signed/update-manifest.sig .
+          Copy-Item dist-signed/release-notes.json .
+          Copy-Item dist-signed/release-notes.sig .
 
       - name: Create the stable release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.tag.outputs.tag }}" \
-            --target "$GITHUB_SHA" \
-            --latest \
-            --title "Notepad ${{ steps.tag.outputs.tag }}" \
-            --generate-notes \
-            notepad-x86_64-pc-windows-msvc.zip
+          gh release create "${{ steps.tag.outputs.tag }}" `
+            --target "$env:GITHUB_SHA" `
+            --latest `
+            --title "Notepad ${{ steps.tag.outputs.tag }}" `
+            --generate-notes `
+            notepad-x86_64-pc-windows-msvc.zip `
+            SHA256SUMS.txt `
+            update-manifest.json `
+            update-manifest.sig `
+            release-notes.json `
+            release-notes.sig
+
+      - name: Verify the published release like the application does
+        run: cargo run --release -p npp-updater --bin release-sign -- verify --tag "${{ steps.tag.outputs.tag }}"
 
   workflow-validation:
     name: Validate workflow files

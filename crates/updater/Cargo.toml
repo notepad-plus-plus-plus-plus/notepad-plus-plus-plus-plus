@@ -1,0 +1,52 @@
+[package]
+name = "npp-updater"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+# Ed25519 signature verification and (for the offline release-sign tool)
+# signing: the maintained pure-Rust implementation of the required
+# signature scheme, with the pure-Rust random source keygen needs.
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# SHA-256 package digests, the same RustCrypto family as the existing
+# md-5/sha1 pins.
+sha2 = "0.10"
+# Blocking HTTPS with rustls: the updater runs on its own thread, so no
+# async runtime is needed, and the pure-Rust TLS stack keeps the binary
+# free of system TLS differences across Windows builds.
+ureq = { version = "2", default-features = false, features = ["tls"] }
+# Reading the distributed package: the maintained zip implementation
+# with only the compression the release packaging actually uses.
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+# Win32 process synchronization and elevation for the updater process:
+# OpenProcess/WaitForSingleObject wait for the parent to exit (no delay
+# loops) and ShellExecuteW's runas verb requests elevation when the
+# installation directory requires it. The version is the one already in
+# the workspace lock.
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+# The Win32 FFI in `platform` needs `unsafe` blocks; the workspace forbids
+# unsafe, so this crate opts out with the narrow rule that the two
+# isolated, documented FFI functions are allowed.
+unsafe_code = "allow"
+
+[lints.clippy]
+# The manifest and notes schemas describe JSON wire formats with their
+# own conventions; module-level docs carry the context.
+struct_excessive_bools = "allow"

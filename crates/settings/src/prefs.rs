@@ -6,6 +6,7 @@ use crate::automation::AutomationPreferences;
 use crate::completion::CompletionPreferences;
 use crate::error::SettingsError;
 use crate::shortcuts::ShortcutPreferences;
+use crate::updates::UpdatePreferences;
 
 /// Allowed inclusive range for [`EditorPreferences::font_size`], in points.
 pub const FONT_SIZE_MIN: f64 = 5.0;
@@ -60,6 +61,8 @@ pub struct Preferences {
     pub shortcuts: ShortcutPreferences,
     /// Word-completion behaviour, the reference's Auto-Completion tab.
     pub completion: CompletionPreferences,
+    /// Update-system behaviour and channel.
+    pub updates: UpdatePreferences,
 }
 
 impl Preferences {
@@ -76,6 +79,7 @@ impl Preferences {
         self.backup.validate()?;
         self.shortcuts.validate()?;
         self.completion.validate()?;
+        self.updates.validate()?;
         Ok(())
     }
 }
