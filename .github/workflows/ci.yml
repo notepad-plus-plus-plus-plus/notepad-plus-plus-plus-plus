@@ -239,6 +239,7 @@ jobs:
             Select-Object -First 1).Matches.Groups[1].Value
           "version=$version" | Add-Content -Path $env:GITHUB_OUTPUT
           Write-Host "workspace version: $version"
+          exit 0
 
       - name: Pick the release tag and pre-release stamp
         id: tag
@@ -269,6 +270,11 @@ jobs:
           "tag=$tag" | Add-Content -Path $env:GITHUB_OUTPUT
           "stamp=$stamp" | Add-Content -Path $env:GITHUB_OUTPUT
           Write-Host "Computed tag: $tag (stamp: '$stamp')"
+          # The steps end with an explicit exit: a native command
+          # like `git rev-parse -q` legitimately returns 1 while
+          # checking that the tag is unused, and GitHub's pwsh shell
+          # would otherwise take it as the step's exit code.
+          exit 0
 
       - name: Build the stamped release binaries
         env:
@@ -403,6 +409,7 @@ jobs:
             Select-Object -First 1).Matches.Groups[1].Value
           "version=$version" | Add-Content -Path $env:GITHUB_OUTPUT
           Write-Host "workspace version: $version"
+          exit 0
 
       - name: Fail when the stable tag already exists
         id: tag
@@ -418,6 +425,7 @@ jobs:
             exit 1
           }
           "tag=v$v" | Add-Content -Path $env:GITHUB_OUTPUT
+          exit 0
 
       - name: Build the release binaries
         env:
