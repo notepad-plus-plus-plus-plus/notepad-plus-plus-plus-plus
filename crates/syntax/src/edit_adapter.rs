@@ -182,6 +182,26 @@ impl notepadrust_edit::LexerInstance for EditLexer {
             .unwrap_or_default()
     }
 
+    fn property_set(&mut self, key: &str, value: &str) -> isize {
+        // The first styling-invalid position the lexer reports; Edit
+        // marks the document modified from there (upstream
+        // `LexState::PropSet` -> `pdoc->ModifiedAt`).
+        self.lexer
+            .lock()
+            .map(|mut lexer| lexer.property_set(key, value.as_bytes()))
+            .unwrap_or(-1)
+    }
+
+    fn property_get(&self, key: &str) -> String {
+        self.lexer
+            .lock()
+            .map(|mut lexer| {
+                let value = lexer.property_get(key);
+                String::from_utf8_lossy(&value).into_owned()
+            })
+            .unwrap_or_default()
+    }
+
     fn describe_word_list_sets(&self) -> String {
         self.lexer
             .lock()

@@ -29,6 +29,25 @@ jobs:
           rustup default stable
 
 
+      - name: Byte-exact binary guards resolve in effect
+        # integrity.rs asserts the .gitattributes patterns point at real
+        # files; this step proves the attributes actually RESOLVE for a
+        # fixture on a fresh checkout (the `binary` macro sets -text, so
+        # `git check-attr text` must report `unset`, not `unspecified`).
+        run: |
+          probe=$(ls crates/syntax/tests/fixtures/*.txt | head -1)
+          attrs=$(git check-attr text -- "$probe")
+          echo "$attrs"
+          case "$attrs" in
+            *"unset"*) echo "binary guard OK" ;;
+            *) echo "fixture files are not guarded as binary"; git check-attr -a -- "$probe"; exit 1 ;;
+          esac
+          attrs=$(git check-attr text -- crates/syntax/tests/upstream-examples/x.lua)
+          case "$attrs" in
+            *"unset"*) echo "corpus guard OK" ;;
+            *) echo "upstream corpus is not guarded as binary"; exit 1 ;;
+          esac
+
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
 

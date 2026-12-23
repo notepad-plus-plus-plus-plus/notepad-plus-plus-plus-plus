@@ -18,12 +18,19 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 TESTS = ROOT / "crates" / "syntax" / "tests"
 SUMS = TESTS / "SHA256SUMS"
 
-# Directories whose contents are byte-exact test data.
+# Directories whose contents are byte-exact test data. The first-party
+# corpus (`bib` and any future no-oracle lexers) follows the same
+# discipline; its documentation files are excluded (they are not test
+# bytes).
 COVERAGE = [
     "fixtures",
     "upstream-examples",
     "metadata",
+    "firstparty-examples",
 ]
+
+# Documentation living inside the corpora is not byte-exact test data.
+EXCLUDE_SUFFIXES = [".md"]
 
 # Single files that are byte-exact goldens.
 SINGLE_FILES = [
@@ -36,7 +43,7 @@ def main() -> int:
     for rel in COVERAGE:
         base = TESTS / rel
         for path in sorted(base.rglob("*")):
-            if path.is_file():
+            if path.is_file() and path.suffix not in EXCLUDE_SUFFIXES:
                 digest = hashlib.sha256(path.read_bytes()).hexdigest()
                 lines.append(f"{digest}  {path.relative_to(TESTS).as_posix()}")
     for rel in SINGLE_FILES:

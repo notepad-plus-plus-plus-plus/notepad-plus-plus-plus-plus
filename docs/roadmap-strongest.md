@@ -346,7 +346,7 @@ classes and of the Phase 3 divergence ledger.
 | 8 | `ctype.h` on `char` — undefined behaviour for ≥0x80 bytes — replaced only in 5.6.0 (Issues #396/#388) after decades | Never had it; `character_set.rs` classification is byte-order-safe, pinned by a `ctype`-parity test |
 | 9 | MSVC bounds/owner checks disabled project-wide; cppcheck warnings bulk-suppressed for "lexers maintained by others" | Not applicable — clippy `-D warnings` clean, no bulk suppressions |
 | 10 | Dead/vestigial code: `StyleContext`'s `chMask` (always 0xFF), `LexAccessor::documentVersion` (stored, never read), verilog's undisclosed sub-style base, `LexerCPP::NameOfStyle`'s literal `// TODO: inactive and substyles` | Vestiges either documented (`new_masked`) or not reproduced; the shared cpp TODO is at parity with upstream and is fixed in refined mode (Phase 3) |
-| 11 | `LexBibTeX.cxx` reads one line past the document end on every input (its own harness throws; multi-field entries fault before styling); the COBOL folder writes a level at `lineCurrent − 1` on line 0 | `bib` unported (Phase 1 fixes it first-party); COBOL folder behaviour pinned via the clamped fixture host, documented in the fixture generator |
+| 11 | `LexBibTeX.cxx`, measured by driving the compiled 5.6.0 reference against both its own harness host and a clamped host: (a) its local `IsAlphaNumeric` helper calls itself (`LexBibTeX.cxx:42`), so **every** input that reaches a parameter value stack-overflows — SIGSEGV even on a clamped host; (b) the fold tail reads levels at **last+1 and last+2** on every input (the `StyleContext` endPos = length+1 convention admits a virtual-end iteration where `atLineEnd` is true), which its own harness surfaces as `std::out_of_range` on every input including the empty document and a real host tolerates by clamping; (c) the COBOL folder writes a level at `lineCurrent − 1` on line 0 | `bib` shipped first-party (Phase 1): the recursion is absent, the over-read paths are guarded to the observable behaviour of a tolerant host, and the surviving reference observables (empty document → level `0x1400`; plain documents → base levels + white-flagged implicit line) are byte-identical to ours, pinned by two first-party corpora; COBOL folder behaviour pinned via the clamped fixture host, documented in the fixture generator |
 | 12 | `GetLexerName` silently truncates; `LexillaAccess` fixed 200-byte name buffer | ABI truncation semantics reproduced exactly (observable); no `LexillaAccess` here |
 | 13 | `noexcept` theater: `CategoriseCharacter` wraps a never-throwing `lower_bound` in try/catch "to pretend" | Not applicable (no exceptions in Rust) |
 | 14 | Cosmetic: `Lexilla.pro` still declares `VERSION = 5.1.3` at 5.6.0 | Our version lives in one workspace table; CI checks the built artifacts |
@@ -756,22 +756,26 @@ SHA-256 byte-integrity canary, the PropertyNames parity layer, the
 `cppnocase` fixture, and the prose truth-pass. Baseline verification
 recorded: fmt/clippy/workspace tests and the cabi build green, plus
 the new layers. Phase 0's Edit-side property gap (the one item that
-lives outside this repository) remains open for coordination.
+lives outside this repository) **is closed as of 2026-12-23**: Edit 0.2.0 (`3ac52fd`) added
+`LexerInstance::property_set`/`property_get` with the upstream semantics,
+this workspace pins that revision, and `tests/edit_integration.rs` proves
+the values flow and take effect (`fold=1`/`fold=0` switch folding, the
+first-modification position moves `SCI_GETENDSTYLED` back).
 
 ### Phase 0 — hygiene and baselines (immediate; closes #2, #3, #4)
 
-**Landed 2026-12-23 (all but the Edit-side item).** Outcomes, with
+**Landed 2026-12-23** (the Edit-side item closed in the same release by the reconciliation pass). Outcomes, with
 the deviations from the original plan that the work itself revealed:
 
 | Task | Outcome |
 | --- | --- |
 | Fix the stale `crates/lexilla` identity paths | **Landed**: patterns re-pointed to `crates/syntax/tests/…` (plus the new `SHA256SUMS`/`property_names.txt` guards); `tests/integrity.rs` asserts every `crates/` pattern matches real files, so path rot fails the suite |
-| Fixture byte-exactness canary | **Landed**: `tools/gen_integrity_manifest.py` + `tests/SHA256SUMS` (1,879 files) + `tests/integrity.rs` (hash canary, gitattributes guard, manifest coherence) |
+| Fixture byte-exactness canary | **Landed**: `tools/gen_integrity_manifest.py` + `tests/SHA256SUMS` (1,900 files after the reconciliation additions) + `tests/integrity.rs` (hash canary, gitattributes guard, manifest coherence); CI additionally verifies the guards *resolve* in effect via `git check-attr` on a fresh checkout |
 | Repair the generator plumbing | **Landed**: `generate_fixtures.py` writes to the live path, `reference_dump.cpp` self-identifies as the notepadrust-syntax harness, `regen_catalogue.py` is self-contained (139-row embedded upstream table, extracted from the reference sources; doubles as a porting checklist and purges stale assertion runs) |
 | Align `PropertyNames()` ordering | **Resolved by evidence, not by change**: the reference returns names in definition order (AppendName), the ports already match, and the planned "sort to `std::map` order" would have *created* a divergence. The suspected divergence was unverified. Surface now pinned order-exact for all 139 lexers by `tools/property_names_dump.cpp` + the `tests/property_names.txt` golden + `tests/property_names.rs` |
-| Truth-pass the prose | **Landed**: README counts (555 fixtures, 231 corpus documents, 139 names, first-party `bib` row replacing the deferral note), `lib.rs` catalogue doc, `constants.rs` link fix, `word_list.rs` pointer fix, cabi `lvRelease5=3`/`dvRelease4=2` note |
-| Verilog sub-style surface decision | **Resolved by probe**: the reference's surface is vestigial — `GetSubStyleBases()` reads empty, `AllocateSubStyles(0, 2)` returns -1, `SubStylesStart(0)` = -1 (verified against the compiled 5.6.0 reference; `styleSubable[] = {0}` is dead data). The port's default surface is exactly that; pinned by a regression test in `lexers/verilog.rs`. No divergence to record |
-| Close the Edit property gap | **Open** (Edit-side change, coordinated separately: `property_set`/`property_get` on `LexerInstance`, then surface in `edit_adapter.rs` with an integration test) |
+| Truth-pass the prose | **Landed**: README counts (558 fixtures, 231 corpus documents, 139 names, first-party `bib` row replacing the deferral note), `lib.rs` catalogue doc, `constants.rs` link fix, `word_list.rs` pointer fix, cabi `lvRelease5=3`/`dvRelease4=2` note |
+| Verilog sub-style surface decision | **Resolved by probe, then corrected**: the reference's surface is vestigial — `GetSubStyleBases()` reads empty, `AllocateSubStyles(0, 2)` returns -1, `SubStylesStart(0)` = -1 (verified against the compiled 5.6.0 reference; `styleSubable[] = {0}` is dead data) — and the port matches on all three. The probe initially concluded "the default surface is exactly that", but `PrimaryStyleFromStyle` is a real divergence the first reconciliation pass caught: the reference masks the `activeFlag` (0x40) off *any* style (`MaskActive`) while the port returned styles unchanged. Fixed and pinned with the full measured surface (distance 0x40, unallocated `StyleFromSubStyle` echoing) in `lexers/verilog.rs` |
+| Close the Edit property gap | **Landed**: Edit 0.2.0 (`3ac52fd`) added `LexerInstance::property_set`/`property_get` with the upstream semantics (`LexState` forwarders, `SCI_SETPROPERTY` marks the document modified from the reported first-modification position, `SCI_GETPROPERTY*` consult the instance first, container bag kept for the container path); this workspace pins that revision, `edit_adapter.rs` surfaces the pair, and `tests/edit_integration.rs` proves the values take effect (`fold=1`/`fold=0` switch folding; `SCI_GETENDSTYLED` moves back) |
 | CHANGELOG + versioning discipline | **Landed**: `CHANGELOG.md` opened; 0.2.0 shipped with Phases 0+1 |
 
 ### Phase 1 — catalogue completion (closes #1)
@@ -783,8 +787,8 @@ registration order identical to the reference, `bib` registered between
 | Task | Outcome |
 | --- | --- |
 | First-party `bib` lexer | **Landed**: `lexers/bibtex.rs` implements the reference's documented behaviour with **two upstream defects fixed** (not reproduced): (1) the value-scan `IsAlphaNumeric(char)` helper shadows lexlib's `IsAlphaNumeric(int)` and recurses into itself for every ASCII byte — the compiled reference **segfaults on every `name = value` line**, which is why no reference oracle can exist for the value paths (a stronger finding than the recorded one-line-past-end crash, which is also guarded); (2) the tail fold-level over-read is guarded so the line-range access never leaves the document. A third first-party divergence is documented: `%`-comments also close at `\r`, so CRLF pairs style consistently (upstream leaves `\r` comment-styled next to a default-styled `\n`) |
-| First-party evidence for `bib` | **Landed**: corpus in the upstream `TestLexers` format (`tests/upstream-examples/bib/`, three documents: realistic values, value-free, corner cases) with hand-verified `.styled`/`.folded` outputs; the value-free document is byte-verified against the compiled reference through the clamped harness (107/107 style bytes, 6/6 fold levels); all corpus modes (whole, per-line, CRLF) green; unit tests including the no-recursion battery over every value shape |
-| `cppnocase` differential fixture | **Landed**: 555th fixture, generated through the reference; regeneration of the whole fixture tree proved byte-determinism (only the new files changed) |
+| First-party evidence for `bib` | **Landed, then expanded by the reconciliation pass**: corpus in the upstream `TestLexers` format (`tests/upstream-examples/bib/`, three documents: realistic values, value-free, corner cases) with hand-verified `.styled`/`.folded` outputs; the value-free document is byte-verified against the compiled reference through the clamped harness (107/107 style bytes, 6/6 fold levels); all corpus modes (whole, per-line, CRLF) green; unit tests including the no-recursion battery over every value shape. Plus a second corpus in `tests/firstparty-examples/bib/` — 13 documents covering every entry form, value shape, comment and line-ending case, with the per-document hand-derivation in `VERIFICATION.md` and two reference-verified corners (empty document → level `0x1400` byte-identical to the clamped reference; plain documents → base levels + white-flagged implicit line) — asserted by `tests/firstparty.rs` byte-exactly and for per-line restart convergence and CRLF/LF equivalence. The shipped `bibtex.rs` passes both corpora unchanged |
+| `cppnocase` differential fixture | **Landed, then expanded**: the 555th fixture, generated through the reference; the reconciliation pass added three more direct pairs (basic, mixed-case keyword lists, folding) — 558 total; both regenerations proved byte-determinism (only the new files changed) |
 | Snapshot bookkeeping | **Landed**: constants added, metadata omission list now empty, factory thunks regenerated (139), README updated, deferral note superseded |
 
 Acceptance: `GetLexerCount() == 139` with catalogue order identical to
@@ -1220,13 +1224,14 @@ while the classic model stays the frozen floor.
 
 ## Appendix B — Current verification ledger (CI-enforced)
 
-555 fixture documents (1,111 committed style/level files) byte-exact
+558 fixture documents (1,117 committed style/level files) byte-exact
 against the compiled C++ reference · vendored upstream corpus: 231
 upstream documents + the 3-document first-party `bib` corpus, × 3 modes
 (whole-file, per-line restart, CRLF/LF) · metadata conformance against
 the reference `lexerMetadata.txt` for all 139 names · PropertyNames
 parity: order-exact golden for all 139 names (Phase 0) · byte-integrity
-canary: 1,879 hashed test inputs with the gitattributes path guard
+canary: 1,900 hashed test inputs with the gitattributes path guard and the
+checkout-resolution CI step
 (Phase 0) · ABI battery + factory thunks for all 139 entries ·
 independent C++ host round-trip on Linux + Windows · Edit-integration
 differential (styles and folds equal the reference document across
@@ -1240,7 +1245,7 @@ runner-variance band (−7%…+49%, median +33%).
 | Phase | Status | Notes |
 | --- | --- | --- |
 | 0 — Hygiene and baselines | **Complete** (2026-12-23, 0.2.0) | All items landed except the Edit-side property gap (coordinated separately). The `PropertyNames` item resolved by evidence — see §8 Phase 0 |
-| 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified; `cppnocase` fixture added (555 total) |
+| 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (558 total) |
 | 2 — Measured head-to-head | Not started | Same machine, same documents, both engines |
 | 3 — Refined mode | Not started | Divergence ledger opens |
 | 4 — Property/fuzz engine | Not started | Stability + EOF-edge generators |

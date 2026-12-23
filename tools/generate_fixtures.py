@@ -2338,6 +2338,13 @@ FIXTURES = [
      "-",
      b"INT Main() {\n\tRETURN 0;\n}\n\nClass Foo {\nPUBLIC:\n\tINT Value;\n};\n\n"
      b"VOID f() {\n\tIF (x) { y(); } ELSE { z(); }\n}\n"),
+    ("cppnocase", "basic", ["int return void char if else", "-", "-", "-"], "-",
+     b"INT main() {\n\tIF (x) {\n\t\tReturn 0;\n\t}\n\tvoid y;\n}\n"),
+    ("cppnocase", "mixed_case_keyword_lists", ["INT Return VOID", "-", "-", "-"], "-",
+     b"int main() { INT x; RETURN 0; }\nint y = void_z;\nVOID var;\n"),
+    ("cppnocase", "folding_braces", ["int return void if else", "-", "-", "-"],
+     "fold=1;fold.compact=1",
+     b"int main() {\n\tif (x) {\n\t\ty();\n\t}\n\treturn 0;\n}\n\nVOID g() {\n\tz();\n}\n"),
 
     ("python", "basic",
      ["def return class import from as if else elif while for in not and or None True False pass with try except finally raise yield lambda global is", "-", "-", "-"],

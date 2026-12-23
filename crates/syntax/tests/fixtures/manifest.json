@@ -546,6 +546,45 @@
   "expected_file": "cppnocase_case_insensitive_keywords.expected"
  },
  {
+  "lexer": "cppnocase",
+  "name": "basic",
+  "keywords": [
+   "int return void char if else",
+   "-",
+   "-",
+   "-"
+  ],
+  "props": "-",
+  "text_file": "cppnocase_basic.txt",
+  "expected_file": "cppnocase_basic.expected"
+ },
+ {
+  "lexer": "cppnocase",
+  "name": "mixed_case_keyword_lists",
+  "keywords": [
+   "INT Return VOID",
+   "-",
+   "-",
+   "-"
+  ],
+  "props": "-",
+  "text_file": "cppnocase_mixed_case_keyword_lists.txt",
+  "expected_file": "cppnocase_mixed_case_keyword_lists.expected"
+ },
+ {
+  "lexer": "cppnocase",
+  "name": "folding_braces",
+  "keywords": [
+   "int return void if else",
+   "-",
+   "-",
+   "-"
+  ],
+  "props": "fold=1;fold.compact=1",
+  "text_file": "cppnocase_folding_braces.txt",
+  "expected_file": "cppnocase_folding_braces.expected"
+ },
+ {
   "lexer": "python",
   "name": "basic",
   "keywords": [

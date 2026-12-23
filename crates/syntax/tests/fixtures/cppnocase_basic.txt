@@ -1,0 +1,6 @@
+INT main() {
+	IF (x) {
+		Return 0;
+	}
+	void y;
+}

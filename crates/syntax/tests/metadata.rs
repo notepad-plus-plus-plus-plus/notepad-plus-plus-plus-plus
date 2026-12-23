@@ -26,8 +26,9 @@ use std::path::PathBuf;
 
 use notepadrust_syntax::constants::{SC_TYPE_BOOLEAN, SC_TYPE_INTEGER, SC_TYPE_STRING};
 
-#[derive(Debug, Default, Clone)]
-struct PropertyDef {
+#[derive(Debug, Clone)]
+struct OrderedPropertyDef {
+    name: String,
     type_name: String,
     description: String,
 }
@@ -42,7 +43,13 @@ struct StyleDef {
 #[derive(Debug, Default)]
 struct LexerDef {
     unicode_line_ends: bool,
-    properties: BTreeMap<String, PropertyDef>,
+    /// Properties in the snapshot's own order (the metadata tool splits
+    /// the lexer's `PropertyNames()` and prints that sequence, and the
+    /// reference returns them in definition order — verified against the
+    /// 5.6.0 `OptionSet.h`, which appends to a plain `names` string and
+    /// whose own unit test pins definition order). The comparison below
+    /// is therefore order-exact.
+    properties: Vec<OrderedPropertyDef>,
     word_lists: Vec<String>,
     has_word_lists: bool,
     sub_style_bases: Vec<i32>,
@@ -132,16 +139,20 @@ fn parse_metadata(path: &PathBuf) -> (Vec<String>, BTreeMap<String, LexerDef>) {
                         let mut parts = stripped.splitn(2, ' ');
                         let type_name = parts.next().unwrap_or_default().to_string();
                         let prop_name = parts.next().unwrap_or_default().trim().to_string();
-                        entry.properties.insert(
-                            prop_name.clone(),
-                            PropertyDef {
-                                type_name,
-                                description: String::new(),
-                            },
-                        );
+                        entry.properties.push(OrderedPropertyDef {
+                            name: prop_name.clone(),
+                            type_name,
+                            description: String::new(),
+                        });
                         last_property = Some(prop_name);
                     } else if let Some(prop_name) = &last_property {
-                        let prop = entry.properties.get_mut(prop_name).expect("property");
+                        let prop = entry
+                            .properties
+                            .last_mut()
+                            .expect("property under construction");
+                        if prop.name != *prop_name {
+                            panic!("property bookkeeping diverged for {prop_name}");
+                        }
                         if !prop.description.is_empty() {
                             prop.description.push(' ');
                         }
@@ -305,25 +316,27 @@ fn metadata_conformance() {
         }
 
         // Properties: names, types and descriptions.
+        // Properties: names in the snapshot's order (== definition
+        // order == `PropertyNames()`), then types and descriptions.
         let got_prop_names = lexer.property_names();
-        let want_prop_names: Vec<&str> = def.properties.keys().map(String::as_str).collect();
-        let mut got_set: Vec<String> = got_prop_names
+        let got_list: Vec<&str> = got_prop_names
             .split('\n')
             .filter(|s| !s.is_empty())
-            .map(str::to_string)
             .collect();
-        // The metadata generator sorts property names; the reference
-        // `PropertyNames()` returns definition order, so compare sets.
-        let mut want_sorted = want_prop_names.clone();
-        got_set.sort();
-        want_sorted.sort();
-        if got_set != want_sorted {
+        let want_prop_names: Vec<&str> = def.properties.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(
+            want_prop_names.len(),
+            got_list.len(),
+            "{name}: property count differs from the snapshot"
+        );
+        if got_list != want_prop_names {
             failures.push(format!(
-                "{name}: property names {:?} != {:?}",
-                got_set, want_sorted
+                "{name}: property names {got_list:?} != {want_prop_names:?} (order matters: \
+                 the reference returns definition order)"
             ));
         }
-        for (prop_name, prop) in &def.properties {
+        for prop in &def.properties {
+            let prop_name = &prop.name;
             let got_type = lexer.property_type(prop_name);
             let want_type = type_number(&prop.type_name);
             if got_type != want_type {

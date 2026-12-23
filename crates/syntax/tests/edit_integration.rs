@@ -24,6 +24,9 @@ use notepadrust_syntax::test_support::TestDocument;
 
 const SET_TEXT: u32 = 2181;
 const SET_KEYWORDS: u32 = 4005;
+const SET_PROPERTY: u32 = 4004;
+const GET_PROPERTY: u32 = 4008;
+const GET_PROPERTY_INT: u32 = 4010;
 const GET_LEXER: u32 = 4002;
 const COLOURISE: u32 = 4003;
 const GET_LEXER_LANGUAGE: u32 = 4012;
@@ -254,4 +257,78 @@ fn incremental_colourise_uses_previous_style_byte() {
 #[test]
 fn unknown_lexer_name_yields_none() {
     assert!(EditLexer::by_name("nosuchlexer").is_none());
+}
+
+#[test]
+fn property_values_flow_through_edit_and_change_lexer_behaviour() {
+    // The Phase 0 proof: a property set through Edit reaches the wrapped
+    // lexer and takes effect — `fold=1` makes a cpp document fold
+    // (levels equal the TestDocument oracle), `fold=0` leaves a fresh
+    // document at the base level.
+    let text = b"int main() {\n    return 0;\n}\n".to_vec();
+    let mut ed = Editor::new();
+    set_text(&mut ed, &text);
+    let lexer = EditLexer::by_name("cpp").expect("cpp in catalogue");
+    ed.set_lexer(lexer.attach());
+
+    // fold=1 through SCI_SETPROPERTY (key NUL value NUL).
+    let mut io = MessageIO::new(b"fold\x001\x00", &mut []);
+    ed.dispatch(SET_PROPERTY, 0, 0, &mut io);
+    // The instance reports it back through SCI_GETPROPERTY / INT.
+    let mut out = [0u8; 8];
+    let mut io = MessageIO::new(b"fold\0", &mut out);
+    let n = ed.dispatch(GET_PROPERTY, 0, 0, &mut io) as usize;
+    assert_eq!(&io.output[..n], b"1");
+    let mut io = MessageIO::new(b"fold\0", &mut []);
+    assert_eq!(ed.dispatch(GET_PROPERTY_INT, 0, 0, &mut io), 1);
+
+    send(&mut ed, COLOURISE, 0, -1);
+    // Line 0 is a fold header (SC_FOLDLEVELHEADERFLAG = 0x2000), and
+    // the whole level word equals the reference-document oracle.
+    let level = fold_level(&mut ed, 0);
+    assert_ne!(level & 0x2000, 0, "fold header flag missing: {level:#x}");
+    let mut oracle = notepadrust_syntax::create_lexer("cpp").unwrap();
+    assert_eq!(oracle.property_set("fold", b"1"), 0);
+    let want = oracle_levels(oracle.as_mut(), &text, 3);
+    for (line, level) in want.iter().enumerate() {
+        assert_eq!(fold_level(&mut ed, line), *level as isize, "line {line}");
+    }
+
+    // fold=0 through SCI_SETPROPERTY: a fresh document styled through
+    // the engine does not fold — every level stays at the default.
+    let mut io = MessageIO::new(b"fold\x000\x00", &mut []);
+    ed.dispatch(SET_PROPERTY, 0, 0, &mut io);
+    let mut out = [0u8; 8];
+    let mut io = MessageIO::new(b"fold\0", &mut out);
+    let n = ed.dispatch(GET_PROPERTY, 0, 0, &mut io) as usize;
+    assert_eq!(&io.output[..n], b"0");
+    set_text(&mut ed, &text);
+    send(&mut ed, COLOURISE, 0, -1);
+    for line in 0..3 {
+        let level = fold_level(&mut ed, line);
+        assert_eq!(level & 0x2000, 0, "header flag on line {line}: {level:#x}");
+        assert_eq!(
+            level & 0xFFF,
+            0x400,
+            "base level on line {line}: {level:#x}"
+        );
+    }
+}
+
+#[test]
+fn property_first_modification_marks_styling_invalid() {
+    // The instance's PropertySet returns the first styling-invalid
+    // position and the engine marks the document modified from there
+    // (upstream `pdoc->ModifiedAt`): SCI_GETENDSTYLED moves back to it.
+    let text = b"int main() {\n    return 0;\n}\n";
+    let mut ed = Editor::new();
+    set_text(&mut ed, text.as_slice());
+    let lexer = EditLexer::by_name("cpp").expect("cpp in catalogue");
+    ed.set_lexer(lexer.attach());
+    send(&mut ed, COLOURISE, 0, -1);
+    assert_eq!(send(&mut ed, GET_ENDSTYLED, 0, 0) as usize, text.len());
+    // Setting a cpp option restyles everything (firstModification = 0).
+    let mut io = MessageIO::new(b"styling.within.preprocessor\x001\x00", &mut []);
+    ed.dispatch(SET_PROPERTY, 0, 0, &mut io);
+    assert_eq!(send(&mut ed, GET_ENDSTYLED, 0, 0), 0);
 }

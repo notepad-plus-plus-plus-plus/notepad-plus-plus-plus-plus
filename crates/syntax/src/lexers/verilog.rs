@@ -1398,6 +1398,15 @@ impl Lexer5 for LexerVerilog {
         ACTIVE_FLAG
     }
 
+    /// Upstream `LexerVerilog::PrimaryStyleFromStyle` masks the
+    /// `activeFlag` bit off any style: verilog's secondary styles are
+    /// the inactive (+0x40) variants of the primary styles, so the
+    /// primary of `style` is `style & ~0x40` for every style, not just
+    /// for allocated sub-styles.
+    fn primary_style_from_style(&mut self, style: i32) -> i32 {
+        mask_active(style)
+    }
+
     fn named_styles(&mut self) -> i32 {
         LEXICAL_CLASSES.len() as i32
     }
@@ -1463,5 +1472,19 @@ mod tests {
         assert_eq!(lexer.allocate_sub_styles(0, 2), -1);
         assert_eq!(lexer.sub_styles_start(0), -1);
         assert_eq!(lexer.sub_styles_length(0), 0);
+        // DistanceToSecondaryStyles is activeFlag (0x40); the inactive
+        // bit is masked off by PrimaryStyleFromStyle for any style
+        // (upstream `MaskActive`), and unallocated sub-styles echo
+        // through StyleFromSubStyle byte-for-byte (upstream `BaseStyle`
+        // echoes unknown styles and the active-bit recombination
+        // restores the input).
+        assert_eq!(lexer.distance_to_secondary_styles(), 0x40);
+        assert_eq!(
+            lexer.primary_style_from_style(SCE_V_COMMENT | 0x40),
+            SCE_V_COMMENT
+        );
+        assert_eq!(lexer.primary_style_from_style(SCE_V_DEFAULT), SCE_V_DEFAULT);
+        assert_eq!(lexer.style_from_sub_style(0x80), 0x80);
+        assert_eq!(lexer.style_from_sub_style(0x80 | 0x40), 0x80 | 0x40);
     }
 }

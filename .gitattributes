@@ -20,3 +20,7 @@ crates/syntax/tests/upstream-examples/** binary
 
 # The property-names parity golden is line-order-exact text.
 crates/syntax/tests/property_names.txt text eol=lf
+
+# The first-party corpus (no-oracle lexers) is byte-exact test data in the
+# same discipline as the corpora above.
+crates/syntax/tests/firstparty-examples/** binary

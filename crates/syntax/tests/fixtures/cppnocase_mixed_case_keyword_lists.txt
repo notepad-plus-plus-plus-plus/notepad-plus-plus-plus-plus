@@ -1,0 +1,3 @@
+int main() { INT x; RETURN 0; }
+int y = void_z;
+VOID var;

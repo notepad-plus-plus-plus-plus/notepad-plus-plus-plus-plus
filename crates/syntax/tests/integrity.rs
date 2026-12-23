@@ -301,3 +301,61 @@ fn fixture_manifest_covers_present_files() {
         "manifest/files mismatch\nmissing on disk: {missing:?}\nnot in manifest: {extra:?}"
     );
 }
+
+/// The completeness side of the canary: every file under the byte-exact
+/// corpora (and every single-file golden) must be *listed* in
+/// `SHA256SUMS`. The hash test above proves a listed file is unaltered;
+/// this test proves no byte-exact file can exist unlisted — a corpus
+/// addition that skips `tools/gen_integrity_manifest.py` fails here.
+/// Documentation files living inside the corpora (`.md`) are not test
+/// bytes and are exempt.
+#[test]
+fn sha256sums_list_every_corpus_file() {
+    let sums_path = tests_dir().join("SHA256SUMS");
+    let content = fs::read_to_string(&sums_path).expect("read SHA256SUMS");
+    let mut listed: BTreeMap<String, ()> = BTreeMap::new();
+    for line in content.lines() {
+        let (digest, rel) = line
+            .split_once("  ")
+            .unwrap_or_else(|| panic!("malformed SHA256SUMS line: {line:?}"));
+        assert_eq!(digest.len(), 64, "malformed digest for {rel}");
+        listed.insert(rel.to_string(), ());
+    }
+
+    let mut on_disk: BTreeMap<String, ()> = BTreeMap::new();
+    for corpus in [
+        "fixtures",
+        "upstream-examples",
+        "metadata",
+        "firstparty-examples",
+    ] {
+        for path in walk_files(&tests_dir().join(corpus)) {
+            let rel = path
+                .strip_prefix(tests_dir())
+                .expect("under tests")
+                .to_string_lossy()
+                .replace('\\', "/");
+            on_disk.insert(rel, ());
+        }
+    }
+    on_disk.insert("property_names.txt".to_string(), ());
+
+    let missing: Vec<String> = on_disk
+        .keys()
+        .filter(|p| {
+            let path = tests_dir().join(p);
+            let is_doc = path.extension().is_some_and(|e| e == "md");
+            !listed.contains_key(*p) && !is_doc
+        })
+        .cloned()
+        .collect();
+    let extra: Vec<String> = listed
+        .keys()
+        .filter(|l| !on_disk.contains_key(*l))
+        .cloned()
+        .collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "SHA256SUMS/files mismatch\non disk but not listed: {missing:?}\nlisted but absent: {extra:?}"
+    );
+}
