@@ -1402,6 +1402,34 @@ outside the repository (the CI diff step starts when the snapshot is
 hosted; until then the conformance tests pin the values).
 
 | M1 | `host` + `sink` + `menu` + app `BridgeHost` skeleton | the "hello" conformance plugin loads, its menu items appear and run, `isUnicode` rejection and PE-arch rejection verified |
+
+M1 is in progress. Landed so far, in two tranches:
+
+- Tranche 1 (portable, below the Win32 boundary): the id allocators
+  (`alloc`), the PE machine-type reader (`pe`), the plugin tree scan
+  (`discovery`), and the menu model (`menu`).
+- Tranche 2 (the plugin manager): `host::PluginSet` implements the
+  full load protocol of §2.2 over the new `host::PluginModule` /
+  `host::PluginLoader` abstractions — the `isUnicode` gate, the
+  `setInfo` handshake, the `getName` copy with a folder-name
+  fallback, the `getFuncsArray` read with the command-id assignment
+  and write-back, the flat command table, `NPPN_TBMODIFICATION` /
+  `NPPN_READY` / `NPPN_SHUTDOWN` delivery (one shared, mutable
+  notification struct per wave, like the reference), the
+  `messageProc` relay, and id-pool rollback on failed loads. The
+  protocol is pinned by `tests/host_protocol.rs` with a scripted
+  module double on Linux. `host::win` (cfg(windows)) is the real
+  loader: the PE gate from file bytes, `LoadLibraryExW` with the
+  reference's search flags, export resolution in protocol order, the
+  FuncItem array read and write-back at byte level through the
+  locked `abi` offsets, and command invocation. `sink` carries the
+  HWND-to-target registry.
+
+Remaining for M1: the Windows window sinks (main-window subclass and
+the SciCompat child class), the app `BridgeHost` implementation, and
+the "hello" conformance plugin with its CI build. The Win32 module
+cross-checks with `cargo check/clippy --target x86_64-pc-windows-msvc`
+from Linux before every push.
 | M2 | `sci` Phase A (view mirrors, text family, undo rule) + `notify` core | text-transformer plugin edits the live document and observes `SCN_MODIFIED`/`SCN_CHARADDED`; undo interleave test passes |
 | M3 | search/selection/marker/indicator/margin families + allocations | the reference search-and-mark plugin behavior passes conformance; `NPPM_ALLOCATE*` round-trips |
 | M4 | `nppm` document services (open/save/reload/switch/encoding/format/lang) + BufferID registry + statusbar + version/dirs | the document-persona plugin passes: open, save, reload, encoding queries, tab activation |
