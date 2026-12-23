@@ -142,6 +142,19 @@ answer, pinned in `tests/modern.rs`). The honest residuals:
   adapter (detect the bytes read through it) landed in
   `crates/encode-detect/src/stream.rs`; Rust-side only, the C ABI is
   unchanged.
+- ~~Hints and policy (Phase 3 of the strategic roadmap: region/TLD
+  priors, allow/deny encoding sets, UTF-8 and ISO-2022-JP policies)~~ —
+  **done (2026-12-23, v0.4.0)**: `Detector::modern_with_hints(&Hints)`
+  with the reference-exact language-weight machinery reused, a
+  first-party 20-region taxonomy + ccTLD→region table (provenance in
+  `THIRD-PARTY-NOTICES.md` §6), prober-construction-level filter
+  enforcement (denied encodings never run — instrumented tests), the
+  answer-level mask guarantee, `Utf8Policy::Deny` legacy sniffing and
+  `Iso2022JpPolicy::Deny`; CLI `--tld`/`--allow`/`--deny`. Measured
+  effects pinned in `tests/hints.rs` (25 tests). Compat mode takes no
+  hints; the differential ABI suite re-run green at 0.4.0. The C-ABI
+  surface for hints is deferred to the Phase 7 `textdetect2_*`
+  design, per the strategic roadmap's ABI-v2 sketch.
 - More language models / encodings as independently generated data
   (the data-table pipeline is generator-driven; new tables must come
   with provenance and licence review).
@@ -162,7 +175,7 @@ derives are already `core`-compatible (`mem::take` and
 | Use | Where | Plan |
 | --- | --- | --- |
 | `Vec` / `vec!` (group prober entries, activity bitsets, filter scratch, candidate lists, `detect()` return, code-point batches) | `sbcs.rs`, `mbcs.rs`, `esc.rs`, `universal.rs`, `prober.rs`, `lib.rs` | stays via `extern crate alloc` |
-| `HashMap<String, f32>` + `String` (`Detector` language weights) | `lib.rs` | replaced in Phase 6 by a fixed `(language-id, f32)` array bounded by the model set (also removes per-`weigh_language` allocation) |
+| `HashMap<String, f32>` + `String` (`Detector` language weights, `Hints` language weights) | `lib.rs`, `hints.rs` | replaced in Phase 6 by a fixed `(language-id, f32)` array bounded by the model set (also removes per-`weigh_language` allocation); `Hints` likewise becomes a fixed array (its other fields are already fixed-size data) |
 | `stream.rs` (`detect_reader`, `DetectingReader`, `io::Read` doc links) | `lib.rs` re-export, `stream.rs` | behind a default-on `std` feature in Phase 7; the engine core builds without it |
 | `DetectingReader`'s buffered `Read` plumbing | `stream.rs` | same as above |
 | CLI binary (`src/bin/encode-detect.rs`: `env`, `fs`, `io`, `process`) | binary target | always std — binaries are not part of the library's `no_std` surface |

@@ -154,6 +154,7 @@ mod chardist;
 mod data;
 mod encoding;
 mod esc;
+mod hints;
 mod jpcntx;
 mod lang_detect;
 // Ported for completeness but disabled exactly like the reference
@@ -174,6 +175,7 @@ use prober::Candidate as InternalCandidate;
 use universal::UniversalDetector;
 
 pub use encoding::{Encoding, Family};
+pub use hints::{Hints, Iso2022JpPolicy, Region, Utf8Policy};
 pub use modern::{Method, Mode};
 pub use stream::{DetectingReader, detect_reader};
 
@@ -318,6 +320,53 @@ impl Detector {
             weights: HashMap::new(),
             default_weight: 1.0,
         }
+    }
+
+    /// Creates a Modern-mode detector armed with the caller's
+    /// [`Hints`]: region/TLD priors, allow/deny encoding sets, the
+    /// UTF-8 and ISO-2022-JP policies, and language weights — see the
+    /// [`Hints`] documentation for the semantics of each.
+    ///
+    /// The hints are configuration: they survive
+    /// [`reset`](Self::reset) like language weights do. Compat mode
+    /// takes no hints (the compatibility contract); a compat detector
+    /// keeps its reference-exact `weigh_language` tuning directly.
+    ///
+    /// ```
+    /// # use encode_detect::{Detector, Encoding, Hints};
+    /// // Legacy-content sniffing: forbid the UTF-8 answer.
+    /// let mut hints = Hints::new();
+    /// hints.deny(&[Encoding::Utf8]);
+    /// let mut d = Detector::modern_with_hints(&hints);
+    /// d.feed("Café au lait déjà vu, s'il vous plaît.".as_bytes());
+    /// d.finish();
+    /// // Valid UTF-8 that would answer UTF-8 unhinted (three
+    /// // non-ASCII sequences clear the evidence gate) now falls
+    /// // through to the legacy statistical ranking:
+    /// assert!(d.candidates().iter().all(|c| c.encoding != Encoding::Utf8));
+    /// ```
+    pub fn modern_with_hints(hints: &Hints) -> Self {
+        let resolved = hints.resolve();
+        let mut detector = Detector {
+            inner: UniversalDetector::modern(),
+            mode: Mode::Modern,
+            candidates: Vec::new(),
+            weighed: Vec::new(),
+            weights: HashMap::new(),
+            default_weight: 1.0,
+        };
+        // Region profile languages first, explicit weights after, so
+        // the caller's word wins for that language.
+        for (lang, weight) in resolved.region_language_weights {
+            detector.weights.insert(lang.to_string(), *weight);
+        }
+        for (lang, weight) in &hints.language_weights {
+            detector.weights.insert(lang.clone(), *weight);
+        }
+        detector
+            .inner
+            .apply_hint_filter(&resolved.mask, resolved.region_encoding_weights);
+        detector
     }
 
     /// The detector's mode (compat or modern).

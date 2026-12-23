@@ -5,6 +5,83 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 project is pre-1.0, so minor-version bumps may carry breaking Rust API
 changes (the C ABI never breaks additively-see below).
 
+## [0.4.0] — 2026-12-23
+
+Phase 3 of the mastery roadmap
+([`docs/roadmap-strongest.md`](docs/roadmap-strongest.md)): **hints
+and policy** — prior-informed Modern-mode detection. Compat mode
+still takes no hints (the compatibility contract); every hint lands
+behind `Detector::modern_with_hints`.
+
+### Added
+
+- **`Hints`** — the caller-knowledge builder handed to
+  `Detector::modern_with_hints(&hints)`:
+  - **language weights** (`weigh_language`) — today's machinery,
+    reused, with its survives-reset semantics; an explicit weight
+    overrides the region prior for that language;
+  - **region priors** (`set_region` / `Region`) — a first-party
+    20-region taxonomy sized to the engine's model coverage, each
+    with a mild language- and encoding-multiplier profile
+    (measured lifts pinned in tests: the Greek ISO-8859-7 vs
+    windows-1253 tie separates toward the region-typical charset,
+    Turkey's ISO-8859-9 rises 0.872→0.997, Korea's UHC
+    0.70→0.809, Israel's windows-1255 0.812→0.946, …);
+  - **TLD convenience** (`tld(b"ru")`) — a first-party
+    two-letter-ccTLD→region table (IANA identifiers as factual
+    data; taxonomy and profiles first-party, provenance recorded in
+    `THIRD-PARTY-NOTICES.md`); generic TLDs carry no prior;
+  - **allow / deny encoding sets** — the encoding filter the
+    reference detector keeps internal-only, finally public:
+    denied encodings never run (their probers are skipped at
+    construction — SBCS entries start inactive, MBCS slots and
+    escape machines are masked), which also makes a filtered
+    single-byte scan cheaper, and an answer-level filter guarantees
+    denied encodings are never reported (not even via a BOM or a
+    Hebrew logical/visual decision landing on a denied name);
+  - **UTF-8 policy** (`Utf8Policy::Deny`) — the legacy-content
+    sniffing posture (chardetng parity): valid UTF-8 falls through
+    to the legacy statistical ranking instead of answering UTF-8;
+    ASCII stays allowed (it is a subset of every legacy charset);
+  - **ISO-2022-JP policy** (`Iso2022JpPolicy::Deny`) — the email
+    vs Web posture: the ISO-2022-JP machine never runs.
+- **`Region`** — public taxonomy enum with `from_tld` and `name()`.
+- CLI: `--tld XX`, `--allow NAMES`, `--deny NAMES` (each implies
+  `--modern`; names resolve as iconv spellings or WHATWG labels).
+- `tests/hints.rs` — 25 integration tests: the TLD region-default
+  classification (bake-off level), the measured prior lifts and
+  tie-separations, the .ru prior flipping the genuinely ambiguous
+  short Cyrillic sample's language (uk→ru) without changing the
+  UTF-8 answer, filter enforcement and honest-silence cases
+  (NBSP with ISO-8859-1 denied reports nothing; Hebrew
+  allow-ISO-8859-8-only reports nothing), the UTF-32-BOM
+  no-laundering rule, and the sweep that a denied encoding never
+  appears anywhere in the candidate list. The engine-internal
+  instrumentation tests (SBCS entries never fed, MBCS slots never
+  run, escape machines never fire) live in the group modules.
+
+### Semantics (documented honestly)
+
+- Priors are multipliers on the statistical ranking only; the
+  provenance-certain answers (BOM, validated UTF-8) are not
+  multiplied. A region boost can carry a weighed confidence above
+  1.0 exactly like the reference's own language weights; the
+  calibrated mapping then reports its top estimate.
+- An allow list cannot promote an encoding the core rejected; a
+  denied UTF-8 BOM is suppressed entirely (the four-byte UTF-32
+  pattern is never re-reported as UTF-16).
+- `N_ENCODINGS` became `pub(crate)` (internal only).
+
+### Compatibility (unchanged)
+
+- The C ABI and compat-mode detection behaviour are byte-identical
+  (the hint mask defaults to all-allowed, which reproduces today's
+  paths exactly); the differential ABI suite re-run for this
+  release: 383,182 lines IDENTICAL against the pinned uchardet
+  reference — zero differences.
+- The `new()` group-prober constructors are now test-only
+  (production always passes an explicit mask; behaviour unchanged).
+
 ## [0.3.0] — 2026-12-23
 
 Phase 2 of the mastery roadmap

@@ -218,6 +218,10 @@ pub enum Encoding {
     GeorgianPs,
 }
 
+/// The declared length of the registry table; the enum-variant order
+/// test below pins it to the actual `Encoding` variant count.
+const ENCODINGS_LEN: usize = 50;
+
 /// Static per-value data; the table is indexed by the enum
 /// discriminant, in declaration order (pinned by the
 /// `table_covers_every_variant` test).
@@ -234,7 +238,12 @@ struct EncodingInfo {
     labels: &'static [&'static str],
 }
 
-static ENCODINGS: [EncodingInfo; 50] = [
+/// The number of encodings in the registry (the `Encoding` variant
+/// count). Internal consumers use it for filter masks sized to the
+/// registry, indexed by the enum discriminant.
+pub(crate) const N_ENCODINGS: usize = ENCODINGS_LEN;
+
+const ENCODINGS: [EncodingInfo; ENCODINGS_LEN] = [
     // Unicode
     EncodingInfo {
         name: "ASCII",

@@ -3,6 +3,7 @@
 //! `DataEnd` decision. Modern mode layers the Unicode-stage correctness
 //! decisions on top of the same core.
 
+use crate::encoding::{Encoding, N_ENCODINGS};
 use crate::esc::EscCharsetProber;
 use crate::mbcs::MbcsGroupProber;
 use crate::modern::MIN_UTF8_SEQUENCES;
@@ -99,6 +100,17 @@ pub(crate) struct UniversalDetector {
     /// mode only; configuration, so it survives resets like language
     /// weights).
     bomless_utf16_32: bool,
+    /// Which encodings may run and answer, indexed by the `Encoding`
+    /// discriminant. All allowed by default — compat mode and an
+    /// unhinted Modern detector never narrow it, so their behaviour
+    /// is exactly today's. Modern hints narrow it at construction;
+    /// denied encodings' probers are skipped and their answers
+    /// (BOM, validation, statistics alike) are suppressed. This is
+    /// configuration: it survives resets.
+    allowed: [bool; N_ENCODINGS],
+    /// Region encoding priors (Modern-mode ranking multipliers),
+    /// static profile data. Empty for compat/unhinted detectors.
+    encoding_weights: &'static [(Encoding, f32)],
     /// Modern-mode state (`None` = compat mode, bit-exact reference
     /// behaviour only).
     modern: Option<ModernState>,
@@ -121,6 +133,8 @@ impl UniversalDetector {
             shortcut_confidence: 0.01,
             shortcut_method: Method::Statistical,
             bomless_utf16_32: false,
+            allowed: [true; N_ENCODINGS],
+            encoding_weights: &[],
             modern: None,
             mbcs_group: None,
             sbcs_group: None,
@@ -133,6 +147,25 @@ impl UniversalDetector {
         let mut d = UniversalDetector::new();
         d.modern = Some(ModernState::new());
         d
+    }
+
+    /// Installs the hint configuration: the prober filter mask and
+    /// the region encoding priors. Configuration, not state — it
+    /// survives resets and must be applied before the first feed
+    /// (the constructor path guarantees that).
+    pub(crate) fn apply_hint_filter(
+        &mut self,
+        allowed: &[bool; N_ENCODINGS],
+        encoding_weights: &'static [(Encoding, f32)],
+    ) {
+        self.allowed = *allowed;
+        self.encoding_weights = encoding_weights;
+    }
+
+    /// Whether the mask lets `encoding` run/answer.
+    #[inline]
+    fn allows(&self, encoding: Encoding) -> bool {
+        self.allowed[encoding as usize]
     }
 
     /// Enable or disable the BOM-less UTF-16/32 heuristic (Modern mode
@@ -212,7 +245,10 @@ impl UniversalDetector {
 
         match self.input_state {
             InputState::EscAscii => {
-                let prober = self.esc_prober.get_or_insert_with(EscCharsetProber::new);
+                let mask = self.allowed;
+                let prober = self
+                    .esc_prober
+                    .get_or_insert_with(|| EscCharsetProber::new_filtered(&mask));
                 if prober.handle_data(buf) == ProbingState::FoundIt {
                     let best = prober.candidates().first().copied();
                     self.escape_shortcut(best);
@@ -323,15 +359,20 @@ impl UniversalDetector {
     }
 
     /// Switch to high-byte probing: kill the escape prober and start
-    /// the group probers (idempotent, exactly like the original).
+    /// the group probers (idempotent, exactly like the original). The
+    /// groups are constructed with the hint filter mask: denied
+    /// encodings' probers never run (with the default all-true mask
+    /// the construction is exactly the unhinted one).
     fn enter_high_byte(&mut self) {
         self.input_state = InputState::HighByte;
         self.esc_prober = None;
         if self.mbcs_group.is_none() {
-            self.mbcs_group = Some(MbcsGroupProber::new());
+            let mask = self.allowed;
+            self.mbcs_group = Some(MbcsGroupProber::new_filtered(&mask));
         }
         if self.sbcs_group.is_none() {
-            self.sbcs_group = Some(SbcsGroupProber::new());
+            let mask = self.allowed;
+            self.sbcs_group = Some(SbcsGroupProber::new_filtered(&mask));
         }
         // The generic Latin-1 prober stays disabled, exactly like
         // upstream.
@@ -369,13 +410,22 @@ impl UniversalDetector {
     ///    so language answers survive the stage);
     /// 5. the statistical ranking — richer than compat (the single-
     ///    byte group's top entries, not just its winner) — with the
-    ///    byte-evidence tie-breaks applied.
+    ///    byte-evidence tie-breaks, the hint encoding priors and the
+    ///    answer-level filter applied.
+    ///
+    /// The hint filter gates the shortcut answers too (steps 1–4
+    /// only fire for encodings the mask allows; with the default
+    /// all-true mask every gate is open and the unhinted behaviour
+    /// is exactly the above).
     ///
     /// An input that validates as UTF-8 with too little evidence
     /// (fewer than [`MIN_UTF8_SEQUENCES`] sequences) deliberately
     /// falls through to the statistical ranking instead of guessing.
     fn modern_data_end(&mut self) -> Vec<Candidate> {
         // 1. BOM / escape shortcut, provenance already recorded.
+        // (check_bom and the escape machines already consulted the
+        // mask when they fired; this branch is unreachable for a
+        // denied encoding.)
         if let Some(cs) = self.shortcut_charset {
             self.done = true;
             return vec![Candidate {
@@ -386,10 +436,14 @@ impl UniversalDetector {
             }];
         }
 
-        // 2. BOM-less UTF-16/32 heuristic (opt-in).
+        // 2. BOM-less UTF-16/32 heuristic (opt-in), when its answer
+        // is allowed.
         if self.bomless_utf16_32
-            && let Some((encoding, confidence)) =
-                self.modern.as_ref().and_then(|m| m.nul().classify())
+            && let Some((encoding, confidence)) = self
+                .modern
+                .as_ref()
+                .and_then(|m| m.nul().classify())
+                .filter(|(encoding, _)| self.allows(*encoding))
         {
             self.done = true;
             return vec![Candidate {
@@ -401,38 +455,46 @@ impl UniversalDetector {
         }
 
         // 3. ASCII-state answers (the compat state-based shortcuts,
-        // honestly labelled).
+        // honestly labelled), when allowed. NBSP with ISO-8859-1
+        // denied does not fall back to ASCII — the NBSP byte is
+        // Latin-1 evidence, and reporting 7-bit ASCII over it would
+        // be dishonest; the detector then reports nothing.
         if self.input_state != InputState::HighByte {
-            self.done = true;
             if self.nbsp_found {
-                // ASCII + NBSP is a good ISO-8859-1 candidate.
+                if self.allows(Encoding::Iso8859_1) {
+                    self.done = true;
+                    return vec![Candidate {
+                        encoding: "ISO-8859-1",
+                        language: None,
+                        confidence: 0.99,
+                        method: Method::Heuristic,
+                    }];
+                }
+            } else if self.allows(Encoding::Ascii) {
+                // Pure 7-bit input validates as ASCII; input with
+                // escape sequences the escape probers rejected falls
+                // back to ASCII as a default, not a validation.
+                self.done = true;
+                let method = if self.input_state == InputState::PureAscii {
+                    Method::ValidatedUtf8
+                } else {
+                    Method::Heuristic
+                };
                 return vec![Candidate {
-                    encoding: "ISO-8859-1",
+                    encoding: "ASCII",
                     language: None,
                     confidence: 0.99,
-                    method: Method::Heuristic,
+                    method,
                 }];
             }
-            // Pure 7-bit input validates as ASCII; input with escape
-            // sequences the escape probers rejected falls back to ASCII
-            // as a default, not a validation.
-            let method = if self.input_state == InputState::PureAscii {
-                Method::ValidatedUtf8
-            } else {
-                Method::Heuristic
-            };
-            return vec![Candidate {
-                encoding: "ASCII",
-                language: None,
-                confidence: 0.99,
-                method,
-            }];
         }
 
-        // 4. Whole-input strict UTF-8 with enough non-ASCII evidence.
-        let validated = self.modern.as_ref().is_some_and(|m| {
-            m.validator().is_valid() && m.validator().sequences() >= MIN_UTF8_SEQUENCES
-        });
+        // 4. Whole-input strict UTF-8 with enough non-ASCII evidence
+        // (and allowed by the mask).
+        let validated = self.allows(Encoding::Utf8)
+            && self.modern.as_ref().is_some_and(|m| {
+                m.validator().is_valid() && m.validator().sequences() >= MIN_UTF8_SEQUENCES
+            });
         if validated {
             self.done = true;
             let mut out = vec![Candidate {
@@ -441,7 +503,10 @@ impl UniversalDetector {
                 confidence: 0.99,
                 method: Method::ValidatedUtf8,
             }];
-            let stats = self.group_candidates(true);
+            let mut stats = self.group_candidates(true);
+            // The below-list obeys the mask (denied encodings are
+            // never reported, even as alternatives).
+            self.mask_filter(&mut stats);
             // Adopt the best UTF-8 language onto the validated answer
             // (the statistical UTF-8 probers keep their own candidate
             // below; the collector's dedup merges the pair).
@@ -455,12 +520,55 @@ impl UniversalDetector {
             return out;
         }
 
-        // 5. Statistical ranking + byte-evidence tie-breaks.
+        // 5. Statistical ranking + byte-evidence tie-breaks + the
+        // hint encoding priors + the answer-level filter.
         let mut out = self.group_candidates(true);
         if let Some(m) = self.modern.as_ref() {
             crate::modern::apply_tie_breaks(&mut out, m.seen());
         }
+        self.apply_encoding_priors(&mut out);
+        self.mask_filter(&mut out);
         out
+    }
+
+    /// Applies the region encoding priors to the statistical
+    /// ranking: each candidate whose encoding the profile names gets
+    /// its confidence multiplied, then the descending-confidence
+    /// contract is restored. Multipliers are mild by design (a prior
+    /// tilts a close ranking; it must not manufacture certainty).
+    ///
+    /// Priors apply to the statistical decision path only — the
+    /// provenance-certain answers (BOM, validated UTF-8) outrank and
+    /// are not multiplied.
+    fn apply_encoding_priors(&mut self, out: &mut [Candidate]) {
+        if self.encoding_weights.is_empty() {
+            return;
+        }
+        for c in out.iter_mut() {
+            if let Some(w) = self
+                .encoding_weights
+                .iter()
+                .find(|(e, _)| e.name() == c.encoding)
+                .map(|(_, w)| *w)
+            {
+                c.confidence = (c.confidence * w).min(1.0);
+            }
+        }
+        out.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap());
+    }
+
+    /// The answer-level filter: candidates whose encoding the mask
+    /// denies are dropped from the list. The prober-construction
+    /// filter already prevents denied probers from scoring, but names
+    /// resolved at decision time (the Hebrew logical/visual choice,
+    /// the tie-break promotions) can land on denied encodings — this
+    /// pass is the guarantee that none of them is ever reported.
+    /// With the default all-true mask this is a no-op.
+    fn mask_filter(&self, out: &mut Vec<Candidate>) {
+        if self.allowed.iter().all(|a| *a) {
+            return;
+        }
+        out.retain(|c| Encoding::from_name(c.encoding).is_some_and(|e| self.allows(e)));
     }
 
     /// The group-prober candidate collection shared by both modes:
@@ -556,7 +664,7 @@ impl UniversalDetector {
         if buf.len() > 2 {
             match buf[0] {
                 0xEF => {
-                    if buf[1] == 0xBB && buf[2] == 0xBF {
+                    if buf[1] == 0xBB && buf[2] == 0xBF && self.allows(Encoding::Utf8) {
                         // EF BB BF: UTF-8 BOM.
                         self.shortcut_charset = Some("UTF-8");
                         self.shortcut_confidence = 0.99;
@@ -564,7 +672,7 @@ impl UniversalDetector {
                     }
                 }
                 0xFE => {
-                    if buf[1] == 0xFF {
+                    if buf[1] == 0xFF && self.allows(Encoding::Utf16) {
                         // FE FF: UTF-16, big endian BOM.
                         self.shortcut_charset = Some("UTF-16");
                         self.shortcut_confidence = 0.99;
@@ -574,11 +682,16 @@ impl UniversalDetector {
                 0xFF => {
                     if buf[1] == 0xFE {
                         if buf.len() > 3 && buf[2] == 0x00 && buf[3] == 0x00 {
-                            // FF FE 00 00: UTF-32 (LE).
-                            self.shortcut_charset = Some("UTF-32");
-                            self.shortcut_confidence = 0.99;
-                            self.shortcut_method = Method::Bom;
-                        } else {
+                            // FF FE 00 00: UTF-32 (LE). A denied UTF-32
+                            // suppresses the shortcut entirely — the
+                            // four-byte pattern is UTF-32 evidence and
+                            // must not be re-reported as UTF-16.
+                            if self.allows(Encoding::Utf32) {
+                                self.shortcut_charset = Some("UTF-32");
+                                self.shortcut_confidence = 0.99;
+                                self.shortcut_method = Method::Bom;
+                            }
+                        } else if self.allows(Encoding::Utf16) {
                             // FF FE: UTF-16, little endian BOM.
                             self.shortcut_charset = Some("UTF-16");
                             self.shortcut_confidence = 0.99;
@@ -586,7 +699,12 @@ impl UniversalDetector {
                         }
                     }
                 }
-                0x00 if buf.len() > 3 && buf[1] == 0x00 && buf[2] == 0xFE && buf[3] == 0xFF => {
+                0x00 if buf.len() > 3
+                    && buf[1] == 0x00
+                    && buf[2] == 0xFE
+                    && buf[3] == 0xFF
+                    && self.allows(Encoding::Utf32) =>
+                {
                     // 00 00 FE FF: UTF-32 (BE).
                     self.shortcut_charset = Some("UTF-32");
                     self.shortcut_confidence = 0.99;

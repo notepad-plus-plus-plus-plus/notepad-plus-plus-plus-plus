@@ -425,7 +425,10 @@ impl Big5Prober {
 // -------------------------------------------------------------- group ----
 
 /// The MBCS group: eight probers fed with high-byte runs, plus the UTF-8
-/// language detection machinery.
+/// language detection machinery. The UTF-8 slot also drives language
+/// identification; denying UTF-8 disables the whole slot (the
+/// legacy-sniffing posture: no UTF-8 statistics, no UTF-8 language
+/// candidates).
 pub(crate) struct MbcsGroupProber {
     utf8: Utf8Prober,
     sjis: SmProber,
@@ -435,13 +438,37 @@ pub(crate) struct MbcsGroupProber {
     big5: Big5Prober,
     euctw: SmProber,
     johab: SmProber,
+    /// Whether each slot may run, in the order
+    /// `[utf8, sjis, eucjp, gb18030, euckr, big5, euctw, johab]`
+    /// (the hint filter resolved at construction). Denied slots are
+    /// never fed and never contribute candidates — the
+    /// prober-construction-level enforcement of the encoding filter.
+    /// Configuration, not state: survives resets.
+    active: [bool; 8],
     state: ProbingState,
     keep_next: u32,
     utf8_codepoints: Vec<i32>,
 }
 
 impl MbcsGroupProber {
+    /// The unfiltered construction (compat default: every encoding
+    /// allowed — equivalent to `new_filtered` with the all-true mask).
+    /// Production paths always pass an explicit mask; the unfiltered
+    /// form is the test/oracle baseline.
+    #[cfg(test)]
     pub(crate) fn new() -> Self {
+        MbcsGroupProber::new_filtered(&[true; crate::encoding::N_ENCODINGS])
+    }
+
+    /// Constructs the group with the hint filter resolved per slot.
+    /// With the default all-true mask this is exactly the unfiltered
+    /// construction.
+    pub(crate) fn new_filtered(allowed: &[bool; crate::encoding::N_ENCODINGS]) -> Self {
+        let allows = |name: &str| {
+            crate::Encoding::from_name(name)
+                .map(|e| allowed[e as usize])
+                .unwrap_or(true)
+        };
         MbcsGroupProber {
             utf8: Utf8Prober::new(),
             sjis: SmProber::new(
@@ -487,6 +514,16 @@ impl MbcsGroupProber {
                 "Johab",
                 Some("ko"),
             ),
+            active: [
+                allows("UTF-8"),
+                allows("SHIFT_JIS"),
+                allows("EUC-JP"),
+                allows("GB18030"),
+                allows("UHC"),
+                allows("BIG5"),
+                allows("EUC-TW"),
+                allows("Johab"),
+            ],
             state: ProbingState::Detecting,
             keep_next: 0,
             utf8_codepoints: Vec::new(),
@@ -545,11 +582,11 @@ impl MbcsGroupProber {
             self.flush_language_data();
         }
 
-        // Prober 0: UTF-8 (with code point decoding). The sub-segment
-        // window is [0, min(1024, remaining)) on every iteration —
-        // upstream re-feeds the segment head each time.
+        // Prober 0: UTF-8 (with code point decoding) — when allowed.
+        // The sub-segment window is [0, min(1024, remaining)) on every
+        // iteration — upstream re-feeds the segment head each time.
         let mut utf8_st = ProbingState::Detecting;
-        {
+        if self.active[0] {
             let mut seq = segment.len();
             while seq > 0 {
                 let sub = seq.min(CODEPOINT_BUFFER_SIZE);
@@ -561,26 +598,27 @@ impl MbcsGroupProber {
                 }
                 seq -= sub;
             }
-        }
-        if utf8_st == ProbingState::FoundIt && self.utf8_found_passes() {
-            self.state = ProbingState::FoundIt;
-            return self.state;
+            if utf8_st == ProbingState::FoundIt && self.utf8_found_passes() {
+                self.state = ProbingState::FoundIt;
+                return self.state;
+            }
         }
 
-        // Probers 1..7 (no code point decoding): whole segment, one call.
+        // Probers 1..7 (no code point decoding): whole segment, one
+        // call — the denied slots are skipped entirely.
         fn sm_pass(p: &mut SmProber, segment: &[u8]) -> bool {
             let st = p.handle_data(segment);
             st == ProbingState::FoundIt && p.confidence() > CANDIDATE_THRESHOLD
         }
-        if sm_pass(&mut self.sjis, segment)
-            || sm_pass(&mut self.eucjp, segment)
-            || sm_pass(&mut self.gb18030, segment)
-            || sm_pass(&mut self.euckr, segment)
+        if (self.active[1] && sm_pass(&mut self.sjis, segment))
+            || (self.active[2] && sm_pass(&mut self.eucjp, segment))
+            || (self.active[3] && sm_pass(&mut self.gb18030, segment))
+            || (self.active[4] && sm_pass(&mut self.euckr, segment))
         {
             self.state = ProbingState::FoundIt;
             return self.state;
         }
-        {
+        if self.active[5] {
             // Big5 (slot 5): whole segment, one call.
             let st = self.big5.handle_data(segment);
             if st == ProbingState::FoundIt && self.big5.confidence() > CANDIDATE_THRESHOLD {
@@ -588,7 +626,9 @@ impl MbcsGroupProber {
                 return self.state;
             }
         }
-        if sm_pass(&mut self.euctw, segment) || sm_pass(&mut self.johab, segment) {
+        if (self.active[6] && sm_pass(&mut self.euctw, segment))
+            || (self.active[7] && sm_pass(&mut self.johab, segment))
+        {
             self.state = ProbingState::FoundIt;
             return self.state;
         }
@@ -607,35 +647,39 @@ impl MbcsGroupProber {
         if self.utf8_codepoints.len() + tail.len() > CODEPOINT_BUFFER_SIZE {
             self.flush_language_data();
         }
-        let utf8_st = self.utf8.handle_data(tail, &mut self.utf8_codepoints);
-        if !self.utf8_codepoints.is_empty() {
-            self.flush_language_data();
-        }
-        if utf8_st == ProbingState::FoundIt && self.utf8_found_passes() {
-            self.state = ProbingState::FoundIt;
-            return self.state;
+        if self.active[0] {
+            let utf8_st = self.utf8.handle_data(tail, &mut self.utf8_codepoints);
+            if !self.utf8_codepoints.is_empty() {
+                self.flush_language_data();
+            }
+            if utf8_st == ProbingState::FoundIt && self.utf8_found_passes() {
+                self.state = ProbingState::FoundIt;
+                return self.state;
+            }
         }
 
         fn sm_pass(p: &mut SmProber, tail: &[u8]) -> bool {
             let st = p.handle_data(tail);
             st == ProbingState::FoundIt && p.confidence() > CANDIDATE_THRESHOLD
         }
-        if sm_pass(&mut self.sjis, tail)
-            || sm_pass(&mut self.eucjp, tail)
-            || sm_pass(&mut self.gb18030, tail)
-            || sm_pass(&mut self.euckr, tail)
+        if (self.active[1] && sm_pass(&mut self.sjis, tail))
+            || (self.active[2] && sm_pass(&mut self.eucjp, tail))
+            || (self.active[3] && sm_pass(&mut self.gb18030, tail))
+            || (self.active[4] && sm_pass(&mut self.euckr, tail))
         {
             self.state = ProbingState::FoundIt;
             return self.state;
         }
-        {
+        if self.active[5] {
             let st = self.big5.handle_data(tail);
             if st == ProbingState::FoundIt && self.big5.confidence() > CANDIDATE_THRESHOLD {
                 self.state = ProbingState::FoundIt;
                 return self.state;
             }
         }
-        if sm_pass(&mut self.euctw, tail) || sm_pass(&mut self.johab, tail) {
+        if (self.active[6] && sm_pass(&mut self.euctw, tail))
+            || (self.active[7] && sm_pass(&mut self.johab, tail))
+        {
             self.state = ProbingState::FoundIt;
             return self.state;
         }
@@ -677,11 +721,14 @@ impl MbcsGroupProber {
                     }
                 }
             } else {
-                // Isolated ASCII byte: accumulate for language detection.
-                if self.utf8_codepoints.len() == CODEPOINT_BUFFER_SIZE - 1 {
-                    self.flush_language_data();
+                // Isolated ASCII byte: accumulate for language
+                // detection (only worth it while the UTF-8 slot runs).
+                if self.active[0] {
+                    if self.utf8_codepoints.len() == CODEPOINT_BUFFER_SIZE - 1 {
+                        self.flush_language_data();
+                    }
+                    self.utf8_codepoints.push(buf[pos] as i32);
                 }
-                self.utf8_codepoints.push(buf[pos] as i32);
             }
         }
 
@@ -705,28 +752,39 @@ impl MbcsGroupProber {
         let mut out = Vec::new();
 
         // UTF-8: one candidate per language whose combined confidence
-        // passes the threshold.
-        let utf8_cf = self.utf8.confidence();
-        for d in &self.utf8.lang_detectors {
-            let lang_conf = d.confidence();
-            if utf8_cf * lang_conf > CANDIDATE_THRESHOLD {
-                out.push(Candidate {
-                    encoding: "UTF-8",
-                    language: d.language(),
-                    confidence: utf8_cf * lang_conf,
-                    method: Method::Statistical,
-                });
+        // passes the threshold (only when the slot runs).
+        if self.active[0] {
+            let utf8_cf = self.utf8.confidence();
+            for d in &self.utf8.lang_detectors {
+                let lang_conf = d.confidence();
+                if utf8_cf * lang_conf > CANDIDATE_THRESHOLD {
+                    out.push(Candidate {
+                        encoding: "UTF-8",
+                        language: d.language(),
+                        confidence: utf8_cf * lang_conf,
+                        method: Method::Statistical,
+                    });
+                }
             }
         }
 
-        // The SM probers: one candidate when the prober confidence passes.
+        // The SM probers: one candidate when the (active) prober
+        // confidence passes.
         // (Upstream replicates one candidate per language slot here; the
         // duplicate (encoding, language) pairs are collapsed by the
         // collector's dedup, leaving a single entry.)
         // Order matters for equal confidences: upstream enumerates the
         // probers by their group slot — SJIS, EUC-JP, GB18030, EUCKR,
         // Big5 (slot 5), EUC-TW, Johab.
-        for p in [&self.sjis, &self.eucjp, &self.gb18030, &self.euckr] {
+        for (slot, p) in [
+            (1, &self.sjis),
+            (2, &self.eucjp),
+            (3, &self.gb18030),
+            (4, &self.euckr),
+        ] {
+            if !self.active[slot] {
+                continue;
+            }
             let cf = p.confidence();
             if cf > CANDIDATE_THRESHOLD {
                 out.push(Candidate {
@@ -737,16 +795,21 @@ impl MbcsGroupProber {
                 });
             }
         }
-        let big5_cf = self.big5.confidence();
-        if big5_cf > CANDIDATE_THRESHOLD {
-            out.push(Candidate {
-                encoding: "BIG5",
-                language: Some("zh"),
-                confidence: big5_cf,
-                method: Method::Statistical,
-            });
+        if self.active[5] {
+            let big5_cf = self.big5.confidence();
+            if big5_cf > CANDIDATE_THRESHOLD {
+                out.push(Candidate {
+                    encoding: "BIG5",
+                    language: Some("zh"),
+                    confidence: big5_cf,
+                    method: Method::Statistical,
+                });
+            }
         }
-        for p in [&self.euctw, &self.johab] {
+        for (slot, p) in [(6, &self.euctw), (7, &self.johab)] {
+            if !self.active[slot] {
+                continue;
+            }
             let cf = p.confidence();
             if cf > CANDIDATE_THRESHOLD {
                 out.push(Candidate {
@@ -780,5 +843,48 @@ mod tests {
         let mut p = Big5Prober::new();
         assert_eq!(p.handle_data(b"hello"), ProbingState::Detecting);
         assert_eq!(p.handle_data(b"\x01"), ProbingState::NotMe);
+    }
+
+    #[test]
+    fn denied_slot_never_runs_instrumentation() {
+        // Instrumentation: a denied slot must be marked inactive, never
+        // fed, and never contribute a candidate. Big5 on a real corpus
+        // sample answers BIG5 unhinted (through the candidate list —
+        // the sample need not fire the mid-feed shortcut); denied, the
+        // slot must never even be fed.
+        let path = format!("{}/tests/corpus/zh/big5.txt", env!("CARGO_MANIFEST_DIR"));
+        let data = std::fs::read(&path).unwrap();
+        let mut g = MbcsGroupProber::new();
+        g.handle_data(&data);
+        let unfiltered = g.candidates();
+        assert!(
+            unfiltered
+                .iter()
+                .any(|c| c.encoding == "BIG5" && c.confidence > 0.5),
+            "unfiltered sanity: the sample must answer BIG5"
+        );
+
+        let mut mask = [true; crate::encoding::N_ENCODINGS];
+        mask[crate::Encoding::Big5 as usize] = false;
+        let mut g2 = MbcsGroupProber::new_filtered(&mask);
+        assert!(!g2.active[5], "Big5 slot must be inactive");
+        g2.handle_data(&data);
+        // The denied slot was never fed: its prober state never left
+        // Detecting and no BIG5 candidate exists.
+        assert_eq!(g2.big5.state(), ProbingState::Detecting);
+        assert!(g2.candidates().iter().all(|c| c.encoding != "BIG5"));
+
+        // UTF-8 denied: the whole slot (including language detection)
+        // is skipped — the legacy-sniffing posture.
+        let mut utf8_mask = [true; crate::encoding::N_ENCODINGS];
+        utf8_mask[crate::Encoding::Utf8 as usize] = false;
+        let mut g2 = MbcsGroupProber::new_filtered(&utf8_mask);
+        assert!(!g2.active[0]);
+        let path = format!("{}/tests/corpus/zh/utf-8.txt", env!("CARGO_MANIFEST_DIR"));
+        let utf8_data = std::fs::read(&path).unwrap();
+        g2.handle_data(&utf8_data);
+        // No code points were ever accumulated for the dead slot:
+        assert!(g2.utf8_codepoints.is_empty());
+        assert!(g2.candidates().iter().all(|c| c.encoding != "UTF-8"));
     }
 }

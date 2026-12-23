@@ -542,8 +542,23 @@ curve (`calibrated_confidence()`, drift alarm in
 `Candidate` gained the `method` field (documented 0.x breaking
 change); the differential ABI oracle re-run green (383,182 lines,
 zero differences); the acceptance bar "every rule has a corpus-sample
-test" is met by `tests/modern.rs` (22 tests). Phases 3–9 remain
-ahead.
+test" is met by `tests/modern.rs` (22 tests). **Phase 3 landed in
+the 0.4.0 change: hints and policy are live** — `Hints` with
+language weights (the reference-exact machinery reused), a
+first-party 20-region taxonomy with measured prior profiles
+(`set_region`/`tld`; provenance recorded in
+`THIRD-PARTY-NOTICES.md` §6), allow/deny encoding sets enforced at
+prober-construction level (denied encodings never run — instrumented
+tests prove the skip — and an answer-level filter guarantees they are
+never reported), the UTF-8 legacy-sniffing policy and the
+ISO-2022-JP email-vs-Web posture, all behind
+`Detector::modern_with_hints`; the measured prior effects are pinned
+in `tests/hints.rs` (25 tests: tie separations, confidence lifts,
+the .ru prior flipping the genuinely ambiguous short Cyrillic
+sample's language, honest-silence cases, the no-laundering UTF-32 BOM
+rule); CLI gained `--tld`/`--allow`/`--deny`; compat mode still
+takes no hints and the differential ABI oracle was re-run green
+(383,182 lines, zero differences). Phases 4–9 remain ahead.
 
 ### Phase 0 — hygiene and baselines (immediate; landed 2026-12)
 
@@ -574,7 +589,7 @@ ahead.
 | Ambiguity tie-breaks | Modern-mode tie-break rules for known confusion pairs (ISO-8859-1↔15, windows-1252 vs ISO, short Cyrillic ru/uk/be, Hebrew logical/visual short samples) — each rule justified by distinguishing bytes present in the sample |
 | Acceptance | Accuracy suite top-1 delta measured and recorded; compat suites byte-identical; every Modern-mode rule has a test with a corpus sample |
 
-### Phase 3 — modern mode II: hints and policy (closes #3 priors/policy)
+### Phase 3 — modern mode II: hints and policy (closes #3 priors/policy; landed 2026-12, v0.4.0)
 
 | Task | Detail |
 | --- | --- |

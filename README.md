@@ -43,6 +43,13 @@ any input, and the same bytes always produce the same answer.
   confidence — every answer carries `Method` provenance (`Bom`,
   `ValidatedUtf8`, `Statistical`, `Heuristic`). The default stays
   bit-exact compat mode.
+- **Hints and policy.** `Detector::modern_with_hints(&Hints)` brings
+  caller knowledge into the Modern ranking: region / TLD priors
+  (a first-party 20-region taxonomy), allow/deny encoding sets (the
+  filter the reference keeps internal-only — denied encodings never
+  run), a UTF-8 deny policy for legacy-content sniffing, and the
+  ISO-2022-JP email-vs-Web posture. The CLI exposes them as
+  `--tld`, `--allow` and `--deny`.
 - **Language identification.** On UTF-8 input, EncodeDetect also reports
   the language (38 models, plus CJK classification).
 - **Language weighting.** Know the text is probably Russian? Weight the
@@ -89,6 +96,18 @@ fn main() {
     let top = m.best().unwrap();
     println!("{} via {:?}, calibrated {:.2}",
              top.encoding.name(), top.method, top.calibrated_confidence());
+
+    // Or bring caller knowledge: a .ru TLD prior plus a legacy-sniff
+    // (UTF-8 denied) posture:
+    use encode_detect::Hints;
+    let mut hints = Hints::new();
+    hints.tld(b"ru").deny(&[Encoding::Utf8]);
+    let mut h = Detector::modern_with_hints(&hints);
+    h.feed(&bytes);
+    h.finish();
+    if let Some(top) = h.best() {
+        println!("{} via {:?}", top.encoding.name(), top.method);
+    }
 
     // Or detect straight from any reader (file, socket, ...):
     let file = std::fs::File::open("example.txt").unwrap();

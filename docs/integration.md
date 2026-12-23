@@ -103,6 +103,33 @@ let best = d.best();                         // Option<&Candidate>
 let candidates = encode_detect::detect_reader(file)?;   // io::Result<Vec<Candidate>>
 ```
 
+Modern mode with caller knowledge — region/TLD priors, encoding
+filters, policies — through the `Hints` builder:
+
+```rust
+use encode_detect::{Detector, Encoding, Hints, Region, Utf8Policy};
+
+// Legacy-content sniffing with a .ru TLD prior:
+let mut hints = Hints::new();
+hints.tld(b"ru")                    // -> Region::Cis prior
+     .deny(&[Encoding::Utf8]);       // forbid the UTF-8 answer
+// (equivalently: hints.utf8_policy(Utf8Policy::Deny);)
+let mut d = Detector::modern_with_hints(&hints);
+d.feed(&bytes);
+d.finish();
+let top = d.best().unwrap();                 // a legacy answer, ru-tilted
+
+// Or restrict detection to an allow set (denied probers never run):
+let mut only = Hints::new();
+only.allow(&[Encoding::Windows1251, Encoding::Koi8R]);
+```
+
+Region priors are mild multipliers on the statistical ranking; the
+provenance-certain answers (BOM, validated UTF-8) are not multiplied.
+Denied encodings never run and never answer — not even via a BOM.
+Compat mode (`Detector::new()`) takes no hints: its bit-exact
+reference behaviour is the compatibility contract.
+
 The crate is not published to crates.io; depend on the repository
 with a pinned revision:
 
@@ -184,7 +211,11 @@ consumers against a clean install.
 `cargo build --release` also builds the `encode-detect` CLI, mirroring
 the upstream `uchardet` tool's interface (`--verbose`, `--language`,
 `--weight LANG:WEIGHT`, `--version`, multi-file `FILE: ` prefixes)
-plus a `--chunk-size` extension used for differential testing.
+plus EncodeDetect extensions: `--modern` (arm the Modern stages),
+`--bomless-utf16-32`, `--chunk-size N` (differential testing), and
+the hint flags `--tld XX`, `--allow NAME,NAME...` and
+`--deny NAME,NAME...` (each implies `--modern`; encoding names accept
+the iconv spellings or any WHATWG label, e.g. `KOI8-R` or `utf-8`).
 
 ## Platform support
 

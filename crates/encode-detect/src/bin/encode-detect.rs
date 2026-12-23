@@ -3,8 +3,9 @@
 //! used as a drop-in in scripts and test harnesses.
 //!
 //! Usage: encode-detect [-V|--verbose] [-l|--language] [-w|--weight LANG:WEIGHT]
-//!                 [--modern] [--bomless-utf16-32] [-v|--version] [-h|--help]
-//!                 [--chunk-size N] [FILE...]
+//!                 [--modern] [--bomless-utf16-32] [--tld XX]
+//!                 [--allow NAME,NAME...] [--deny NAME,NAME...]
+//!                 [-v|--version] [-h|--help] [--chunk-size N] [FILE...]
 //!
 //! Without options prints the detected encoding of candidate 0 per file
 //! ("unknown" when nothing was detected). `--verbose` prints the whole
@@ -20,6 +21,10 @@
 //! Modern mode (strict UTF-8 validation, tie-breaks, richer candidates,
 //! `Method` provenance in the verbose list) and its opt-in BOM-less
 //! UTF-16/32 heuristic.
+//!
+//! `--tld`, `--allow` and `--deny` arm Modern mode with hints: the TLD
+//! prior (two-letter country-code TLD) and the encoding filter (names are
+//! the iconv spellings or any WHATWG label, e.g. `KOI8-R`, `utf-8`).
 
 use std::io::Read;
 
@@ -42,25 +47,31 @@ impl Weights {
     }
 }
 
-fn detect_file(
-    path: Option<&str>,
+/// The command-line options shared by every input file.
+struct Options {
     verbose: bool,
     show_lang: bool,
     chunk: usize,
-    weights: &Weights,
+    weights: Weights,
     modern: bool,
     bomless: bool,
-) -> i32 {
-    let mut detector = if modern {
+    hints: Option<encode_detect::Hints>,
+}
+
+fn detect_file(path: Option<&str>, opts: &Options) -> i32 {
+    let mut detector = if let Some(hints) = &opts.hints {
+        // Any hint arms Modern mode with them applied.
+        encode_detect::Detector::modern_with_hints(hints)
+    } else if opts.modern {
         encode_detect::Detector::modern()
     } else {
         encode_detect::Detector::new()
     };
-    if bomless {
+    if opts.bomless {
         detector.set_bomless_utf16_32(true);
     }
-    weights.apply(&mut detector);
-    let mut buffer = vec![0u8; chunk.max(1)];
+    opts.weights.apply(&mut detector);
+    let mut buffer = vec![0u8; opts.chunk.max(1)];
     let mut failed = false;
 
     let mut feed = |reader: &mut dyn Read| {
@@ -99,14 +110,14 @@ fn detect_file(
 
     detector.finish();
 
-    if verbose {
+    if opts.verbose {
         println!();
         for cand in detector.candidates() {
             let enc = cand.encoding.name();
             let conf = cand.confidence;
             // Modern mode adds the provenance column; the compat output
             // stays byte-identical to the reference tool.
-            let method = if modern {
+            let method = if opts.modern || opts.hints.is_some() {
                 format!(", {:?}", cand.method)
             } else {
                 String::new()
@@ -116,7 +127,7 @@ fn detect_file(
                 None => println!("\t{enc} ({conf:.6}{method})"),
             }
         }
-    } else if show_lang {
+    } else if opts.show_lang {
         match detector.best().and_then(|c| c.language) {
             Some(lang) if !lang.is_empty() => println!("{lang}"),
             _ => println!("unknown"),
@@ -142,6 +153,30 @@ fn parse_weights(spec: &str) -> Result<Weights, String> {
         entries.push((lang.to_string(), w));
     }
     Ok(Weights { entries })
+}
+
+/// Resolves one encoding name (the iconv spelling or any WHATWG label).
+fn parse_encoding(name: &str) -> Result<encode_detect::Encoding, String> {
+    if let Some(e) = encode_detect::Encoding::from_name(name.trim()) {
+        return Ok(e);
+    }
+    encode_detect::Encoding::for_label(name.trim().as_bytes())
+        .ok_or_else(|| format!("unknown encoding name: {name:?}"))
+}
+
+fn parse_encoding_list(spec: &str) -> Result<Vec<encode_detect::Encoding>, String> {
+    let mut out = Vec::new();
+    for name in spec.split(',') {
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        out.push(parse_encoding(name)?);
+    }
+    if out.is_empty() {
+        return Err("empty encoding list".to_string());
+    }
+    Ok(out)
 }
 
 fn show_version() {
@@ -173,6 +208,11 @@ fn show_usage() {
     println!("     --modern          Arm Modern mode (strict UTF-8 validation, tie-breaks,");
     println!("                        richer candidates, method provenance in --verbose).");
     println!("     --bomless-utf16-32 With --modern: also run the BOM-less UTF-16/32 heuristic.");
+    println!("     --tld XX          Two-letter country-code TLD prior (implies --modern).");
+    println!(
+        "     --allow NAMES      Allow only these encodings, comma-separated (implies --modern)."
+    );
+    println!("     --deny NAMES       Deny these encodings, comma-separated (implies --modern).");
     println!("     --chunk-size N    Feed the detector in N-byte chunks (differential testing).");
     println!();
 }
@@ -187,6 +227,8 @@ fn main() {
     let mut weights = Weights {
         entries: Vec::new(),
     };
+    let mut hints = encode_detect::Hints::new();
+    let mut hinted = false;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -212,6 +254,37 @@ fn main() {
             }
             continue;
         }
+        if let Some(spec) = arg.strip_prefix("--tld=") {
+            hints.tld(spec.trim().to_ascii_lowercase().as_bytes());
+            hinted = true;
+            continue;
+        }
+        if let Some(spec) = arg.strip_prefix("--allow=") {
+            match parse_encoding_list(spec) {
+                Ok(list) => {
+                    hints.allow(&list);
+                }
+                Err(msg) => {
+                    eprintln!("encode-detect: --allow: {msg}");
+                    std::process::exit(2);
+                }
+            }
+            hinted = true;
+            continue;
+        }
+        if let Some(spec) = arg.strip_prefix("--deny=") {
+            match parse_encoding_list(spec) {
+                Ok(list) => {
+                    hints.deny(&list);
+                }
+                Err(msg) => {
+                    eprintln!("encode-detect: --deny: {msg}");
+                    std::process::exit(2);
+                }
+            }
+            hinted = true;
+            continue;
+        }
         match arg {
             "-V" | "--verbose" => verbose = true,
             "-l" | "--language" => show_lang = true,
@@ -220,6 +293,36 @@ fn main() {
                 modern = true; // the heuristic is a Modern-mode stage
                 bomless = true;
             }
+            "--tld" => match args.next() {
+                Some(t) => {
+                    hints.tld(t.trim().to_ascii_lowercase().as_bytes());
+                    hinted = true;
+                }
+                None => {
+                    eprintln!("encode-detect: --tld requires a TLD");
+                    std::process::exit(2);
+                }
+            },
+            "--allow" => match args.next().map(|s| parse_encoding_list(&s)) {
+                Some(Ok(list)) => {
+                    hints.allow(&list);
+                    hinted = true;
+                }
+                _ => {
+                    eprintln!("encode-detect: --allow requires an encoding list");
+                    std::process::exit(2);
+                }
+            },
+            "--deny" => match args.next().map(|s| parse_encoding_list(&s)) {
+                Some(Ok(list)) => {
+                    hints.deny(&list);
+                    hinted = true;
+                }
+                _ => {
+                    eprintln!("encode-detect: --deny requires an encoding list");
+                    std::process::exit(2);
+                }
+            },
             "-v" | "--version" => {
                 show_version();
                 return;
@@ -254,22 +357,23 @@ fn main() {
 
     let multiple = files.len() > 1;
     let mut rc = 0;
+    let opts = Options {
+        verbose,
+        show_lang,
+        chunk,
+        weights,
+        modern,
+        bomless,
+        hints: hinted.then_some(hints),
+    };
     if files.is_empty() {
-        rc = detect_file(None, verbose, show_lang, chunk, &weights, modern, bomless);
+        rc = detect_file(None, &opts);
     } else {
         for f in &files {
             if multiple {
                 print!("{f}: ");
             }
-            rc |= detect_file(
-                Some(f),
-                verbose,
-                show_lang,
-                chunk,
-                &weights,
-                modern,
-                bomless,
-            );
+            rc |= detect_file(Some(f), &opts);
         }
     }
     std::process::exit(rc);

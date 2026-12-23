@@ -319,6 +319,10 @@ enum GroupEntry {
 pub(crate) struct SbcsGroupProber {
     entries: Vec<GroupEntry>,
     is_active: Vec<bool>,
+    /// The construction-time activity mask (the hint filter resolved
+    /// per entry): `reset` restores it, so denied entries stay denied
+    /// across reuse. All-true for an unfiltered (compat) group.
+    initial_active: Vec<bool>,
     best_guess: isize,
     state: ProbingState,
     /// Reused filter scratch so feeding does not allocate.
@@ -332,7 +336,32 @@ macro_rules! model {
 }
 
 impl SbcsGroupProber {
+    /// The unfiltered construction (compat default: every encoding
+    /// allowed — equivalent to `new_filtered` with the all-true mask).
+    /// Production paths always pass an explicit mask; the unfiltered
+    /// form is the test/oracle baseline.
+    #[cfg(test)]
     pub(crate) fn new() -> Self {
+        SbcsGroupProber::new_filtered(&[true; crate::encoding::N_ENCODINGS])
+    }
+
+    /// Constructs the group with the hint filter resolved per entry:
+    /// a model whose charset the mask denies starts inactive and never
+    /// sees a byte — the prober-construction-level enforcement that
+    /// also speeds filtered scans. With the default all-true mask this
+    /// is exactly the unfiltered construction.
+    ///
+    /// The Hebrew cluster (the final-letter prober and its windows-1255
+    /// model pair) runs when *either* of its two possible answers
+    /// (WINDOWS-1255 logical, ISO-8859-8 visual) is allowed — the
+    /// name is decided by content at finish time, and the answer-level
+    /// filter then drops a landing-on-denied name.
+    pub(crate) fn new_filtered(allowed: &[bool; crate::encoding::N_ENCODINGS]) -> Self {
+        let allows_name = |name: &str| {
+            crate::Encoding::from_name(name)
+                .map(|e| allowed[e as usize])
+                .unwrap_or(true)
+        };
         let mut entries: Vec<GroupEntry> = Vec::with_capacity(122);
 
         // Prober order is upstream's `nsSBCSGroupProber` constructor order
@@ -522,8 +551,26 @@ impl SbcsGroupProber {
 
         assert_eq!(entries.len(), 122, "upstream SBCS prober count");
 
-        let is_active = vec![true; entries.len()];
+        // Resolve the hint filter per entry: the Hebrew cluster
+        // (Hebrew prober + the windows-1255 pair) runs when either of
+        // its answers is allowed; every other model entry when its
+        // own charset is.
+        let hebrew_pair_allowed = allows_name("WINDOWS-1255") || allows_name("ISO-8859-8");
+        let mut is_active = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            let active = match entry {
+                GroupEntry::Hebrew(_) => hebrew_pair_allowed,
+                GroupEntry::Model(p) => match p.name_prober_index() {
+                    // The windows-1255 pair behind the Hebrew prober.
+                    Some(_) => hebrew_pair_allowed,
+                    None => allows_name(p.charset_name()),
+                },
+            };
+            is_active.push(active);
+        }
+
         SbcsGroupProber {
+            initial_active: is_active.clone(),
             entries,
             is_active,
             best_guess: -1,
@@ -601,9 +648,9 @@ impl SbcsGroupProber {
                 GroupEntry::Hebrew(p) => p.reset(),
             }
         }
-        for a in self.is_active.iter_mut() {
-            *a = true;
-        }
+        // Restore the construction-time (hint-filtered) activity —
+        // a denied entry stays denied across reuse.
+        self.is_active.copy_from_slice(&self.initial_active);
         self.best_guess = -1;
         self.state = ProbingState::Detecting;
     }
@@ -864,5 +911,59 @@ mod tests {
         );
         assert!(h.final_char_logical_score >= 1);
         assert_eq!(h.charset_name(0.5, 0.5), "WINDOWS-1255");
+    }
+
+    #[test]
+    fn denied_entries_never_run_instrumentation() {
+        // Instrumentation: entries denied by the hint filter start
+        // inactive, are never fed (total_char stays zero — the model
+        // never saw a byte), survive resets, and never win. KOI8-R on
+        // its own corpus sample answers KOI8-R unhinted.
+        let path = format!("{}/tests/corpus/ru/koi8-r.txt", env!("CARGO_MANIFEST_DIR"));
+        let data = std::fs::read(&path).unwrap();
+        let mut g = SbcsGroupProber::new();
+        g.handle_data(&data);
+        assert_eq!(g.candidate().encoding, "KOI8-R");
+
+        let mut mask = [true; crate::encoding::N_ENCODINGS];
+        mask[crate::Encoding::Koi8R as usize] = false;
+        let mut g2 = SbcsGroupProber::new_filtered(&mask);
+        // Entry 1 is the KOI8-R model in the constructor order above.
+        assert!(!g2.is_active[1], "the KOI8-R entry must start inactive");
+        g2.handle_data(&data);
+        // The denied model never ran — zero bytes through its map:
+        match &g2.entries[1] {
+            GroupEntry::Model(p) => {
+                assert_eq!(p.total_char, 0, "denied model must never be fed");
+            }
+            _ => panic!("entry 1 must be the KOI8-R model"),
+        }
+        // And it does not win the group (windows-1251's cluster is
+        // the next-best reading of these bytes):
+        assert_ne!(g2.candidate().encoding, "KOI8-R");
+
+        // Reset restores the filtered activity, not all-true.
+        g2.reset();
+        assert!(!g2.is_active[1]);
+    }
+
+    #[test]
+    fn hebrew_cluster_filters_on_either_answer() {
+        // Denying only WINDOWS-1255 keeps the Hebrew cluster alive
+        // (it can still answer ISO-8859-8); denying both kills it.
+        let mut one = [true; crate::encoding::N_ENCODINGS];
+        one[crate::Encoding::Windows1255 as usize] = false;
+        let g = SbcsGroupProber::new_filtered(&one);
+        // The Hebrew prober slot (11) and its windows-1255 pair (12/13)
+        // stay active:
+        assert!(g.is_active[11] && g.is_active[12] && g.is_active[13]);
+
+        let mut both = [true; crate::encoding::N_ENCODINGS];
+        both[crate::Encoding::Windows1255 as usize] = false;
+        both[crate::Encoding::Iso8859_8 as usize] = false;
+        let g2 = SbcsGroupProber::new_filtered(&both);
+        assert!(!g2.is_active[11] && !g2.is_active[12] && !g2.is_active[13]);
+        // IBM-862 logical/visual (14/15) are independent of the pair:
+        assert!(g2.is_active[14] && g2.is_active[15]);
     }
 }

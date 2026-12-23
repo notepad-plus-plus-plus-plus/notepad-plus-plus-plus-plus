@@ -21,6 +21,7 @@ whole.
 | Test corpus | `crates/encode-detect/tests/corpus/**` | MPL-1.1 |
 | Encoding label data (factual data) | `crates/encode-detect/src/encoding.rs` (label tables only) | factual data, permissive sources — see §4 |
 | Charset-difference byte sets (factual data) | `crates/encode-detect/src/modern.rs` (tie-break byte sets only) | factual data, permissive sources — see §5 |
+| TLD→region and region-profile data (factual data + first-party editorial) | `crates/encode-detect/src/hints.rs` (the `TLD_REGIONS` table and region profiles only) | factual data, permissive sources — see §6 |
 
 The Mozilla Public License 1.1 text is in
 [LICENSE-MPL-1.1](LICENSE-MPL-1.1).
@@ -124,6 +125,27 @@ party; the *selection* of which differences are decisive evidence
 ISO-8859-15 differentiators because they are common in ISO-8859-1
 prose) is a first-party editorial decision, measured against the
 labelled corpus and pinned by tests.
+
+### 6. TLD→region table and region profiles — `crates/encode-detect/src/hints.rs`
+
+The two-letter TLD strings in the `TLD_REGIONS` table are the
+IANA ccTLD identifiers (the ISO 3166-1 alpha-2 country codes, as
+published by IANA's root zone database and ISO's publicly
+documented country-code list) — **factual data**: which string is
+which country's ccTLD is published fact, and the table records only
+those identifiers plus a region classification. The region taxonomy
+(`Cis`, `Balkans`, `Nordic`, `SimplifiedChinese`, …) and the region
+profiles (which languages and encodings a region typicalises, and
+with which mild multiplier a prior tilts the ranking) are
+**first-party editorial decisions** authored for EncodeDetect's own
+model coverage (50 encodings, 38 languages), informed by public
+geographic and charset-use knowledge; no third-party table was
+copied, and every profile value is pinned by tests
+(`tests/hints.rs` asserts the measured confidence lifts). Membership
+facts that overlap with any other region-aware detector's table
+(`ru` → a Cyrillic region, `cn` → a Simplified-Chinese region) are
+unavoidable factual classification, not copying: a country's TLD and
+its dominant script are facts.
 
 ## About the engine
 
