@@ -7739,6 +7739,16 @@ FIXTURES = [
      b"xxxxxxxx" + b"x" * 290 + b" tail\n"
      b"word " + b"y" * 300 + b"\n"),
 
+    # Line-buffer boundary: the reference copies each line into a
+    # 16,384-byte stack buffer (lineBuffer[16384], LexTCL.cxx's TCMD
+    # path) before scanning; this line exceeds it, pinning the
+    # observable behaviour past the clamp.
+    ("tcmd", "longline",
+     [TCMD_KW, "-", "-", "-"], "-",
+     b"echo " + b"L" * 17_000 + b" tail\n"
+     b"echo short\n"
+     b"rem " + b"M" * 16_500 + b" end\n"),
+
     ("tcmd", "operators",
      [TCMD_KW, "-", "-", "-"], "-",
      b"echo a | findstr b\n"
@@ -8597,6 +8607,17 @@ FIXTURES = [
 
     # --- Visual Prolog (visualprolog) ---
 
+    # Line-buffer boundary: the reference collects identifiers into a
+    # 1,000-byte stack buffer (s[1000] in the verbatim-string /
+    # identifier collection path); these tokens exceed it, pinning the
+    # observable behaviour past the clamp.
+    ("visualprolog", "word_buffer_boundary",
+     [VP_MAJOR_KW, VP_MINOR_KW, VP_DIRECTIVE_KW, VP_DOC_KW],
+     "-",
+     b"class " + b"v" * 1_100 + b"\n"
+     b"clauses\n"
+     b"    " + b"W" * 1_050 + b"() :- " + b"x" * 999 + b".\n"),
+
     ("visualprolog", "basic",
      [VP_MAJOR_KW, VP_MINOR_KW, VP_DIRECTIVE_KW, VP_DOC_KW],
      "-",
@@ -9139,6 +9160,16 @@ FIXTURES = [
 
     # --- tads3 ---
 
+    # Word-buffer boundary: the reference collects words into a
+    # 250-byte stack buffer (s[250] in the string-scanning path);
+    # these words exceed it, pinning the observable behaviour.
+    ("tads3", "word_buffer_boundary",
+     [TADS3_KW, TADS3_USER1, TADS3_USER2, TADS3_USER3],
+     "-",
+     b"    " + b"obj" + b"t" * 300 + b" = 1\n"
+     b"    " + b"s" * 260 + b": object\n"
+     b"    t = '" + b"u" * 280 + b"'\n"),
+
     ("tads3", "basic",
      [TADS3_KW, TADS3_USER1, TADS3_USER2, TADS3_USER3],
      "-",
@@ -9335,6 +9366,19 @@ FIXTURES = [
      b"Case $x = 1\n"
      b"    $x += 1\n"
      b"EndSelect\n"),
+
+    # Word-buffer boundary: the reference collects send keys and their
+    # repeat specifications into 100-byte stack buffers
+    # (szKey[100]/szSpecial[100], LexAU3.cxx); these keys and specs
+    # exceed them, pinning the observable behaviour.
+    ("au3", "sendkey_boundary",
+     [AU3_KW, AU3_FUNC, AU3_MACRO, AU3_SENTKEYS, AU3_PP, AU3_SPECIAL,
+      AU3_EXPAND, AU3_UDF],
+     "-",
+     b'Send("{' + b"K" * 120 + b' 3")\n'
+     b'Send("{ENTER ' + b"9" * 120 + b'}")\n'
+     b'Send("{' + b"Q" * 99 + b' ' + b"7" * 99 + b'}")\n'),
+
     ("au3", "folding",
      [AU3_KW, AU3_FUNC, AU3_MACRO, AU3_SENTKEYS, AU3_PP, AU3_SPECIAL,
       AU3_EXPAND, AU3_UDF],

@@ -29,7 +29,7 @@ line and reads a fold level one line past the document end, so there is
 no reference output to port against; see
 `crates/syntax/src/lexers/bibtex.rs`). Verification runs in layers:
 
-1. **Differential fixtures** (559 fixture documents, 1,119 committed
+1. **Differential fixtures** (563 fixture documents, 1,126 committed
    style/level files): self-authored documents run through both the Rust
    port and the compiled C++ reference; style bytes and fold levels must
    match exactly.
@@ -374,21 +374,38 @@ worth knowing when reading the numbers:
 
 ### Measured against the C++ reference (head-to-head)
 
-`tools/head_to_head.py` runs the same committed documents (the 559
+`tools/head_to_head.py` runs the same committed documents (the 563
 differential fixtures plus the 13 corpus cases) through our engine and
 the compiled reference on one machine — release profile with
 `lto = "thin"` vs `g++ -O2` against the pinned reference tree (release
 asset `reference-lexilla-5-6-0`) — under one timing discipline
 (`benches/lexing.rs` / `tools/reference_bench.cpp`). The first full
 measurement (`docs/benchmarks.md` has the methodology and the
-per-lexer table): reference **80.9 MB/s** aggregate, ours **64.2 MB/s**
-— **0.78×**, honest and unsmoothed. The per-lexer ratios cluster
+per-lexer table): reference **94.1 MB/s** aggregate, ours **71.6 MB/s**
+— **0.76×**, honest and unsmoothed. The per-lexer ratios cluster
 tightly (median 0.74): the gap is systematic — a common cost driver in
 the runtime, not any lexer's algorithm — and the re-lex windows are
 equivalent (34% vs 31% of a full pass). CI runs the subset shape, gates
 it against `bench/head-to-head-baseline.json`, and attaches the results
 to every run; the byte-weighted loss table orders the Phase 6
 optimization programme.
+
+## Refined mode (Phase 3)
+
+`create_lexer_refined(name)` returns the same lexer in
+[`Mode::Refined`](crates/syntax/src/lexer_module.rs) — the reference's
+documented intent with its defects fixed, while the C ABI keeps
+classic mode only. Every observable divergence is a row in
+[docs/compatibility.md](docs/compatibility.md) with a dual test pair
+(classic == the pinned bytes, refined == the documented improvement;
+see `crates/syntax/tests/refined.rs`). Landed so far: the tcmd line
+buffer grows past 16,383 bytes (the only clamp class the boundary
+fixtures prove observable), cpp's inactive and sub-style numbers get
+real names, unknown property names are reported through
+`unknown_properties()`, and the refined-only `"go"` alias applies the
+Go digit separator a host would otherwise have to set by hand. A
+mid-batch discovery is recorded as ledger row L9: folding COBOL from
+line 0 writes the level of line −1 in the reference itself.
 
 ## Repository layout
 

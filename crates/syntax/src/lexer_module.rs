@@ -9,6 +9,29 @@ use crate::character_category::LexicalClass;
 use crate::document::Document;
 use crate::test_support::TestDocument;
 
+/// Behavioural mode of a lexer instance (roadmap Phase 3,
+/// `docs/compatibility.md` is the divergence ledger).
+///
+/// - [`Mode::Classic`] (the default, the only mode the C ABI exposes):
+///   byte-exact reference behaviour, including its quirks and capacity
+///   clamps, enforced by the differential fixtures.
+/// - [`Mode::Refined`]: the reference's documented intent with its
+///   defects fixed. Every observable divergence from classic mode is
+///   a ledger row with a dual test pair (classic == pinned bytes,
+///   refined == the documented improvement).
+///
+/// Lexers without refined divergences ignore the mode entirely — for
+/// them the two modes are observably identical, which the ledger
+/// records with the boundary fixtures that prove it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// Byte-exact reference behaviour (the default).
+    #[default]
+    Classic,
+    /// The reference's documented intent, defects fixed.
+    Refined,
+}
+
 /// A lexer instance: the Rust equivalent of `Scintilla::ILexer5`.
 ///
 /// Method semantics mirror the C++ interface:
@@ -125,6 +148,20 @@ pub trait Lexer5: Send {
     fn get_name(&mut self) -> String;
     /// Lexer identifier (`GetIdentifier`).
     fn get_identifier(&mut self) -> i32;
+    /// Select the behavioural mode (roadmap Phase 3). The default is
+    /// [`Mode::Classic`] and this default implementation ignores the
+    /// call: only lexers with refined-mode divergences (see
+    /// `docs/compatibility.md`) override it. The C ABI never sets
+    /// anything but [`Mode::Classic`].
+    fn set_mode(&mut self, _mode: Mode) {}
+    /// Property names that were set in refined mode but are unknown to
+    /// this lexer (strict diagnostics — the reference silently accepts
+    /// unknown names). Classic mode never records anything; the default
+    /// reports an empty list for lexers that have not adopted the
+    /// diagnostics surface yet.
+    fn unknown_properties(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Convenience helper for tests and hosts: run the lexer over the whole

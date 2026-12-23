@@ -46,6 +46,31 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+// Tolerant-host document: Lexilla's raw TestDocument throws
+// std::out_of_range when a lexer writes a fold level for line -1
+// (FoldCOBOLDoc does this on the first line of every fold, the same
+// boundary bug class as the BibTeX fold over-read). The fixture
+// generator clamps the same access (`BibTeXSafeTestDocument` in
+// reference_dump.cpp) and the Rust TestDocument clamps it too, so the
+// tolerant host is the pinned contract the head-to-head must measure.
+class TolerantTestDocument : public TestDocument {
+public:
+    int SCI_METHOD GetLevel(Sci_Position line) const override {
+        try {
+            return TestDocument::GetLevel(line);
+        } catch (const std::out_of_range&) {
+            return 0x400;
+        }
+    }
+    int SCI_METHOD SetLevel(Sci_Position line, int level) override {
+        try {
+            return TestDocument::SetLevel(line, level);
+        } catch (const std::out_of_range&) {
+            return 0x400;
+        }
+    }
+};
+
 // Adapted from crates/syntax/benches/lexing.rs `measure_median_ns`:
 // warm up until a quarter of the target (at most 32 runs), estimate the
 // per-iteration cost, size the batch so one batch runs about `target`,
@@ -158,7 +183,7 @@ int main(int argc, char *argv[]) {
     buffer << textFile.rdbuf();
     const std::string text = buffer.str();
 
-    TestDocument document;
+    TolerantTestDocument document;
     document.Set(text);
     if (document.Length() == 0) {
         fprintf(stderr, "empty document\n");

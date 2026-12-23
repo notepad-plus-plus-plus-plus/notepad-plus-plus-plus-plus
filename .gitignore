@@ -8,3 +8,6 @@ __pycache__/
 # Local Cargo overrides resolve the sibling Edit checkout for the
 # `edit` feature; they must stay untracked (local development only).
 .cargo/
+
+# Core dumps from dev-time reference crashes must never be committed.
+core

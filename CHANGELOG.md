@@ -4,6 +4,60 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] — 2026-12-23
+
+Roadmap Phase 3, first landing: the refined-mode surface and the
+evidence-based divergences (`docs/roadmap-strongest.md`,
+`docs/compatibility.md` rows L1–L9).
+
+### Added
+
+- **`create_lexer_refined(name)`** (Rust-only; the C ABI stays
+  classic-only): a lexer in `Mode::Refined` — the reference's
+  documented intent with its defects fixed. `Lexer5::set_mode`
+  (default no-op) selects it; lexers without divergences ignore the
+  mode entirely. Refined-only language aliases resolve
+  wrong-for-the-language defaults without touching the pinned
+  catalogue: `create_lexer_refined("go")` is the cpp lexer with
+  `lexer.cpp.digit.separator = "_"` applied through the ordinary,
+  overridable property path (upstream Issue #401).
+- **First refined divergences, each with a dual test pair**
+  (`tests/refined.rs`): the tcmd line buffer grows instead of cutting
+  lines at 16,383 bytes (the only clamp class the boundary fixtures
+  prove observable — a `rem` comment's tail no longer falls back to
+  DEFAULT); cpp's inactive (+64) and sub-style numbers get real
+  `name_of_style`/`description_of_style` answers (the reference ships
+  a TODO there); strict property diagnostics — refined cpp records
+  unknown property names, exposed via `Lexer5::unknown_properties()`
+  (library-wide default empty; classic never records).
+- **Boundary fixtures for every capacity-clamp class**
+  (`erlang_word_buffer_boundary` already in, plus
+  `au3_sendkey_boundary`, `tads3_word_buffer_boundary`,
+  `visualprolog_word_buffer_boundary`, `tcmd_longline`): generated
+  through the compiled reference, they *classify* the clamps — the
+  word/identifier classes (100/250/260/1,000) are proven
+  non-observable (truncated prefixes never match short keyword
+  tables), so no refined branch is needed; the 16,384-byte tcmd line
+  clamp is the observable one. Regeneration stayed byte-deterministic;
+  the SHA-256 canary covers 1,910 inputs.
+- **Third reference-bug record (L9)**: folding any COBOL document from
+  line 0 calls `SetLevel(-1)` and terminates Lexilla's own
+  TestDocument (`vector::_M_range_check`) — the same fold-boundary
+  class as the BibTeX over-read. The fixture generator's clamped
+  document and the Rust TestDocument both tolerate it (the pinned
+  contract); `reference_bench.cpp` now measures the reference through
+  the same `TolerantTestDocument`, so the head-to-head covers all 576
+  cases with zero reference errors.
+- **Ledger of record**: `docs/compatibility.md`, rows L1–L9.
+
+### Changed
+
+- Version 0.3.0 → 0.4.0. Head-to-head numbers refreshed for the
+  563-fixture tree: 576 cases, aggregate **0.76×**, 3 wins / 16 ties /
+  119 losses, median 0.74 (`docs/benchmarks.md`).
+- Repo hygiene: a stray core dump (from a dev-time reference crash)
+  was untracked and `core` is gitignored.
+
 ## [0.3.0] — 2026-12-23
 
 Roadmap Phase 2 — the measured head-to-head (`docs/roadmap-strongest.md`).

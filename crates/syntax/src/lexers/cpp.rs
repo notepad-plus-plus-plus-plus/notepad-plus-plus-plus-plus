@@ -884,6 +884,12 @@ pub struct LexerCPP {
     escape_seq: EscapeSequence,
     raw_string_terminators: SparseState<String>,
     sub_styles: SubStyles,
+    /// Behavioural mode (roadmap Phase 3); see `docs/compatibility.md`.
+    mode: crate::lexer_module::Mode,
+    /// Property names set in refined mode that this lexer does not know
+    /// (strict diagnostics; the reference silently accepts unknown
+    /// names).
+    unknown_properties: Vec<String>,
 }
 
 impl LexerCPP {
@@ -919,11 +925,42 @@ impl LexerCPP {
                 SUB_STYLES_AVAILABLE,
                 INACTIVE_FLAG,
             ),
+            mode: crate::lexer_module::Mode::Classic,
+            unknown_properties: Vec::new(),
         }
     }
 
     fn mask_active(style: i32) -> i32 {
         style & !INACTIVE_FLAG
+    }
+
+    /// Refined-mode name of a style at or above the lexical-class range:
+    /// inactive base styles and sub-styles are named after their base
+    /// style, with the `inactive ` prefix when the inactive flag is set
+    /// — the same convention `tags_of_style` already applies. Returns
+    /// `None` when the style number resolves to no base style.
+    fn refined_style_base_name(&self, style: i32) -> Option<String> {
+        let inactive = style & INACTIVE_FLAG;
+        let active = Self::mask_active(style);
+        let style_main = if active < SIZE_LEXICAL_CLASSES {
+            active
+        } else {
+            // A sub-style: resolve to the base style it extends.
+            let base = self.sub_styles.base_style(active);
+            if base == active {
+                return None; // not a sub-style either: unmapped
+            }
+            base
+        };
+        if !(0..SIZE_LEXICAL_CLASSES).contains(&style_main) {
+            return None;
+        }
+        let name = LEXICAL_CLASSES[style_main as usize].name;
+        Some(if inactive != 0 {
+            format!("inactive {name}")
+        } else {
+            name.to_string()
+        })
     }
 
     fn set_word_start(&self) -> CharacterSet {
@@ -1261,6 +1298,12 @@ impl Lexer5 for LexerCPP {
             }
             0
         } else {
+            // Refined mode reports unknown property names through the
+            // diagnostics surface instead of silently accepting them
+            // (classic keeps the reference's silent behaviour).
+            if self.mode == crate::lexer_module::Mode::Refined {
+                self.unknown_properties.push(key.to_string());
+            }
             -1
         }
     }
@@ -2417,7 +2460,15 @@ impl Lexer5 for LexerCPP {
         if style < SIZE_LEXICAL_CLASSES {
             return LEXICAL_CLASSES[style as usize].name.to_string();
         }
-        // TODO: inactive and substyles (as in the reference)
+        // Classic keeps the reference's TODO: no names for inactive
+        // styles and sub-styles. Refined names them after the base
+        // style, mirroring the "inactive " convention `tags_of_style`
+        // already uses.
+        if self.mode == crate::lexer_module::Mode::Refined {
+            if let Some(name) = self.refined_style_base_name(style) {
+                return name;
+            }
+        }
         String::new()
     }
 
@@ -2466,7 +2517,14 @@ impl Lexer5 for LexerCPP {
         if style < SIZE_LEXICAL_CLASSES {
             return LEXICAL_CLASSES[style as usize].description.to_string();
         }
-        // TODO: inactive and substyles (as in the reference)
+        // Classic keeps the reference's TODO (no descriptions for
+        // inactive styles and sub-styles); refined describes them after
+        // the base style like `name_of_style`.
+        if self.mode == crate::lexer_module::Mode::Refined {
+            if let Some(name) = self.refined_style_base_name(style) {
+                return name;
+            }
+        }
         String::new()
     }
 
@@ -2477,6 +2535,14 @@ impl Lexer5 for LexerCPP {
             "cppnocase"
         }
         .to_string()
+    }
+
+    fn set_mode(&mut self, mode: crate::lexer_module::Mode) {
+        self.mode = mode;
+    }
+
+    fn unknown_properties(&mut self) -> Vec<String> {
+        self.unknown_properties.clone()
     }
 
     fn get_identifier(&mut self) -> i32 {

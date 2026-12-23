@@ -259,6 +259,51 @@ pub fn create_lexer(name: &str) -> Option<Box<dyn lexer_module::Lexer5>> {
     cat.create(index)
 }
 
+/// Create a lexer instance in refined mode (`Mode::Refined`), by name.
+///
+/// Refined mode implements the reference's documented intent with its
+/// defects fixed; every observable divergence from classic behaviour is
+/// recorded in `docs/compatibility.md` (the divergence ledger) with a
+/// dual test pair. For lexers without divergences the modes are
+/// observably identical. The C ABI keeps classic mode only.
+///
+/// In addition to the 139 catalogue names, this function accepts
+/// refined-only language aliases — configurations the reference serves
+/// through a general lexer with wrong-for-the-language defaults, here
+/// resolved to the underlying lexer with the correct default applied:
+///
+/// | alias | lexer | applied default |
+/// | --- | --- | --- |
+/// | `"go"` | `cpp` | `lexer.cpp.digit.separator = "_"` (upstream Issue #401: the reference default `'` is wrong for Go, where literals separate digits with `_`) |
+///
+/// Returns `None` when neither an alias nor a catalogue lexer with
+/// that name exists.
+#[must_use]
+pub fn create_lexer_refined(name: &str) -> Option<Box<dyn lexer_module::Lexer5>> {
+    let mut lexer = create_lexer(alias_target(name))?;
+    apply_alias_default(name, lexer.as_mut());
+    lexer.set_mode(lexer_module::Mode::Refined);
+    Some(lexer)
+}
+
+/// Refined-only aliases resolve to their underlying catalogue lexer.
+/// Everything else (including catalogue names) maps to itself.
+fn alias_target(name: &str) -> &str {
+    match name {
+        "go" => "cpp",
+        _ => name,
+    }
+}
+
+/// Apply the language-correct default of a refined alias (the property
+/// is set through the ordinary `property_set`, so it is observable and
+/// overridable by the host like any explicitly set property).
+fn apply_alias_default(name: &str, lexer: &mut dyn lexer_module::Lexer5) {
+    if name == "go" {
+        lexer.property_set("lexer.cpp.digit.separator", b"_");
+    }
+}
+
 /// Name of the lexer with `SCLEX_*` identifier `identifier`
 /// (`LexerNameFromID`), or `None` when unknown.
 #[must_use]

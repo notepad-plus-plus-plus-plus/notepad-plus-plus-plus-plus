@@ -56,17 +56,40 @@ Rows are numbered and stable once published; new rows are appended.
   pairs style consistently.
 - **Tests**: the corpus CRLF mode (whole == CRLF-converted output).
 
-### L4 — capacity clamps: fixed-size word and line buffers (Phase 3)
+### L4 — capacity clamps: fixed-size word and line buffers (Phase 3; first divergence landed 0.4.0)
 
 The reference lexers carry dozens of fixed-size stack buffers; a word
 longer than the buffer is truncated (and then classified against the
 keyword lists with its truncated prefix). Classic mode replicates the
 truncation byte-for-byte wherever the differential fixtures exercise
-it. **Refined mode grows instead of truncating** — every clamp below
-goes, in one systematic pass, each with a boundary fixture added to the
-differential suite first (a word one byte longer than the buffer) so
-the classic truncation is pinned before the refined behaviour diverges
-from it.
+it. **Refined mode grows instead of truncating** — but only where the
+clamp is *observable*: the boundary fixtures decide, not intuition.
+
+The classification, from the boundary fixtures generated through the
+compiled reference:
+
+- **Word/identifier buffers (100 / 250 / 260 / 1,000): not
+  observable.** `erlang_word_buffer_boundary`, `au3_sendkey_boundary`,
+  `tads3_word_buffer_boundary`,
+  `visualprolog_word_buffer_boundary` and the pre-existing
+  `tcmd_longword` all pass byte-exact, and the styles are uniform
+  across the clamp positions: a truncated prefix cannot equal any
+  keyword (keyword tables are short), so classification never
+  diverges. These sites need **no refined branch** — the modes are
+  observably identical, pinned by the fixtures.
+- **The tcmd line buffer (16,384): observable.** `tcmd_longline`
+  (17,000-byte lines) proves the reference stops styling a line at
+  16,383 bytes — the tail of a `rem` comment line falls back to
+  DEFAULT. Refined mode grows the buffer (a `Vec` in the scan loop)
+  and colours the whole line: **landed in 0.4.0**.
+- **Remaining line-buffer sites (the 1,000–1,024 class: sas, progress,
+  powerpro, d, coffeescript, tex, metapost, ecl, and the other
+  line-shaped buffers): audit queue.** Each site gets the same
+  treatment — a boundary fixture through the reference, then either
+  pinned-as-identical or a refined growth branch. The visualprolog
+  1,000-byte buffer is identifier collection (unobservable), so size
+  alone does not predict the class; every site is audited on
+  evidence.
 
 Verified inventory of the ports (108 fixed-buffer sites; sizes
 verified, `file:line` evidence recorded):
@@ -89,7 +112,7 @@ proves the port's output is byte-identical — the truncation never
 reaches observable styling. No divergence exists; the fixture pins it
 permanently.
 
-### L5 — the Go digit-separator default (Phase 3)
+### L5 — the Go digit-separator default (landed 0.4.0)
 
 - **Lexer**: `cpp` (serving both `cpp` and Go hosts).
 - **Reference and current behaviour**: `lexer.cpp.digit.separator`
@@ -97,21 +120,26 @@ permanently.
   default — parity kept). `'` is correct for C++ literals and wrong
   for Go, where the separator is `_`; Go hosts must set the property
   explicitly or digit separators are not highlighted.
-- **Refined behaviour**: the per-language correct default — the lexer
-  consults the catalogue name it was created under and defaults `_`
-  for the Go configuration. The property still overrides.
-- **Tests**: property-suite pair (classic default `'` pinned; refined
-  `go` default `_`).
+- **Refined behaviour**: the refined-only alias
+  `create_lexer_refined("go")` resolves to the cpp lexer with
+  `lexer.cpp.digit.separator = "_"` applied through the ordinary
+  (observable, overridable) property path — the exact default a Go
+  host needs, without touching the pinned 139-name catalogue.
+- **Tests**: `tests/refined.rs::refined_aliases_resolve_with_language_defaults`
+  (the alias default equals the explicit property; the classic default
+  breaks Go literals) and `refined_go_literal_is_one_number`.
 
-### L6 — cpp inactive and sub-style names (Phase 3)
+### L6 — cpp inactive and sub-style names (landed 0.4.0)
 
 - **Reference behaviour**: `LexerCPP::NameOfStyle` carries the upstream
   `// TODO: inactive and substyles` — style numbers with the inactive
   bit (+64) and sub-style numbers return empty names.
-- **Refined behaviour**: real names ("inactive X", sub-style names from
-  the sub-style metadata), fixing the TODO the reference itself ships.
-- **Tests**: metadata comparison stays classic-exact; a refined-mode
-  test asserts the new names.
+- **Refined behaviour**: real names — inactive base styles and
+  sub-styles are named after their base style with the `inactive `
+  prefix (the convention the port's `tags_of_style` already applies),
+  fixing the TODO the reference itself ships.
+- **Tests**: `tests/refined.rs::cpp_style_names_activate_in_refined_mode`
+  (classic empty, refined named, including allocated sub-styles).
 
 ### L7 — verilog sub-style surface (no action; recorded)
 
@@ -122,6 +150,44 @@ returns -1, `SubStylesStart(0)` is -1 — the surface is vestigial
 upstream, and the port's default surface is exactly that. No
 divergence exists; this row records the investigation so it is never
 re-done. Refined mode does not need to change it.
+
+### L8 — strict property diagnostics (landed 0.4.0 for `cpp`; rollout per lexer)
+
+- **Reference behaviour**: unknown property names are silently
+  accepted (`property_set` returns -1 and the name is stored where
+  lexers that read arbitrary properties can find it).
+- **Refined behaviour**: unknown names are *reported* — the lexer
+  records them and `unknown_properties()` returns them in order.
+  Classic mode never records (the reference's silent behaviour is the
+  pinned contract).
+- **Status**: the surface (`Lexer5::unknown_properties`, default
+  empty) is library-wide; the recording is implemented in `cpp` (the
+  largest property surface, 15+ properties). Lexers adopt it as their
+  refined branches land — the default keeps unadopted lexers honest
+  (empty, like the reference).
+- **Tests**: `tests/refined.rs::strict_property_diagnostics_in_refined_mode`
+  (refined records in order; known names are not diagnostics; classic
+  records nothing; unadopted lexers report empty in both modes).
+
+### L9 — COBOL fold writes the level of line −1 (reference bug; tolerated, pinned)
+
+- **Discovered** while measuring the head-to-head: folding any COBOL
+  document from line 0 calls `SetLevel(-1, ...)`
+  (`FoldCOBOLDoc`'s previous-header reset, `LexCOBOL.cxx`), which
+  terminates Lexilla's own `TestDocument` with
+  `vector::_M_range_check` (three COBOL fixtures crash the raw
+  harness). The same fold-boundary bug class as L2.
+- **The pinned contract**: a tolerant host ignores the write — the
+  fixture generator's clamped document (already in `reference_dump`)
+  and the Rust `TestDocument` both return `0x400` for out-of-range
+  lines, so the differential fixtures pin the tolerant behaviour and
+  the head-to-head harness measures the reference through the same
+  clamp (`TolerantTestDocument` in `reference_bench.cpp`). No
+  divergence exists; this row records the investigation and the
+  evidence so it is never re-done.
+- **Tests**: the differential suite over the COBOL fixtures
+  (byte-exact through the clamped oracle), the head-to-head run with
+  zero reference errors.
 
 ## Test-pair discipline
 
@@ -135,4 +201,6 @@ Every row that activates refined-mode behaviour ships with:
 
 The refined-mode surface itself (`create_lexer_refined`, one
 implementation with per-divergence branch points, the C ABI stays
-classic-only) is Phase 3 proper; this ledger is its contract.
+classic-only) landed in 0.4.0; `tests/refined.rs` is the dual-test
+suite for every activated row, and the remaining L4 audit queue is the
+open Phase 3 work.

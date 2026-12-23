@@ -65,9 +65,11 @@ fn is_b_separator(ch: u8) -> bool {
 }
 
 /// Read `line_buffer` at `i` with C array semantics (0 outside the buffer,
-/// standing in for the reference NUL terminator).
+/// standing in for the reference NUL terminator). The bound is the
+/// buffer's own length: the classic array is always
+/// `LINE_BUFFER_SIZE` long, the refined `Vec` grows with the line.
 fn lb(line_buffer: &[u8], i: usize) -> u8 {
-    if i < LINE_BUFFER_SIZE {
+    if i < line_buffer.len() {
         line_buffer[i]
     } else {
         0
@@ -683,6 +685,10 @@ fn str_upr(s: &mut [u8]) {
 pub struct LexerTcmd {
     keywords: Vec<WordList>,
     props: PropSet,
+    /// Behavioural mode (roadmap Phase 3); see `docs/compatibility.md`.
+    /// Refined mode grows the line buffer instead of cutting lines at
+    /// 16,384 bytes.
+    mode: crate::lexer_module::Mode,
 }
 
 impl Default for LexerTcmd {
@@ -698,6 +704,7 @@ impl LexerTcmd {
                 .map(|_| WordList::new(false))
                 .collect(),
             props: PropSet::new(),
+            mode: crate::lexer_module::Mode::Classic,
         }
     }
 
@@ -714,40 +721,78 @@ impl LexerTcmd {
         styler.start_at(start_pos);
         styler.start_segment(start_pos);
         let mut line_buffer = [0u8; LINE_BUFFER_SIZE];
+        // Refined mode grows the line buffer instead of cutting: the
+        // reference's 16,384-byte stack buffer stops styling mid-line
+        // (visible as DEFAULT-styled line tails past the clamp, pinned
+        // by the `tcmd_longline` fixture); refined colours the whole
+        // line.
+        let mut line_vec: Vec<u8> = Vec::new();
+        let refined = self.mode == crate::lexer_module::Mode::Refined;
         let mut line_pos = 0usize;
         let mut start_line = start_pos;
         let end = start_pos.wrapping_add(length as usize);
         let mut i = start_pos;
         while i < end {
-            line_buffer[line_pos] = styler.char_at(i as isize);
-            line_pos += 1;
-            if at_eol(&mut styler, i) || (line_pos >= LINE_BUFFER_SIZE - 1) {
-                // End of line (or of line buffer) met, colourise it
+            let ch = styler.char_at(i as isize);
+            if refined {
+                line_vec.push(ch);
+                if at_eol(&mut styler, i) {
+                    // End of line met, colourise it
+                    line_vec.push(0);
+                    colourise_tcmd_line(
+                        &line_vec,
+                        line_vec.len() - 1,
+                        start_line,
+                        i,
+                        &self.keywords[0],
+                        &mut styler,
+                    );
+                    line_vec.clear();
+                    start_line = i + 1;
+                }
+            } else {
+                line_buffer[line_pos] = ch;
+                line_pos += 1;
+                if at_eol(&mut styler, i) || (line_pos >= LINE_BUFFER_SIZE - 1) {
+                    // End of line (or of line buffer) met, colourise it
+                    line_buffer[line_pos] = 0;
+                    colourise_tcmd_line(
+                        &line_buffer,
+                        line_pos,
+                        start_line,
+                        i,
+                        &self.keywords[0],
+                        &mut styler,
+                    );
+                    line_pos = 0;
+                    start_line = i + 1;
+                }
+            }
+            i += 1;
+        }
+        if line_pos > 0 || (refined && !line_vec.is_empty()) {
+            // Last line does not have ending characters
+            if refined {
+                line_vec.push(0);
+                colourise_tcmd_line(
+                    &line_vec,
+                    line_vec.len() - 1,
+                    start_line,
+                    end.wrapping_sub(1),
+                    &self.keywords[0],
+                    &mut styler,
+                );
+            } else {
                 line_buffer[line_pos] = 0;
                 colourise_tcmd_line(
                     &line_buffer,
                     line_pos,
                     start_line,
-                    i,
+                    end.wrapping_sub(1),
                     &self.keywords[0],
                     &mut styler,
                 );
-                line_pos = 0;
-                start_line = i + 1;
             }
-            i += 1;
-        }
-        if line_pos > 0 {
-            // Last line does not have ending characters
-            line_buffer[line_pos] = 0;
-            colourise_tcmd_line(
-                &line_buffer,
-                line_pos,
-                start_line,
-                end.wrapping_sub(1),
-                &self.keywords[0],
-                &mut styler,
-            );
         }
         // The C++ LexAccessor flushes in its destructor.
         styler.flush();
@@ -904,6 +949,10 @@ impl Lexer5 for LexerTcmd {
 
     fn get_identifier(&mut self) -> i32 {
         SCLEX_TCMD
+    }
+
+    fn set_mode(&mut self, mode: crate::lexer_module::Mode) {
+        self.mode = mode;
     }
 }
 

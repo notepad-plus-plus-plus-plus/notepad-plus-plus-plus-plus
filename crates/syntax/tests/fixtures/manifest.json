@@ -6070,6 +6070,19 @@
  },
  {
   "lexer": "tcmd",
+  "name": "longline",
+  "keywords": [
+   "echo else endif endiff endlocal eq goto if iff quit set setlocal then do enddo switch endswitch text endtext",
+   "-",
+   "-",
+   "-"
+  ],
+  "props": "-",
+  "text_file": "tcmd_longline.txt",
+  "expected_file": "tcmd_longline.expected"
+ },
+ {
+  "lexer": "tcmd",
   "name": "operators",
   "keywords": [
    "echo else endif endiff endlocal eq goto if iff quit set setlocal then do enddo switch endswitch text endtext",
@@ -6638,6 +6651,19 @@
  },
  {
   "lexer": "visualprolog",
+  "name": "word_buffer_boundary",
+  "keywords": [
+   "goal namespace interface class implement open inherits supports resolve delegate monitor constants domains predicates constructors properties clauses facts string_lower atom_codes sort",
+   "any binary binaryNonAtomic boolean char compareResult factDB guard handle integer64 integerNative language null pointer real real32 stdcall string8 symbol apicall c thiscall prolog digits if then elseif else endif foreach do try catch finally erroneous failure procedure determ multi nondeterm anyflow and or externally from div mod rem quot in orelse otherwise unsigned unsigned64 unsignedNative",
+   "include bininclude requires orrequires error message export externally options",
+   "short detail end exception withdomain"
+  ],
+  "props": "-",
+  "text_file": "visualprolog_word_buffer_boundary.txt",
+  "expected_file": "visualprolog_word_buffer_boundary.expected"
+ },
+ {
+  "lexer": "visualprolog",
   "name": "basic",
   "keywords": [
    "goal namespace interface class implement open inherits supports resolve delegate monitor constants domains predicates constructors properties clauses facts string_lower atom_codes sort",
@@ -6993,6 +7019,19 @@
  },
  {
   "lexer": "tads3",
+  "name": "word_buffer_boundary",
+  "keywords": [
+   "and break case catch class continue default delete do else enum finally for function goto if in is local method new nil not object operator or property return self switch template throw try while",
+   "thing item room actor",
+   "thing dobj iobj",
+   "silverKey brassLamp"
+  ],
+  "props": "-",
+  "text_file": "tads3_word_buffer_boundary.txt",
+  "expected_file": "tads3_word_buffer_boundary.expected"
+ },
+ {
+  "lexer": "tads3",
   "name": "basic",
   "keywords": [
    "and break case catch class continue default delete do else enum finally for function goto if in is local method new nil not object operator or property return self switch template throw try while",
@@ -7132,6 +7171,23 @@
   "props": "-",
   "text_file": "au3_sendkeys_and_continuation.txt",
   "expected_file": "au3_sendkeys_and_continuation.expected"
+ },
+ {
+  "lexer": "au3",
+  "name": "sendkey_boundary",
+  "keywords": [
+   "continuecase continueloop default dim do until enum exit exitloop for next func endfunc global if else elseif endif local redim return select case endselect static step switch endswitch then to wend while with endwith",
+   "abs acos adlibregister ascii atan bitand bitnot bitor bitshift call ceil chr clipget clipput",
+   "@error @extended @scriptdir @cr @crlf @tab @desktopdir @username @autoitversion",
+   "{enter} {esc} {tab} {f5} {up} {down} {space} {bs}",
+   "#include #include-once #region #endregion #forceref #pragma",
+   "true false and or not",
+   "stdoutread stderrread",
+   "_arrayadd _guictrlcreateedit _ispressed"
+  ],
+  "props": "-",
+  "text_file": "au3_sendkey_boundary.txt",
+  "expected_file": "au3_sendkey_boundary.expected"
  },
  {
   "lexer": "au3",
