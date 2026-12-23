@@ -3863,6 +3863,19 @@
  },
  {
   "lexer": "erlang",
+  "name": "word_buffer_boundary",
+  "keywords": [
+   "after and andalso band begin bnot bor bsl bsr bxor case catch cond div end fun if let not of or orelse query receive rem try when xor",
+   "abs apply atom_to_binary atom_to_list binary_to_atom byte_size check_process_code date delete_module demonitor disconnect_node element erase exit float float_to_list get_keys group_leader integer_to_list is_alive is_atom is_boolean length link list_to_atom list_to_pid list_to_tuple load_module localtime make_ref monitor node nodes now open_port pid_to_list ports preloaded put round self setelement size spawn spawn_link spawn_monitor split_binary stats term_to_binary time throw tl trunc tuple_to_list unlink unregister whereis",
+   "-define -else -endif -ifdef -ifndef -include -include_lib -undef",
+   "-behavior -behaviour -compile -export -file -import -module -record -spec -type -vsn"
+  ],
+  "props": "-",
+  "text_file": "erlang_word_buffer_boundary.txt",
+  "expected_file": "erlang_word_buffer_boundary.expected"
+ },
+ {
+  "lexer": "erlang",
   "name": "atoms_nodes_records_macros",
   "keywords": [
    "after and andalso band begin bnot bor bsl bsr bxor case catch cond div end fun if let not of or orelse query receive rem try when xor",

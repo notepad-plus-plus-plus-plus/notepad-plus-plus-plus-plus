@@ -18,14 +18,14 @@ Roadmap Phase 2 — the measured head-to-head (`docs/roadmap-strongest.md`).
   cases through one shared measurement core), `--dump-cases`, and
   `--no-tiled` modes; `tools/head_to_head.py` drives both engines over
   the same committed documents
-  and merges per case (571 on the landed tree: 558 fixtures + 13
+  and merges per case (572 on the landed tree: 559 fixtures + 13
   corpus cases). Corpus-mode output is unchanged.
 - **`docs/benchmarks.md`**: methodology (machine, compilers, flags,
   release-profile `lto = "thin"` disclosure), calibrated variance
   discipline, and the first full per-lexer table — no smoothing.
-  The honest headline: **aggregate 0.79×** (reference 80.9 MB/s vs
-  ours 64.2 over 130,968 bytes), 5 wins / 13 ties / 119 losses of 137
-  lexers, and the per-lexer ratios cluster tightly (median 0.73): the
+  The honest headline: **aggregate 0.78×** (reference 80.9 MB/s vs
+  ours 64.2 over 131,542 bytes), 4 wins / 13 ties / 120 losses of 137
+  lexers, and the per-lexer ratios cluster tightly (median 0.74): the
   gap is systematic, not algorithmic — the first Phase 6 target.
   Re-lex windows are equivalent on both sides (33.8% vs 31.2% median
   share).
@@ -40,7 +40,7 @@ Roadmap Phase 2 — the measured head-to-head (`docs/roadmap-strongest.md`).
   dependency of anything shipped; the minimal Scintilla headers the
   reference build needs are vendored under `tools/reference-headers/`
   with the upstream license.
-- `bench/head-to-head.json`: the full 571-case measurement record.
+- `bench/head-to-head.json`: the full 572-case measurement record.
 
 ### Changed
 

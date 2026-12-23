@@ -488,7 +488,7 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable.
 | 2 | ~~Hygiene debt~~ **Closed 2026-12-23 (Phase 0)**: paths, generators, prose and doc pointers all repaired and guarded by tests | 0 |
 | 3 | ~~`PropertyNames()` ordering diverges~~ **Closed 2026-12-23 (Phase 0)**: the divergence was unverified — the reference is definition-order and the ports already match; now pinned order-exact by a golden-based parity test (the planned "sort" would have created the divergence) | 0 |
 | 4 | Property *values* cannot reach a wrapped lexer through the Edit adapter (`property_set` not surfaced; untested path) | 0 (coordinated with Edit) — **still open** |
-| 5 | ~~No measured head-to-head performance vs the compiled reference~~ **Closed 2026-12-23 (Phase 2)**: measured over every committed document, CI-gated — aggregate 0.79×, gap is systematic (see `docs/benchmarks.md`) | 2 |
+| 5 | ~~No measured head-to-head performance vs the compiled reference~~ **Closed 2026-12-23 (Phase 2)**: measured over every committed document, CI-gated — aggregate 0.78×, gap is systematic (see `docs/benchmarks.md`) | 2 |
 | 6 | Refined mode does not exist — reference quirks are preserved in classic mode by contract with no opt-out for hosts that want the *fixed* behaviour | 3 |
 | 7 | No fuzzing, and stability is enforced only on the committed corpus/fixtures, not on generated inputs | 4 |
 | 8 | Nothing ships beyond the reference catalogue — "strongest ever" needs languages the reference cannot highlight at all (Swift, Kotlin, Dockerfile, HCL/Terraform, Groovy are headline examples) | 5 |
@@ -755,7 +755,7 @@ complete at 139/139 (`bib` first-party), the hygiene batch, the
 SHA-256 byte-integrity canary, the PropertyNames parity layer, the
 `cppnocase` fixture, the prose truth-pass, and the measured
 head-to-head against the compiled reference (`docs/benchmarks.md`,
-CI-gated: aggregate **0.79×**, the gap is systematic and is Phase 6's
+CI-gated: aggregate **0.78×**, the gap is systematic and is Phase 6's
 first target). Phase 0's Edit-side property gap (the one item that
 lives outside this repository) **is closed as of 2026-12-23**: Edit 0.2.0 (`3ac52fd`) added
 `LexerInstance::property_set`/`property_get` with the upstream semantics,
@@ -774,7 +774,7 @@ the deviations from the original plan that the work itself revealed:
 | Fixture byte-exactness canary | **Landed**: `tools/gen_integrity_manifest.py` + `tests/SHA256SUMS` (1,900 files after the reconciliation additions) + `tests/integrity.rs` (hash canary, gitattributes guard, manifest coherence); CI additionally verifies the guards *resolve* in effect via `git check-attr` on a fresh checkout |
 | Repair the generator plumbing | **Landed**: `generate_fixtures.py` writes to the live path, `reference_dump.cpp` self-identifies as the notepadrust-syntax harness, `regen_catalogue.py` is self-contained (139-row embedded upstream table, extracted from the reference sources; doubles as a porting checklist and purges stale assertion runs) |
 | Align `PropertyNames()` ordering | **Resolved by evidence, not by change**: the reference returns names in definition order (AppendName), the ports already match, and the planned "sort to `std::map` order" would have *created* a divergence. The suspected divergence was unverified. Surface now pinned order-exact for all 139 lexers by `tools/property_names_dump.cpp` + the `tests/property_names.txt` golden + `tests/property_names.rs` |
-| Truth-pass the prose | **Landed**: README counts (558 fixtures, 231 corpus documents, 139 names, first-party `bib` row replacing the deferral note), `lib.rs` catalogue doc, `constants.rs` link fix, `word_list.rs` pointer fix, cabi `lvRelease5=3`/`dvRelease4=2` note |
+| Truth-pass the prose | **Landed**: README counts (fixture count, corpus documents, 139 names, first-party `bib` row replacing the deferral note), `lib.rs` catalogue doc, `constants.rs` link fix, `word_list.rs` pointer fix, cabi `lvRelease5=3`/`dvRelease4=2` note |
 | Verilog sub-style surface decision | **Resolved by probe, then corrected**: the reference's surface is vestigial — `GetSubStyleBases()` reads empty, `AllocateSubStyles(0, 2)` returns -1, `SubStylesStart(0)` = -1 (verified against the compiled 5.6.0 reference; `styleSubable[] = {0}` is dead data) — and the port matches on all three. The probe initially concluded "the default surface is exactly that", but `PrimaryStyleFromStyle` is a real divergence the first reconciliation pass caught: the reference masks the `activeFlag` (0x40) off *any* style (`MaskActive`) while the port returned styles unchanged. Fixed and pinned with the full measured surface (distance 0x40, unallocated `StyleFromSubStyle` echoing) in `lexers/verilog.rs` |
 | Close the Edit property gap | **Landed**: Edit 0.2.0 (`3ac52fd`) added `LexerInstance::property_set`/`property_get` with the upstream semantics (`LexState` forwarders, `SCI_SETPROPERTY` marks the document modified from the reported first-modification position, `SCI_GETPROPERTY*` consult the instance first, container bag kept for the container path); this workspace pins that revision, `edit_adapter.rs` surfaces the pair, and `tests/edit_integration.rs` proves the values take effect (`fold=1`/`fold=0` switch folding; `SCI_GETENDSTYLED` moves back) |
 | CHANGELOG + versioning discipline | **Landed**: `CHANGELOG.md` opened; 0.2.0 shipped with Phases 0+1 |
@@ -789,7 +789,7 @@ registration order identical to the reference, `bib` registered between
 | --- | --- |
 | First-party `bib` lexer | **Landed**: `lexers/bibtex.rs` implements the reference's documented behaviour with **two upstream defects fixed** (not reproduced): (1) the value-scan `IsAlphaNumeric(char)` helper shadows lexlib's `IsAlphaNumeric(int)` and recurses into itself for every ASCII byte — the compiled reference **segfaults on every `name = value` line**, which is why no reference oracle can exist for the value paths (a stronger finding than the recorded one-line-past-end crash, which is also guarded); (2) the tail fold-level over-read is guarded so the line-range access never leaves the document. A third first-party divergence is documented: `%`-comments also close at `\r`, so CRLF pairs style consistently (upstream leaves `\r` comment-styled next to a default-styled `\n`) |
 | First-party evidence for `bib` | **Landed, then expanded by the reconciliation pass**: corpus in the upstream `TestLexers` format (`tests/upstream-examples/bib/`, three documents: realistic values, value-free, corner cases) with hand-verified `.styled`/`.folded` outputs; the value-free document is byte-verified against the compiled reference through the clamped harness (107/107 style bytes, 6/6 fold levels); all corpus modes (whole, per-line, CRLF) green; unit tests including the no-recursion battery over every value shape. Plus a second corpus in `tests/firstparty-examples/bib/` — 13 documents covering every entry form, value shape, comment and line-ending case, with the per-document hand-derivation in `VERIFICATION.md` and two reference-verified corners (empty document → level `0x1400` byte-identical to the clamped reference; plain documents → base levels + white-flagged implicit line) — asserted by `tests/firstparty.rs` byte-exactly and for per-line restart convergence and CRLF/LF equivalence. The shipped `bibtex.rs` passes both corpora unchanged |
-| `cppnocase` differential fixture | **Landed, then expanded**: the 555th fixture, generated through the reference; the reconciliation pass added three more direct pairs (basic, mixed-case keyword lists, folding) — 558 total; both regenerations proved byte-determinism (only the new files changed) |
+| `cppnocase` differential fixture | **Landed, then expanded**: the 555th fixture, generated through the reference; the reconciliation pass added three more direct pairs (basic, mixed-case keyword lists, folding); both regenerations proved byte-determinism (only the new files changed) |
 | Snapshot bookkeeping | **Landed**: constants added, metadata omission list now empty, factory thunks regenerated (139), README updated, deferral note superseded |
 
 Acceptance: `GetLexerCount() == 139` with catalogue order identical to
@@ -803,8 +803,8 @@ reference, per lexer, same machine" now has a measured, CI-gated answer.
 
 | Task | Outcome |
 | --- | --- |
-| Same-driver benchmark harness | **Landed**: `tools/reference_bench.cpp` (compiled `-O2` against the operator-provided pinned tree) mirrors `benches/lexing.rs`'s timing discipline exactly — warm-state pass, adaptive warm-up, batched median, 5-line re-lex window with the same null rule; the Rust bench gained `--fixtures` (all 555 manifest cases), `--dump-cases`, and `--no-tiled` modes over one shared measurement core; `tools/head_to_head.py` drives both engines over every committed document (558 fixtures + 13 corpus cases) and merges per case |
-| Publish the comparison | **Landed**: `docs/benchmarks.md` — methodology (machine, compilers, flags, `lto = "thin"` disclosure), variance discipline, and the first full per-lexer table. The honest headline: **aggregate 0.79×** (reference 80.9 MB/s vs ours 64.2 over 130,968 bytes), 5 wins / 13 ties / 119 losses of 137 lexers, ratios clustered (median 0.73) — the gap is **systematic, not algorithmic**, the first Phase 6 target; re-lex windows are equivalent (33.8% vs 31.2% median share), so the incremental path is not the problem |
+| Same-driver benchmark harness | **Landed**: `tools/reference_bench.cpp` (compiled `-O2` against the operator-provided pinned tree) mirrors `benches/lexing.rs`'s timing discipline exactly — warm-state pass, adaptive warm-up, batched median, 5-line re-lex window with the same null rule; the Rust bench gained `--fixtures` (all 555 manifest cases), `--dump-cases`, and `--no-tiled` modes over one shared measurement core; `tools/head_to_head.py` drives both engines over every committed document (559 fixtures + 13 corpus cases) and merges per case |
+| Publish the comparison | **Landed**: `docs/benchmarks.md` — methodology (machine, compilers, flags, `lto = "thin"` disclosure), variance discipline, and the first full per-lexer table. The honest headline: **aggregate 0.78×** (reference 80.9 MB/s vs ours 64.2 over 131,542 bytes), 4 wins / 13 ties / 120 losses of 137 lexers, ratios clustered (median 0.74) — the gap is **systematic, not algorithmic**, the first Phase 6 target; re-lex windows are equivalent (33.8% vs 31.2% median share), so the incremental path is not the problem |
 | CI integration | **Landed**: a dedicated `head-to-head` job fetches the pinned reference (release asset `reference-lexilla-5-6-0`, sha256-verified), runs the subset shape (one fixture per lexer + corpus, full timing profile), gates against the committed `bench/head-to-head-baseline.json` (aggregate 0.75× headroom while the baseline is from the development container; per-lexer 0.55× for ≥2 KB lexers — calibrated on measured run-to-run drift where small-fixture lexers swing 2×), and uploads the results as artifacts. Dev-time tooling only; the reference never becomes a shipped dependency |
 | Dev tooling isolation | **Landed**: the reference tree comes from the pinned release asset (the exact zip the fixtures were generated from); the minimal Scintilla headers the reference build needs are vendored under `tools/reference-headers/` with the upstream license |
 
@@ -1228,7 +1228,7 @@ while the classic model stays the frozen floor.
 
 ## Appendix B — Current verification ledger (CI-enforced)
 
-558 fixture documents (1,117 committed style/level files) byte-exact
+559 fixture documents (1,119 committed style/level files) byte-exact
 against the compiled C++ reference · vendored upstream corpus: 231
 upstream documents + the 3-document first-party `bib` corpus, × 3 modes
 (whole-file, per-line restart, CRLF/LF) · metadata conformance against
@@ -1246,7 +1246,7 @@ runner-variance band (−7%…+49%, median +33%) · **measured head-to-head
 vs the compiled reference (Phase 2)**: all committed documents through both
 engines, one machine, one methodology; CI job gates the subset shape
 against the committed baseline and attaches artifacts
-(`docs/benchmarks.md`: aggregate 0.79×, per-lexer table).
+(`docs/benchmarks.md`: aggregate 0.78×, per-lexer table).
 
 ## Appendix C — Phase log (update at every phase review)
 
@@ -1254,11 +1254,11 @@ against the committed baseline and attaches artifacts
 | --- | --- | --- |
 | 0 — Hygiene and baselines | **Complete** (2026-12-23, 0.2.0) | All items landed except the Edit-side property gap (coordinated separately). The `PropertyNames` item resolved by evidence — see §8 Phase 0 |
 <<<<<<< HEAD
-| 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (558 total) |
+| 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (559 total, including the erlang word-buffer boundary fixture) |
 | 2 — Measured head-to-head | Not started | Same machine, same documents, both engines |
 =======
-| 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (558 total) |
-| 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate 0.79×, systematic gap identified; `docs/benchmarks.md` + CI gate + pinned reference asset |
+| 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (559 total, including the erlang word-buffer boundary fixture) |
+| 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate 0.78×, systematic gap identified; `docs/benchmarks.md` + CI gate + pinned reference asset |
 >>>>>>> 481213e (Land roadmap Phase 2: the measured head-to-head vs the C++ reference (0.3.0))
 | 3 — Refined mode | Not started | Divergence ledger opens |
 | 4 — Property/fuzz engine | Not started | Stability + EOF-edge generators |

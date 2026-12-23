@@ -6,14 +6,14 @@ same machine?** No smoothing; the raw per-lexer table is below.
 
 ## Headline
 
-Aggregate over 571 cases / 130,968 bytes: reference
-**80.89 MB/s**, ours **64.2 MB/s** —
-ratio **0.794**. 5 wins, 13 ties,
-119 losses of 137 lexers. Two structural
+Aggregate over 572 cases / 131,542 bytes: reference
+**81.49 MB/s**, ours **63.51 MB/s** —
+ratio **0.779**. 4 wins, 13 ties,
+120 losses of 137 lexers. Two structural
 observations, both inputs to the Phase 6 performance programme:
 
-- The per-lexer ratios cluster tightly (0.10–2.03,
-  median 0.73): the gap is **systematic, not
+- The per-lexer ratios cluster tightly (0.10–2.06,
+  median 0.74): the gap is **systematic, not
   algorithmic** — a common cost driver across ports (dyn-dispatch and
   bounds-checked style plumbing in the runtime) rather than any lexer's
   logic. Fixing the common driver lifts the whole distribution at once;
@@ -22,9 +22,9 @@ observations, both inputs to the Phase 6 performance programme:
   ratios (`null`, `indent`) are reference fast paths that style whole
   documents through single `SetStyleFor` calls, where the fixed call
   cost dominates.
-- **Per-call cost** (median over the 170 documents under 100 bytes): ours 1070 ns vs reference 928 ns — a fixed overhead of roughly 142 ns per `lex` call, before any bytes flow. On 555 self-authored fixtures averaging ~230 bytes this overhead is a visible share of the ratio; on realistic documents it is noise.
+- **Per-call cost** (median over the 170 documents under 100 bytes): ours 1080 ns vs reference 908 ns — a fixed overhead of roughly 172 ns per `lex` call, before any bytes flow. On 555 self-authored fixtures averaging ~230 bytes this overhead is a visible share of the ratio; on realistic documents it is noise.
 
-- **Re-lex windows:** over 243 comparable cases, the median window costs 33.8% of a full pass for us and 31.2% for the reference — the incremental-processing behaviour is equivalent, so the gap is whole-document throughput, not restart machinery.
+- **Re-lex windows:** over 243 comparable cases, the median window costs 33.6% of a full pass for us and 32.0% for the reference — the incremental-processing behaviour is equivalent, so the gap is whole-document throughput, not restart machinery.
 
 ## Methodology
 
@@ -36,7 +36,7 @@ observations, both inputs to the Phase 6 performance programme:
   anything shipped.
 - **Machine.** Intel(R) Xeon(R) Processor, 2 cores (2026-12-23).
 - **Documents.** All committed differential fixtures plus the corpus bench
-  cases (571 compared, all selection):
+  cases (572 compared, all selection):
   every document is committed test data, byte-identical on both sides,
   with the same word lists and properties; `fold=1` is applied to every
   case so the fold metric exercises the real folder. The `@1m` tiled
@@ -68,164 +68,164 @@ observations, both inputs to the Phase 6 performance programme:
 
 | lexer | cases | bytes | ref MB/s | ours MB/s | lex ratio | fold ratio | verdict |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DMAP | 2 | 363 | 109.01 | 75.72 | 0.695 | 0.553 | loss |
-| DMIS | 2 | 260 | 78.6 | 75.72 | 0.963 | 0.727 | tie |
-| PL/M | 2 | 335 | 190.3 | 83.46 | 0.439 | 0.464 | loss |
-| SML | 2 | 523 | 102.42 | 75.59 | 0.738 | - | loss |
-| TACL | 2 | 279 | 159.51 | 106.1 | 0.665 | 0.642 | loss |
-| TAL | 2 | 309 | 131.72 | 98.13 | 0.745 | 0.509 | loss |
-| a68k | 2 | 525 | 101.76 | 73.38 | 0.721 | - | loss |
-| abaqus | 2 | 566 | 132.95 | 111.43 | 0.838 | 0.738 | loss |
-| abl | 3 | 1,237 | 84.19 | 67.9 | 0.807 | 0.58 | loss |
-| ada | 4 | 1,574 | 93.41 | 57.06 | 0.611 | - | loss |
-| apdl | 2 | 330 | 97.18 | 66.29 | 0.682 | 0.365 | loss |
-| as | 1 | 299 | 61.15 | 44.25 | 0.724 | 0.631 | loss |
-| asciidoc | 2 | 686 | 47.18 | 49.42 | 1.047 | - | tie |
-| asm | 4 | 899 | 86.88 | 61.66 | 0.71 | 0.57 | loss |
-| asn1 | 1 | 319 | 126.82 | 86.97 | 0.686 | - | loss |
-| asy | 2 | 427 | 88.95 | 71.91 | 0.808 | 0.656 | loss |
-| au3 | 3 | 682 | 36.45 | 28.38 | 0.779 | 0.863 | loss |
-| ave | 2 | 286 | 81.62 | 60.38 | 0.74 | 0.445 | loss |
-| avs | 2 | 392 | 91.55 | 65.05 | 0.711 | 0.661 | loss |
-| baan | 3 | 642 | 81.21 | 62.78 | 0.773 | 0.558 | loss |
-| bash | 17 | 4,173 | 76.53 | 73.48 | 0.96 | 0.604 | tie |
-| batch | 8 | 851 | 68.86 | 53.79 | 0.781 | - | loss |
-| blitzbasic | 1 | 243 | 59.79 | 55.16 | 0.923 | 1.053 | tie |
-| bullant | 2 | 386 | 142.17 | 88.19 | 0.62 | - | loss |
-| caml | 2 | 520 | 97.98 | 65.69 | 0.67 | - | loss |
-| cil | 2 | 401 | 111.64 | 79.75 | 0.714 | 0.672 | loss |
-| clarion | 2 | 546 | 99.41 | 68.22 | 0.686 | 0.605 | loss |
-| clarionnocase | 2 | 529 | 93.9 | 65.89 | 0.702 | 0.595 | loss |
-| cmake | 7 | 1,077 | 114.28 | 53.66 | 0.47 | 0.45 | loss |
-| coffeescript | 3 | 670 | 93.3 | 72.22 | 0.774 | 0.565 | loss |
-| conf | 1 | 426 | 186.34 | 121.83 | 0.654 | - | loss |
-| cpp | 42 | 8,824 | 53.05 | 49.0 | 0.924 | 0.559 | tie |
-| cppnocase | 4 | 280 | 37.89 | 39.31 | 1.038 | 0.558 | tie |
-| csound | 2 | 350 | 88.84 | 56.9 | 0.64 | 0.496 | loss |
-| css | 7 | 966 | 90.4 | 65.65 | 0.726 | 0.457 | loss |
-| d | 5 | 1,406 | 90.9 | 67.01 | 0.737 | 0.703 | loss |
-| dart | 4 | 906 | 99.92 | 77.5 | 0.776 | 0.608 | loss |
-| dataflex | 3 | 1,087 | 99.79 | 87.93 | 0.881 | 0.698 | loss |
-| diff | 4 | 747 | 730.14 | 350.93 | 0.481 | - | loss |
-| ecl | 4 | 854 | 54.45 | 49.69 | 0.913 | 0.683 | tie |
-| edifact | 3 | 270 | 202.32 | 153.13 | 0.757 | 0.409 | loss |
-| eiffel | 1 | 433 | 117.15 | 83.2 | 0.71 | 0.96 | loss |
-| eiffelkw | 1 | 186 | 57.13 | 71.53 | 1.252 | 0.706 | win |
-| erlang | 6 | 1,562 | 106.02 | 77.85 | 0.734 | 0.584 | loss |
-| errorlist | 4 | 5,123 | 341.0 | 163.36 | 0.479 | - | loss |
-| escript | 2 | 424 | 107.68 | 76.43 | 0.71 | 0.508 | loss |
-| escseq | 2 | 400 | 466.92 | 271.26 | 0.581 | - | loss |
-| f77 | 2 | 406 | 83.02 | 58.25 | 0.702 | 0.592 | loss |
-| fcST | 2 | 480 | 91.47 | 71.41 | 0.781 | 0.749 | loss |
-| flagship | 3 | 523 | 63.1 | 60.32 | 0.956 | 0.363 | tie |
-| forth | 1 | 291 | 94.93 | 66.36 | 0.699 | - | loss |
-| fortran | 4 | 2,109 | 85.19 | 63.66 | 0.747 | 0.801 | loss |
-| freebasic | 2 | 579 | 38.56 | 59.02 | 1.531 | 1.474 | win |
-| fsharp | 4 | 936 | 70.27 | 58.62 | 0.834 | 0.764 | loss |
-| gap | 2 | 489 | 102.88 | 62.48 | 0.607 | 0.514 | loss |
-| gdscript | 4 | 1,244 | 93.21 | 68.16 | 0.731 | 0.898 | loss |
-| gui4cli | 2 | 336 | 129.41 | 96.12 | 0.743 | 0.43 | loss |
-| haskell | 3 | 1,215 | 89.21 | 70.54 | 0.791 | 0.736 | loss |
-| hollywood | 3 | 521 | 98.11 | 81.3 | 0.829 | 0.726 | loss |
-| hypertext | 27 | 5,208 | 47.63 | 41.19 | 0.865 | - | loss |
-| ihex | 2 | 291 | 84.54 | 53.19 | 0.629 | 0.588 | loss |
-| indent | 1 | 91 | 5390.33 | 568.7 | 0.106 | 0.316 | loss |
-| inno | 4 | 1,205 | 130.39 | 86.11 | 0.66 | 0.506 | loss |
-| json | 13 | 826 | 80.53 | 59.74 | 0.742 | 0.447 | loss |
-| julia | 5 | 1,189 | 87.84 | 68.94 | 0.785 | 0.656 | loss |
-| kix | 1 | 218 | 121.51 | 84.66 | 0.697 | - | loss |
-| kvirc | 3 | 674 | 122.23 | 85.96 | 0.703 | 0.55 | loss |
-| latex | 3 | 1,018 | 178.31 | 116.01 | 0.651 | 0.782 | loss |
-| lisp | 2 | 532 | 144.97 | 81.76 | 0.564 | 0.454 | loss |
-| literatehaskell | 3 | 614 | 103.34 | 73.52 | 0.711 | 0.685 | loss |
-| lot | 2 | 306 | 192.19 | 209.7 | 1.091 | 0.517 | tie |
-| lout | 2 | 271 | 99.16 | 60.15 | 0.607 | 0.452 | loss |
-| lua | 7 | 679 | 62.37 | 48.4 | 0.776 | 0.588 | loss |
-| magiksf | 3 | 740 | 135.52 | 91.83 | 0.678 | 0.827 | loss |
-| makefile | 3 | 270 | 226.15 | 143.36 | 0.634 | - | loss |
-| markdown | 8 | 1,159 | 94.58 | 74.63 | 0.789 | - | loss |
-| matlab | 3 | 863 | 74.53 | 58.84 | 0.789 | 0.46 | loss |
-| maxima | 1 | 256 | 221.72 | 115.88 | 0.523 | - | loss |
-| metapost | 2 | 321 | 91.26 | 65.52 | 0.718 | 0.427 | loss |
-| mmixal | 1 | 236 | 116.16 | 82.74 | 0.712 | - | loss |
-| modula | 4 | 645 | 38.45 | 78.14 | 2.032 | 0.545 | win |
-| mssql | 3 | 853 | 83.5 | 58.93 | 0.706 | 0.486 | loss |
-| mysql | 3 | 1,624 | 77.44 | 66.11 | 0.854 | 0.798 | loss |
-| nim | 4 | 1,022 | 100.89 | 76.0 | 0.753 | 0.726 | loss |
-| nimrod | 3 | 411 | 239.0 | 116.98 | 0.489 | 0.727 | loss |
-| nix | 4 | 857 | 103.72 | 65.44 | 0.631 | 0.633 | loss |
-| nncrontab | 1 | 207 | 178.81 | 145.54 | 0.814 | - | loss |
-| nsis | 6 | 1,408 | 89.29 | 60.16 | 0.674 | 0.606 | loss |
-| null | 1 | 64 | 3838.69 | 374.22 | 0.097 | - | loss |
-| octave | 1 | 107 | 80.12 | 57.93 | 0.723 | 0.552 | loss |
-| opal | 2 | 323 | 238.44 | 148.68 | 0.624 | - | loss |
-| oscript | 2 | 1,014 | 90.31 | 71.39 | 0.791 | 0.64 | loss |
-| pascal | 8 | 1,391 | 83.23 | 53.64 | 0.644 | 0.658 | loss |
-| perl | 17 | 11,933 | 74.1 | 63.84 | 0.862 | 0.877 | loss |
-| phpscript | 2 | 105 | 30.77 | 34.32 | 1.116 | - | win |
-| po | 2 | 356 | 121.83 | 90.13 | 0.74 | 0.382 | loss |
-| pov | 2 | 879 | 105.67 | 82.52 | 0.781 | 0.636 | loss |
-| powerbasic | 2 | 563 | 102.91 | 82.44 | 0.801 | 0.546 | loss |
-| powerpro | 2 | 604 | 30.53 | 33.09 | 1.084 | 0.843 | tie |
-| powershell | 6 | 714 | 78.49 | 83.83 | 1.068 | 0.681 | tie |
-| props | 3 | 224 | 399.97 | 191.95 | 0.48 | 0.471 | loss |
-| ps | 7 | 1,094 | 104.31 | 64.6 | 0.619 | 0.528 | loss |
-| purebasic | 1 | 295 | 69.66 | 69.84 | 1.002 | 1.1 | tie |
-| python | 24 | 2,302 | 61.89 | 45.62 | 0.737 | 0.761 | loss |
-| r | 7 | 1,322 | 101.38 | 67.2 | 0.663 | 0.521 | loss |
-| raku | 6 | 2,791 | 31.58 | 29.45 | 0.933 | 0.691 | tie |
-| rebol | 3 | 726 | 86.77 | 57.29 | 0.66 | 0.625 | loss |
-| registry | 2 | 574 | 112.05 | 82.84 | 0.739 | 0.476 | loss |
-| ruby | 7 | 1,918 | 103.94 | 63.6 | 0.612 | 0.613 | loss |
-| rust | 12 | 2,635 | 92.7 | 71.01 | 0.766 | 0.614 | loss |
-| sas | 2 | 408 | 81.63 | 62.84 | 0.77 | 0.462 | loss |
-| scriptol | 3 | 693 | 163.3 | 94.95 | 0.581 | 0.521 | loss |
-| sinex | 2 | 418 | 131.99 | 98.53 | 0.747 | 0.349 | loss |
-| smalltalk | 3 | 598 | 129.75 | 80.68 | 0.622 | - | loss |
-| sorcins | 1 | 111 | 110.64 | 77.69 | 0.702 | - | loss |
-| specman | 2 | 616 | 101.52 | 78.1 | 0.769 | 0.631 | loss |
-| spice | 1 | 229 | 95.4 | 56.02 | 0.587 | - | loss |
-| sql | 11 | 2,049 | 108.11 | 85.04 | 0.787 | 0.745 | loss |
-| srec | 1 | 177 | 79.55 | 47.84 | 0.601 | - | loss |
-| stata | 2 | 431 | 97.99 | 75.37 | 0.769 | 0.448 | loss |
-| tads3 | 4 | 1,384 | 119.63 | 98.61 | 0.824 | 0.57 | loss |
-| tcl | 2 | 509 | 73.23 | 56.43 | 0.771 | - | loss |
-| tcmd | 5 | 1,325 | 103.14 | 85.9 | 0.833 | 0.466 | loss |
-| tehex | 1 | 114 | 101.35 | 63.69 | 0.628 | - | loss |
-| tex | 8 | 860 | 92.25 | 72.2 | 0.783 | 1.046 | loss |
-| toml | 15 | 1,409 | 105.79 | 76.49 | 0.723 | - | loss |
-| troff | 4 | 1,254 | 126.52 | 79.16 | 0.626 | 0.602 | loss |
-| txt2tags | 3 | 818 | 96.04 | 73.11 | 0.761 | - | loss |
-| vb | 7 | 1,124 | 108.07 | 79.55 | 0.736 | 0.452 | loss |
-| vbscript | 1 | 91 | 93.82 | 65.02 | 0.693 | 0.431 | loss |
-| verilog | 5 | 1,329 | 76.28 | 54.76 | 0.718 | 0.713 | loss |
-| vhdl | 3 | 1,149 | 90.82 | 66.0 | 0.727 | 0.502 | loss |
-| visualprolog | 4 | 837 | 51.65 | 39.77 | 0.77 | 0.575 | loss |
-| x12 | 2 | 486 | 68.88 | 30.31 | 0.44 | 0.414 | loss |
-| xml | 5 | 351 | 32.37 | 39.4 | 1.217 | - | win |
-| yaml | 7 | 845 | 306.72 | 158.76 | 0.518 | 0.637 | loss |
-| zig | 3 | 1,091 | 101.76 | 82.46 | 0.81 | 0.745 | loss |
+| DMAP | 2 | 363 | 104.15 | 77.33 | 0.742 | 0.547 | loss |
+| DMIS | 2 | 260 | 78.7 | 76.74 | 0.975 | 0.734 | tie |
+| PL/M | 2 | 335 | 192.93 | 83.16 | 0.431 | 0.493 | loss |
+| SML | 2 | 523 | 102.55 | 75.63 | 0.737 | - | loss |
+| TACL | 2 | 279 | 162.5 | 107.15 | 0.659 | 0.621 | loss |
+| TAL | 2 | 309 | 135.48 | 97.3 | 0.718 | 0.505 | loss |
+| a68k | 2 | 525 | 103.26 | 73.93 | 0.716 | - | loss |
+| abaqus | 2 | 566 | 133.83 | 112.09 | 0.838 | 0.66 | loss |
+| abl | 3 | 1,237 | 85.65 | 68.98 | 0.805 | 0.563 | loss |
+| ada | 4 | 1,574 | 93.28 | 57.52 | 0.617 | - | loss |
+| apdl | 2 | 330 | 97.11 | 67.05 | 0.69 | 0.359 | loss |
+| as | 1 | 299 | 63.71 | 44.62 | 0.7 | 0.623 | loss |
+| asciidoc | 2 | 686 | 47.78 | 50.2 | 1.051 | - | tie |
+| asm | 4 | 899 | 87.16 | 62.22 | 0.714 | 0.576 | loss |
+| asn1 | 1 | 319 | 124.47 | 90.22 | 0.725 | - | loss |
+| asy | 2 | 427 | 89.47 | 73.6 | 0.823 | 0.664 | loss |
+| au3 | 3 | 682 | 36.02 | 21.69 | 0.602 | 0.893 | loss |
+| ave | 2 | 286 | 80.67 | 61.1 | 0.757 | 0.468 | loss |
+| avs | 2 | 392 | 91.2 | 65.97 | 0.723 | 0.633 | loss |
+| baan | 3 | 642 | 80.59 | 65.68 | 0.815 | 0.551 | loss |
+| bash | 17 | 4,173 | 77.67 | 72.32 | 0.931 | 0.61 | tie |
+| batch | 8 | 851 | 69.08 | 53.51 | 0.775 | - | loss |
+| blitzbasic | 1 | 243 | 60.35 | 55.65 | 0.922 | 0.935 | tie |
+| bullant | 2 | 386 | 140.66 | 86.84 | 0.617 | - | loss |
+| caml | 2 | 520 | 102.14 | 65.18 | 0.638 | - | loss |
+| cil | 2 | 401 | 111.41 | 79.67 | 0.715 | 0.647 | loss |
+| clarion | 2 | 546 | 98.47 | 66.44 | 0.675 | 0.588 | loss |
+| clarionnocase | 2 | 529 | 94.01 | 64.45 | 0.686 | 0.619 | loss |
+| cmake | 7 | 1,077 | 114.69 | 54.46 | 0.475 | 0.435 | loss |
+| coffeescript | 3 | 670 | 94.39 | 72.9 | 0.772 | 0.558 | loss |
+| conf | 1 | 426 | 188.19 | 123.04 | 0.654 | - | loss |
+| cpp | 42 | 8,824 | 54.53 | 49.15 | 0.901 | 0.537 | tie |
+| cppnocase | 4 | 280 | 38.21 | 39.36 | 1.03 | 0.543 | tie |
+| csound | 2 | 350 | 88.41 | 57.31 | 0.648 | 0.5 | loss |
+| css | 7 | 966 | 90.12 | 67.23 | 0.746 | 0.466 | loss |
+| d | 5 | 1,406 | 104.45 | 67.39 | 0.645 | 0.639 | loss |
+| dart | 4 | 906 | 100.9 | 77.7 | 0.77 | 0.612 | loss |
+| dataflex | 3 | 1,087 | 99.66 | 87.72 | 0.88 | 0.697 | loss |
+| diff | 4 | 747 | 729.76 | 292.74 | 0.401 | - | loss |
+| ecl | 4 | 854 | 54.71 | 50.29 | 0.919 | 0.666 | tie |
+| edifact | 3 | 270 | 204.05 | 145.33 | 0.712 | 0.402 | loss |
+| eiffel | 1 | 433 | 112.18 | 82.76 | 0.738 | 0.511 | loss |
+| eiffelkw | 1 | 186 | 103.2 | 71.29 | 0.691 | 0.494 | loss |
+| erlang | 7 | 2,136 | 110.34 | 81.46 | 0.738 | 0.565 | loss |
+| errorlist | 4 | 5,123 | 340.17 | 161.8 | 0.476 | - | loss |
+| escript | 2 | 424 | 107.81 | 76.5 | 0.71 | 0.498 | loss |
+| escseq | 2 | 400 | 467.77 | 269.9 | 0.577 | - | loss |
+| f77 | 2 | 406 | 83.41 | 59.48 | 0.713 | 0.61 | loss |
+| fcST | 2 | 480 | 91.53 | 73.49 | 0.803 | 0.739 | loss |
+| flagship | 3 | 523 | 61.99 | 61.01 | 0.984 | 0.393 | tie |
+| forth | 1 | 291 | 96.83 | 66.09 | 0.683 | - | loss |
+| fortran | 4 | 2,109 | 85.67 | 64.04 | 0.748 | 0.66 | loss |
+| freebasic | 2 | 579 | 65.9 | 59.56 | 0.904 | 1.566 | tie |
+| fsharp | 4 | 936 | 69.88 | 59.39 | 0.85 | 0.782 | loss |
+| gap | 2 | 489 | 100.63 | 65.12 | 0.647 | 0.527 | loss |
+| gdscript | 4 | 1,244 | 93.34 | 68.52 | 0.734 | 0.903 | loss |
+| gui4cli | 2 | 336 | 128.52 | 97.28 | 0.757 | 0.457 | loss |
+| haskell | 3 | 1,215 | 89.64 | 72.06 | 0.804 | 0.753 | loss |
+| hollywood | 3 | 521 | 97.11 | 81.72 | 0.841 | 0.735 | loss |
+| hypertext | 27 | 5,208 | 47.29 | 41.4 | 0.876 | - | loss |
+| ihex | 2 | 291 | 83.29 | 53.98 | 0.648 | 0.6 | loss |
+| indent | 1 | 91 | 5424.02 | 572.08 | 0.105 | 0.323 | loss |
+| inno | 4 | 1,205 | 133.43 | 86.07 | 0.645 | 0.504 | loss |
+| json | 13 | 826 | 75.51 | 62.24 | 0.824 | 0.465 | loss |
+| julia | 5 | 1,189 | 87.73 | 67.43 | 0.769 | 0.649 | loss |
+| kix | 1 | 218 | 120.93 | 84.25 | 0.697 | - | loss |
+| kvirc | 3 | 674 | 122.22 | 88.63 | 0.725 | 0.547 | loss |
+| latex | 3 | 1,018 | 176.9 | 117.1 | 0.662 | 0.816 | loss |
+| lisp | 2 | 532 | 147.58 | 82.81 | 0.561 | 0.454 | loss |
+| literatehaskell | 3 | 614 | 102.55 | 74.12 | 0.723 | 0.694 | loss |
+| lot | 2 | 306 | 193.26 | 211.36 | 1.094 | 0.524 | tie |
+| lout | 2 | 271 | 97.9 | 59.06 | 0.603 | 0.445 | loss |
+| lua | 7 | 679 | 56.06 | 49.11 | 0.876 | 0.668 | loss |
+| magiksf | 3 | 740 | 128.23 | 88.82 | 0.693 | 0.809 | loss |
+| makefile | 3 | 270 | 224.84 | 143.91 | 0.64 | - | loss |
+| markdown | 8 | 1,159 | 94.89 | 74.99 | 0.79 | - | loss |
+| matlab | 3 | 863 | 73.36 | 58.93 | 0.803 | 0.644 | loss |
+| maxima | 1 | 256 | 221.89 | 118.54 | 0.534 | - | loss |
+| metapost | 2 | 321 | 89.22 | 64.54 | 0.723 | 0.414 | loss |
+| mmixal | 1 | 236 | 116.54 | 81.01 | 0.695 | - | loss |
+| modula | 4 | 645 | 38.09 | 78.6 | 2.064 | 0.554 | win |
+| mssql | 3 | 853 | 79.73 | 58.69 | 0.736 | 0.547 | loss |
+| mysql | 3 | 1,624 | 50.56 | 65.99 | 1.305 | 1.327 | win |
+| nim | 4 | 1,022 | 100.28 | 75.96 | 0.757 | 0.742 | loss |
+| nimrod | 3 | 411 | 195.25 | 117.64 | 0.603 | 0.88 | loss |
+| nix | 4 | 857 | 103.51 | 67.29 | 0.65 | 0.63 | loss |
+| nncrontab | 1 | 207 | 177.53 | 141.51 | 0.797 | - | loss |
+| nsis | 6 | 1,408 | 89.23 | 60.31 | 0.676 | 0.61 | loss |
+| null | 1 | 64 | 3814.7 | 398.4 | 0.104 | - | loss |
+| octave | 1 | 107 | 81.03 | 58.23 | 0.719 | 0.563 | loss |
+| opal | 2 | 323 | 138.84 | 150.8 | 1.086 | - | tie |
+| oscript | 2 | 1,014 | 90.64 | 72.51 | 0.8 | 0.637 | loss |
+| pascal | 8 | 1,391 | 83.62 | 70.72 | 0.846 | 0.833 | loss |
+| perl | 17 | 11,933 | 77.56 | 61.53 | 0.793 | 0.865 | loss |
+| phpscript | 2 | 105 | 25.46 | 34.67 | 1.362 | - | win |
+| po | 2 | 356 | 125.7 | 92.41 | 0.735 | 0.384 | loss |
+| pov | 2 | 879 | 105.73 | 85.07 | 0.805 | 0.636 | loss |
+| powerbasic | 2 | 563 | 102.91 | 82.49 | 0.802 | 0.599 | loss |
+| powerpro | 2 | 604 | 26.28 | 34.37 | 1.308 | 0.814 | win |
+| powershell | 6 | 714 | 109.66 | 83.3 | 0.76 | 0.529 | loss |
+| props | 3 | 224 | 404.21 | 197.32 | 0.488 | 0.481 | loss |
+| ps | 7 | 1,094 | 104.2 | 64.51 | 0.619 | 0.524 | loss |
+| purebasic | 1 | 295 | 71.79 | 69.83 | 0.973 | 1.117 | tie |
+| python | 24 | 2,302 | 62.55 | 44.47 | 0.711 | 0.721 | loss |
+| r | 7 | 1,322 | 100.78 | 67.9 | 0.674 | 0.524 | loss |
+| raku | 6 | 2,791 | 31.56 | 23.96 | 0.759 | 0.67 | loss |
+| rebol | 3 | 726 | 86.26 | 57.05 | 0.661 | 0.626 | loss |
+| registry | 2 | 574 | 111.74 | 85.88 | 0.769 | 0.481 | loss |
+| ruby | 7 | 1,918 | 104.64 | 55.56 | 0.531 | 0.549 | loss |
+| rust | 12 | 2,635 | 92.99 | 70.48 | 0.758 | 0.603 | loss |
+| sas | 2 | 408 | 82.18 | 63.96 | 0.778 | 0.494 | loss |
+| scriptol | 3 | 693 | 163.18 | 97.39 | 0.597 | 0.525 | loss |
+| sinex | 2 | 418 | 132.94 | 100.36 | 0.755 | 0.361 | loss |
+| smalltalk | 3 | 598 | 132.66 | 81.64 | 0.615 | - | loss |
+| sorcins | 1 | 111 | 109.78 | 81.23 | 0.74 | - | loss |
+| specman | 2 | 616 | 99.52 | 79.5 | 0.799 | 0.655 | loss |
+| spice | 1 | 229 | 96.75 | 58.61 | 0.606 | - | loss |
+| sql | 11 | 2,049 | 109.79 | 86.53 | 0.788 | 0.733 | loss |
+| srec | 1 | 177 | 79.41 | 48.77 | 0.614 | - | loss |
+| stata | 2 | 431 | 95.86 | 78.1 | 0.815 | 0.501 | loss |
+| tads3 | 4 | 1,384 | 120.34 | 84.13 | 0.699 | 0.466 | loss |
+| tcl | 2 | 509 | 73.41 | 57.41 | 0.782 | - | loss |
+| tcmd | 5 | 1,325 | 103.86 | 86.74 | 0.835 | 0.436 | loss |
+| tehex | 1 | 114 | 101.33 | 65.0 | 0.641 | - | loss |
+| tex | 8 | 860 | 91.63 | 74.59 | 0.814 | 1.058 | loss |
+| toml | 15 | 1,409 | 105.79 | 79.65 | 0.753 | - | loss |
+| troff | 4 | 1,254 | 126.17 | 85.69 | 0.679 | 0.643 | loss |
+| txt2tags | 3 | 818 | 97.15 | 77.16 | 0.794 | - | loss |
+| vb | 7 | 1,124 | 109.45 | 81.11 | 0.741 | 0.467 | loss |
+| vbscript | 1 | 91 | 93.36 | 65.37 | 0.7 | 0.456 | loss |
+| verilog | 5 | 1,329 | 76.5 | 55.24 | 0.722 | 0.726 | loss |
+| vhdl | 3 | 1,149 | 90.6 | 67.51 | 0.745 | 0.495 | loss |
+| visualprolog | 4 | 837 | 51.98 | 40.55 | 0.78 | 0.584 | loss |
+| x12 | 2 | 486 | 69.28 | 30.46 | 0.44 | 0.418 | loss |
+| xml | 5 | 351 | 42.76 | 40.31 | 0.943 | - | tie |
+| yaml | 7 | 845 | 308.24 | 163.75 | 0.531 | 0.684 | loss |
+| zig | 3 | 1,091 | 104.21 | 83.87 | 0.805 | 0.762 | loss |
 
 ## The ten biggest byte-weighted losses (Phase 6 priority order)
 
 | lexer | bytes | ratio | ref → ours MB/s |
 | --- | --- | --- | --- |
-| perl | 11,933 | 0.862 | 74.1 → 63.84 |
-| hypertext | 5,208 | 0.865 | 47.63 → 41.19 |
-| errorlist | 5,123 | 0.479 | 341.0 → 163.36 |
-| rust | 2,635 | 0.766 | 92.7 → 71.01 |
-| python | 2,302 | 0.737 | 61.89 → 45.62 |
-| fortran | 2,109 | 0.747 | 85.19 → 63.66 |
-| sql | 2,049 | 0.787 | 108.11 → 85.04 |
-| ruby | 1,918 | 0.612 | 103.94 → 63.6 |
-| mysql | 1,624 | 0.854 | 77.44 → 66.11 |
-| ada | 1,574 | 0.611 | 93.41 → 57.06 |
+| perl | 11,933 | 0.793 | 77.56 → 61.53 |
+| hypertext | 5,208 | 0.876 | 47.29 → 41.4 |
+| errorlist | 5,123 | 0.476 | 340.17 → 161.8 |
+| raku | 2,791 | 0.759 | 31.56 → 23.96 |
+| rust | 2,635 | 0.758 | 92.99 → 70.48 |
+| python | 2,302 | 0.711 | 62.55 → 44.47 |
+| erlang | 2,136 | 0.738 | 110.34 → 81.46 |
+| fortran | 2,109 | 0.748 | 85.67 → 64.04 |
+| sql | 2,049 | 0.788 | 109.79 → 86.53 |
+| ruby | 1,918 | 0.531 | 104.64 → 55.56 |
 
 ## Reading the table
 
-- **Wins (5):** eiffelkw, freebasic, modula, phpscript, xml.
-- **Ties (13):** DMIS, asciidoc, bash, blitzbasic, cpp, cppnocase, ecl, flagship, lot, powerpro, powershell, purebasic, raku.
-- **Losses (119):** every other lexer — the full list is the
+- **Wins (4):** modula, mysql, phpscript, powerpro.
+- **Ties (13):** DMIS, asciidoc, bash, blitzbasic, cpp, cppnocase, ecl, flagship, freebasic, lot, opal, purebasic, xml.
+- **Losses (120):** every other lexer — the full list is the
   table and `bench/head-to-head.json`; the ten with the largest
   byte-weighted impact are above.
 

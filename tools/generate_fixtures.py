@@ -4808,6 +4808,22 @@ FIXTURES = [
      b"-define(LOG(X), io:format(\"~p~n\", [X])).\n"
      b"-endif.\n"),
 
+    # Word-buffer boundary: the reference truncates collected words at
+    # 100 bytes (char cur[100], LexErlang.cxx); this document's
+    # identifiers exceed it, pinning the observable behaviour.
+    ("erlang", "word_buffer_boundary",
+     [ERL_KW, ERL_BIFS, ERL_PREPROC, ERL_MODATT], "-",
+     b"module(longword).\n"
+     b"\n"
+     b"f() ->\n"
+     b"    " + b"V" * 120 + b" = 1,\n"
+     b"    case " + b"V" * 120 + b" of\n"
+     b"        1 -> ok;\n"
+     b"        _ -> {error, " + b"V" * 120 + b"}\n"
+     b"    end.\n"
+     b"\n"
+     b"    " + b"A" * 103 + b"ok = 2.\n"),
+
     ("erlang", "atoms_nodes_records_macros",
      [ERL_KW, "-", "-", "-"], "-",
      b"plain_atom and 'quoted atom' here\n"
