@@ -342,7 +342,7 @@ impl SbcsGroupProber {
     /// form is the test/oracle baseline.
     #[cfg(test)]
     pub(crate) fn new() -> Self {
-        SbcsGroupProber::new_filtered(&[true; crate::encoding::N_ENCODINGS])
+        SbcsGroupProber::new_filtered(&[true; crate::encoding::N_ENCODINGS], false)
     }
 
     /// Constructs the group with the hint filter resolved per entry:
@@ -356,13 +356,23 @@ impl SbcsGroupProber {
     /// (WINDOWS-1255 logical, ISO-8859-8 visual) is allowed — the
     /// name is decided by content at finish time, and the answer-level
     /// filter then drops a landing-on-denied name.
-    pub(crate) fn new_filtered(allowed: &[bool; crate::encoding::N_ENCODINGS]) -> Self {
+    ///
+    /// `full_breadth` appends the six Phase-4 first-party models
+    /// (KOI8-U Ukrainian, windows-874 Thai, ISO-8859-14 Welsh and the
+    /// mac-roman French/German/Italian models) after the reference's
+    /// 122 entries: the reference order — and therefore compat's
+    /// equal-confidence tie order — is untouched. Modern mode always
+    /// runs them; compat only in `full-breadth` feature builds.
+    pub(crate) fn new_filtered(
+        allowed: &[bool; crate::encoding::N_ENCODINGS],
+        full_breadth: bool,
+    ) -> Self {
         let allows_name = |name: &str| {
             crate::Encoding::from_name(name)
                 .map(|e| allowed[e as usize])
                 .unwrap_or(true)
         };
-        let mut entries: Vec<GroupEntry> = Vec::with_capacity(122);
+        let mut entries: Vec<GroupEntry> = Vec::with_capacity(if full_breadth { 128 } else { 122 });
 
         // Prober order is upstream's `nsSBCSGroupProber` constructor order
         // exactly; the fallback best guess is entry 0 (windows-1251
@@ -549,7 +559,29 @@ impl SbcsGroupProber {
         entries.push(model!(&GEORGIAN_ACADEMY_GEORGIAN_MODEL));
         entries.push(model!(&GEORGIAN_PS_GEORGIAN_MODEL));
 
-        assert_eq!(entries.len(), 122, "upstream SBCS prober count");
+        // Phase-4 first-party models (tools/gen-lang-model.py): the
+        // reference's 122 entries keep their exact order above; these
+        // six append after them, so the compat contract (ordering,
+        // best-guess fallback, tie order) is untouched by default and
+        // only grows when the breadth is on.
+        if full_breadth {
+            use crate::data::new_models::{
+                ISO_8859_14_WELSH_MODEL, KOI8_U_UKRAINIAN_MODEL, MAC_ROMAN_FRENCH_MODEL,
+                MAC_ROMAN_GERMAN_MODEL, MAC_ROMAN_ITALIAN_MODEL, WINDOWS_874_THAI_MODEL,
+            };
+            entries.push(model!(&KOI8_U_UKRAINIAN_MODEL));
+            entries.push(model!(&WINDOWS_874_THAI_MODEL));
+            entries.push(model!(&ISO_8859_14_WELSH_MODEL));
+            entries.push(model!(&MAC_ROMAN_FRENCH_MODEL));
+            entries.push(model!(&MAC_ROMAN_GERMAN_MODEL));
+            entries.push(model!(&MAC_ROMAN_ITALIAN_MODEL));
+        }
+
+        assert_eq!(
+            entries.len(),
+            if full_breadth { 128 } else { 122 },
+            "SBCS prober count (reference 122 + breadth models)"
+        );
 
         // Resolve the hint filter per entry: the Hebrew cluster
         // (Hebrew prober + the windows-1255 pair) runs when either of
@@ -927,7 +959,7 @@ mod tests {
 
         let mut mask = [true; crate::encoding::N_ENCODINGS];
         mask[crate::Encoding::Koi8R as usize] = false;
-        let mut g2 = SbcsGroupProber::new_filtered(&mask);
+        let mut g2 = SbcsGroupProber::new_filtered(&mask, false);
         // Entry 1 is the KOI8-R model in the constructor order above.
         assert!(!g2.is_active[1], "the KOI8-R entry must start inactive");
         g2.handle_data(&data);
@@ -953,7 +985,7 @@ mod tests {
         // (it can still answer ISO-8859-8); denying both kills it.
         let mut one = [true; crate::encoding::N_ENCODINGS];
         one[crate::Encoding::Windows1255 as usize] = false;
-        let g = SbcsGroupProber::new_filtered(&one);
+        let g = SbcsGroupProber::new_filtered(&one, false);
         // The Hebrew prober slot (11) and its windows-1255 pair (12/13)
         // stay active:
         assert!(g.is_active[11] && g.is_active[12] && g.is_active[13]);
@@ -961,7 +993,7 @@ mod tests {
         let mut both = [true; crate::encoding::N_ENCODINGS];
         both[crate::Encoding::Windows1255 as usize] = false;
         both[crate::Encoding::Iso8859_8 as usize] = false;
-        let g2 = SbcsGroupProber::new_filtered(&both);
+        let g2 = SbcsGroupProber::new_filtered(&both, false);
         assert!(!g2.is_active[11] && !g2.is_active[12] && !g2.is_active[13]);
         // IBM-862 logical/visual (14/15) are independent of the pair:
         assert!(g2.is_active[14] && g2.is_active[15]);

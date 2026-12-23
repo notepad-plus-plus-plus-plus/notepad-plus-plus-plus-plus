@@ -111,6 +111,13 @@ pub(crate) struct UniversalDetector {
     /// Region encoding priors (Modern-mode ranking multipliers),
     /// static profile data. Empty for compat/unhinted detectors.
     encoding_weights: &'static [(Encoding, f32)],
+    /// Whether the Phase-4 breadth models run: the KOI8-U, mac-roman,
+    /// windows-874 and ISO-8859-14 single-byte models and the eight new
+    /// Unicode language models. Modern mode always runs them; compat
+    /// mode runs them only in `full-breadth` feature builds, keeping
+    /// the default compat pipeline bit-exact with the reference.
+    /// Configuration, not state: it survives resets.
+    full_breadth: bool,
     /// Modern-mode state (`None` = compat mode, bit-exact reference
     /// behaviour only).
     modern: Option<ModernState>,
@@ -135,6 +142,7 @@ impl UniversalDetector {
             bomless_utf16_32: false,
             allowed: [true; N_ENCODINGS],
             encoding_weights: &[],
+            full_breadth: cfg!(feature = "full-breadth"),
             modern: None,
             mbcs_group: None,
             sbcs_group: None,
@@ -146,6 +154,9 @@ impl UniversalDetector {
     pub(crate) fn modern() -> Self {
         let mut d = UniversalDetector::new();
         d.modern = Some(ModernState::new());
+        // Modern mode is not bit-exact-pinned: the Phase-4 breadth
+        // models always run there, feature or not.
+        d.full_breadth = true;
         d
     }
 
@@ -368,11 +379,11 @@ impl UniversalDetector {
         self.esc_prober = None;
         if self.mbcs_group.is_none() {
             let mask = self.allowed;
-            self.mbcs_group = Some(MbcsGroupProber::new_filtered(&mask));
+            self.mbcs_group = Some(MbcsGroupProber::new_filtered(&mask, self.full_breadth));
         }
         if self.sbcs_group.is_none() {
             let mask = self.allowed;
-            self.sbcs_group = Some(SbcsGroupProber::new_filtered(&mask));
+            self.sbcs_group = Some(SbcsGroupProber::new_filtered(&mask, self.full_breadth));
         }
         // The generic Latin-1 prober stays disabled, exactly like
         // upstream.

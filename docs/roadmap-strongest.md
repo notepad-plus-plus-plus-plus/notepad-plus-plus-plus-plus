@@ -121,7 +121,7 @@ the pinned revision) covers that behaviour.
 | `uchardet.{h,cpp}` — public C API (12 symbols), `HandleUniversalDetector` candidate collection, language weighting | `crates/encode-detect/src/lib.rs` (`Detector`, candidates, weights) + `crates/encode-detect-ffi` + `encode-detect-capi` + `uchardet-compat` | Ported and exceeded: Rust API, `textdetect_*` C API, and the drop-in `uchardet_*` compatibility library, all from one engine; parity verified at the ABI level |
 | CLI `src/tools/uchardet.cpp` (`-l/--language`, default-language `06029ec`) | `src/bin/encode-detect.rs` | Equivalent plus extensions (`--verbose`, `--weight`, `--chunk-size`) |
 | `test/` — per-language corpus test (one file per encoding, ~60 files) | `crates/encode-detect/tests/corpus/` — 158 files across 41 languages + independent accuracy suite + incremental/property/regression suites | Exceeded (corpus is larger; provenance recorded in `tests/CORPUS-PROVENANCE.md`) |
-| `script/` — `BuildLangModel.py`, `charsets/`, `langs/`, logs — the model-generation pipeline | not in the repository (generation tooling lives outside; see `src/data/README.md`) | **Gap** — EncodeDetect has no first-party model-generation pipeline yet; Phase 4 builds one (never a copy of upstream's generator output) |
+| `script/` — `BuildLangModel.py`, `charsets/`, `langs/`, logs — the model-generation pipeline | `tools/gen-lang-model.py` + `tools/fetch-corpus.py` (committed, reproducible) | **Closed (Phase 4, v0.5.0)** — the first-party pipeline builds models from licence-clean Wikipedia text with recorded provenance; never reads or copies upstream generated matrices |
 | CMake/meson packaging | Cargo workspace + `CMakeLists.txt` + `cmake/` config/pc templates | Equivalent, CI-verified on Linux and Windows |
 | `AUTHORS`, `COPYING` | `THIRD-PARTY-NOTICES.md`, `LICENSE-MPL-1.1`, `LICENSE-MIT`, `LICENSE-APACHE` | Exceeded: full provenance record |
 
@@ -317,13 +317,16 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable (role).
 | Licences | (MIT OR Apache-2.0) engine + MPL-1.1 data | MPL-1.1/GPL/LGPL | Apache-2.0 OR MIT | (Apache-2.0 OR MIT) AND BSD-3-Clause |
 | Maintenance (observed) | active (this project) | slow (last 2025-08) | passive | active (2026-11) |
 
-Coverage unions (detection side): 50 distinct encoding names reportable by
-EncodeDetect today (35 single-byte + 7 multi-byte + 4 escape + ASCII/UTF-8/16/32
+Coverage unions (detection side): 54 distinct encoding names reportable by
+EncodeDetect today (39 single-byte + 7 multi-byte + 4 escape + ASCII/UTF-8/16/32
 shortcuts), of which chardetng can report ~26 and no detector besides ours
 covers EUC-TW, Johab, ISO-2022-CN/-KR, HZ-GB-2312, VISCII, Georgian or the
-IBM code pages. Encodings that exist in the field but not in ours today:
-KOI8-U, macintosh (mac-roman), windows-874 (as canonical Thai name; our
-TIS-620/ISO-8859-11 models cover the bytes), ISO-8859-14 (Phase 4).
+IBM code pages. The Phase-4 additions (KOI8-U, macintosh/mac-roman,
+windows-874 and ISO-8859-14, v0.5.0) close the union gap with the
+references: every encoding the field can name is now detectable, and
+the UTF-8 language report grew from 38 to 46 models (Armenian,
+Kazakh, Azerbaijani, Mongolian, Basque, Galician, Indonesian, Welsh)
+in Modern mode.
 
 ---
 
@@ -356,9 +359,12 @@ TIS-620/ISO-8859-11 models cover the bytes), ISO-8859-14 (Phase 4).
    something). → Phase 2.
 3. **No priors/policy** — no TLD/region priors, no UTF-8 allow/deny, no
    encoding filters. → Phase 3.
-4. **Narrower than the union** in four encodings (KOI8-U, mac-roman,
+4. ~~**Narrower than the union** in four encodings (KOI8-U, mac-roman,
    windows-874, ISO-8859-14) and no fresh models for a decade of
-   languages. → Phase 4.
+   languages.~~ → **closed by Phase 4 (v0.5.0)**: the four charsets
+   and eight languages ship as first-party models with the union now
+   covered (54 reportable encodings, 46 language models in Modern
+   mode).
 5. **No shared-corpus bake-off** vs chardetng/uchardet on one benchmark
    with published results. → Phase 5.
 6. **SBCS throughput** is 1–5 MB/s, pinned by the bit-exact contract;
@@ -366,9 +372,13 @@ TIS-620/ISO-8859-11 models cover the bytes), ISO-8859-14 (Phase 4).
    (modern fast path).
 7. **std-only engine**; no WASM/embedded story. → Phase 7.
 8. **No encoding_rs interop bridge**. → Phase 8.
-9. **Provenance-limited model pipeline** — tables are ports of upstream
+9. ~~**Provenance-limited model pipeline** — tables are ports of upstream
    generated data (MPL-1.1, noticed); we have no first-party generator to
-   produce new, licence-clean models. → Phase 4 prerequisite.
+   produce new, licence-clean models.~~ → **closed by Phase 4 (v0.5.0)**:
+   `tools/gen-lang-model.py` builds models from licence-clean Wikipedia
+   text with per-file provenance; the MPL-1.1 ports stay isolated in
+   `src/data/lang_models/` while the first-party tables live in
+   `src/data/new_models/` under MIT OR Apache-2.0.
 
 ---
 
@@ -598,7 +608,7 @@ takes no hints and the differential ABI oracle was re-run green
 | Modern ranking under hints | priors applied as score multipliers with the same "weights survive reset" semantics users already know |
 | Acceptance | bake-off style tests vs chardetng behaviour on TLD-sensitive synthetic samples (same input, same TLD → same region defaults, not necessarily same final answer); hint-API doctests; denied prober actually skipped verified via instrumentation test |
 
-### Phase 4 — breadth: encodings and languages (closes #4 union coverage; prerequisite: first-party model pipeline)
+### Phase 4 — breadth: encodings and languages (closes #4 union coverage; prerequisite: first-party model pipeline; landed 2026-12, v0.5.0)
 
 | Task | Detail |
 | --- | --- |

@@ -155,9 +155,33 @@ answer, pinned in `tests/modern.rs`). The honest residuals:
   hints; the differential ABI suite re-run green at 0.4.0. The C-ABI
   surface for hints is deferred to the Phase 7 `textdetect2_*`
   design, per the strategic roadmap's ABI-v2 sketch.
+- ~~Breadth (Phase 4 of the strategic roadmap: the first-party model
+  pipeline, KOI8-U/mac-roman/windows-874/ISO-8859-14, eight new
+  language models)~~ — **done (2026-12-23, v0.5.0)**: the committed
+  first-party pipeline `tools/fetch-corpus.py` → `tools/gen-lang-model.py`
+  builds every new table from licence-clean Wikipedia text (CC-BY-SA,
+  attribution recorded in `tools/corpus-src/SOURCES.json`; provenance in
+  `THIRD-PARTY-NOTICES.md` §7; no upstream matrix read or reproduced).
+  Four new charsets (54 reportable encodings in the typed registry) and
+  eight new Unicode language models ship in Modern mode; compat gains
+  them behind the opt-in `full-breadth` feature (a documented deviation,
+  `docs/compatibility.md`) while default builds stay bit-exact (the
+  differential ABI suite green on the default build). The models
+  calibrate to each reference family's measured native level, so ties
+  on byte-compatible text resolve by the reference's prober order and
+  the new models win exactly where the reference models score lower or
+  reject (TIS-620/ISO-8859-11/UTF-8 corpora unchanged; koi8-u,
+  mac-roman and the cp874-punctuation sample flip to the new answers).
+  14 corpus files + `tests/breadth.rs` (13 tests) pin the gates;
+  honest limits documented: plain-Thai-byte streams without cp874
+  punctuation stay TIS-620 (the family tie), and Armenian UTF-8
+  answers BIG5 in compat (a reference-family quirk Modern mode's
+  validation fixes).
 - More language models / encodings as independently generated data
   (the data-table pipeline is generator-driven; new tables must come
-  with provenance and licence review).
+  with provenance and licence review) — the Phase-4 set is done; the
+  pipeline stands ready for further languages when corpora justify
+  them.
 - Optional parallel processing: not justified — detection is
   CPU-bound per stream and already early-exits; parallelism belongs
   to the caller (detectors are `Send`).

@@ -41,5 +41,8 @@ jobs:
       - name: Tests
         run: cargo test --workspace --all-targets
 
+      - name: Tests (full-breadth feature)
+        run: cargo test -p encode-detect --features full-breadth --all-targets
+
       - name: Release build
         run: cargo build --workspace --release

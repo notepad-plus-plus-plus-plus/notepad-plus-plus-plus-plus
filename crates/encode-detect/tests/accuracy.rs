@@ -324,6 +324,23 @@ const KNOWN_CORPUS_MISDETECTIONS: &[(&str, &str, &str)] = &[
     ("zh/gb18030", "GB18030", "WINDOWS-1251"),
     // The GB18030 corpus sample is short and statistically ambiguous;
     // the whole detector family reads it as Cyrillic.
+    // ---- Phase-4 samples: the new charsets are modern-mode-only ----
+    ("uk/koi8-u", "KOI8-U", "KOI8-R"),
+    // Compat has no KOI8-U model; the bytes are 99% KOI8-R.
+    ("th/windows-874", "WINDOWS-874", "TIS-620"),
+    // Compat's Thai models cover the bytes; cp874 differs only in
+    // punctuation. Modern mode separates by the cp874-only bytes.
+    ("fr/mac-roman", "MAC-ROMAN", "ISO-8859-3"),
+    ("de/mac-roman", "MAC-ROMAN", "ISO-8859-2"),
+    ("it/mac-roman", "MAC-ROMAN", "UTF-8"),
+    // Compat has no mac-roman model; the C1-area accents read as
+    // whatever the winning legacy Latin model makes of them.
+    ("cy/iso-8859-14", "ISO-8859-14", "UTF-8"),
+    // Compat has no ISO-8859-14 model; Welsh diacritics are sparse.
+    ("hy/utf-8", "UTF-8", "BIG5"),
+    // A reference-family quirk: Armenian three-byte sequences look
+    // like Big5 to the compat pipeline; Modern mode's strict UTF-8
+    // validation answers UTF-8 (a Phase-4 win over compat).
 ];
 #[test]
 fn labelled_corpus_top1_accuracy() {
@@ -371,8 +388,15 @@ fn labelled_corpus_top1_accuracy() {
         }
     }
 
-    assert_eq!(checked, 156, "evaluable corpus files");
-    assert_eq!(matched, 152, "top-1 matches");
+    assert_eq!(checked, 170, "evaluable corpus files");
+    #[cfg(not(feature = "full-breadth"))]
+    assert_eq!(matched, 159, "top-1 matches");
+    #[cfg(feature = "full-breadth")]
+    assert_eq!(
+        matched, 164,
+        "top-1 matches (the full-breadth compat answers koi8-u, windows-874, \
+         mac-roman fr/de correctly)"
+    );
 
     // Every mismatch must be a known, documented one.
     let known: Vec<&str> = KNOWN_CORPUS_MISDETECTIONS
@@ -386,10 +410,23 @@ fn labelled_corpus_top1_accuracy() {
             "new corpus misdetection (accuracy regression): {m}"
         );
     }
+    // Under the `full-breadth` feature the compat pipeline also runs
+    // the new models: five of the new entries answer correctly
+    // (koi8-u, windows-874, the French and German mac-roman samples,
+    // and the Armenian UTF-8 sample flipping BIG5 -> UTF-8 through
+    // the extended language models) — six documented misdetections
+    // remain (the sparse-accent pair and the four pre-existing ones).
+    #[cfg(not(feature = "full-breadth"))]
     assert_eq!(
         mismatches.len(),
         KNOWN_CORPUS_MISDETECTIONS.len(),
         "misdetection count changed: {mismatches:?}"
+    );
+    #[cfg(feature = "full-breadth")]
+    assert_eq!(
+        mismatches.len(),
+        KNOWN_CORPUS_MISDETECTIONS.len() - 5,
+        "misdetection count changed (full-breadth): {mismatches:?}"
     );
 }
 

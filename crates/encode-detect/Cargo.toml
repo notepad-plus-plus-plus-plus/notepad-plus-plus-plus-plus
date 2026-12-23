@@ -21,6 +21,18 @@ workspace = true
 
 [dependencies]
 
+[features]
+# Full breadth: the Phase-4 first-party models (the KOI8-U, mac-roman,
+# windows-874 and ISO-8859-14 single-byte models plus the eight new
+# Unicode language models) also join the COMPAT pipeline. Modern mode
+# always runs them without any feature; the default build keeps the
+# compat pipeline bit-exact with the pinned uchardet reference, and
+# enabling this grows the compat answer set beyond it — a documented,
+# opt-in deviation (docs/compatibility.md). The models themselves are
+# first-party generated data (tools/gen-lang-model.py) and compile in
+# every build; only their activation in compat is feature-gated.
+full-breadth = []
+
 [[bench]]
 name = "timings"
 harness = false

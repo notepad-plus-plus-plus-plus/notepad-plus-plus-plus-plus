@@ -16,16 +16,23 @@
 //! matches the empirical buckets within a tolerance band, so drift is
 //! visible.
 //!
-//! Fit 2026-12 (detector 0.3.0) over 327 points: the 156-file labelled
-//! corpus at full length and truncated to 512 B, plus fifteen embedded
-//! independent samples (ten UTF-8 sentences, one windows-1252 byte
-//! string, and the four BOM forms of one sentence). Measured buckets:
-//! raw 0.75 → 0.861 correct (n=36), 0.86 → 0.979 (n=189),
-//! 0.97 → 0.970 (n=67), 0.99 → 1.000 (n=21); below 0.70 the corpus
-//! provides almost no data (five points in total, all correct — n too
-//! small to claim much), so that region of the curve is deliberately
-//! conservative interpolation between "no answer" (the 0.20 reporting
-//! threshold) and the first well-measured bucket.
+//! Refit 2026-12 (detector 0.5.0, Phase-4 corpus growth) over 355
+//! points: the 170-file labelled corpus at full length and truncated
+//! to 512 B, plus fifteen embedded independent samples (ten UTF-8
+//! sentences, one windows-1252 byte string, and the four BOM forms of
+//! one sentence). Measured buckets: raw 0.70 → 0.837 correct (n=43),
+//! 0.80 → 0.974 (n=191), 0.90 → 0.973 (n=73), 0.99 → 0.893 (n=28, three
+//! non-BOM wrong answers mixed into the bucket — the BOM answers
+//! themselves measured 100 %, which the 0.99 knot keeps near
+//! certainty while the bucket's own 95 % interval absorbs the mix);
+//! below 0.70 the corpus still provides almost no data (≤ 10 points
+//! per bucket, non-monotone between neighbouring buckets — noise, not
+//! signal), so that region of the curve is deliberately conservative
+//! interpolation between "no answer" (the 0.20 reporting threshold)
+//! and the first well-measured bucket. (The 0.3.0 fit over 327 points
+//! measured 0.75 → 0.861 (n=36), 0.86 → 0.979 (n=189), 0.97 → 0.970
+//! (n=67), 0.99 → 1.000 (n=21); the Phase-4 samples added the
+//! mid-range and 0.99-bucket mass that moved those means.)
 //!
 //! Scope and honest limits:
 //!
@@ -64,11 +71,11 @@ static KNOTS: &[(f32, f32)] = &[
     (0.40, 0.10),
     (0.50, 0.20),
     (0.60, 0.35),
-    (0.70, 0.55),
+    (0.70, 0.65),
     (0.75, 0.86),
     (0.86, 0.97),
-    (0.96, 0.98),
-    (0.99, 0.99),
+    (0.96, 0.97),
+    (0.99, 0.98),
     (1.00, 1.00),
 ];
 

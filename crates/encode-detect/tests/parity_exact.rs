@@ -1,3 +1,6 @@
+#![cfg(not(feature = "full-breadth"))]
+// the exact-parity contract (compat goldens) certifies DEFAULT builds; the `full-breadth` feature is the documented opt-in deviation from that contract, so this suite compiles empty in feature builds.
+
 //! Bit-exact regression tests for divergences found and fixed during the
 //! compatibility verification (see docs/compatibility.md).
 //!

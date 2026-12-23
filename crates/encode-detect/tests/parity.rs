@@ -1,3 +1,6 @@
+#![cfg(not(feature = "full-breadth"))]
+// the upstream-parity contract certifies DEFAULT builds against the reference's frozen candidate lists; the `full-breadth` feature is the documented opt-in deviation from exactly that contract, so the parity suites compile empty in feature builds.
+
 //! Differential parity test against the committed golden expectations.
 //!
 //! The corpus under `tests/corpus/` is upstream uchardet's test data and

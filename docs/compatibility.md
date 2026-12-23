@@ -229,3 +229,28 @@ are the same engine).
 
 Performance measurements live in
 [`docs/benchmarks.md`](benchmarks.md).
+
+## The `full-breadth` feature (0.5.0): a documented compat deviation
+
+By default the compatibility pipeline stays bit-exact with the pinned
+uchardet reference — this is the frozen contract the differential ABI
+suite certifies. The Phase-4 first-party models (KOI8-U, mac-roman,
+windows-874 and ISO-8859-14 single-byte models, plus eight new
+Unicode language models) therefore ship **Modern-mode-only**:
+`Detector::modern()` always runs them, while `Detector::new()` and
+the `uchardet_*`/`textdetect_*` compat surfaces do not.
+
+`encode-detect`'s optional `full-breadth` cargo feature opts a build
+into running those models in the **compat pipeline as well**. A
+`full-breadth` build knowingly departs from the pinned reference's
+answer set: it can report `KOI8-U`, `MAC-ROMAN`, `WINDOWS-874` and
+`ISO-8859-14` (and the new languages on UTF-8 input) where the
+reference cannot. The upstream 122 single-byte probers keep their
+exact order in front of the six new entries and the reference's 38
+language models keep theirs in front of the eight new ones, so the
+change is strictly additive on inputs the reference answers. The
+differential ABI suite is run on default builds only.
+
+The engine's zero-dependency invariant is unaffected: the feature
+adds no dependency, and the model data compiles in every build
+(activation in compat is the only thing gated).

@@ -16,7 +16,11 @@ candidate encodings with a confidence and, where possible, a language.
 
 It handles Unicode (UTF-8, UTF-16, UTF-32), multi-byte CJK encodings
 (Shift_JIS, EUC-JP, GB18030, Big5, EUC-TW, Johab, UHC), ISO-2022 escape
-encodings, and 35 single-byte legacy charsets across 40+ languages.
+encodings, and 39 single-byte legacy charsets across 48+ languages —
+including KOI8-U, mac-roman, windows-874 and ISO-8859-14 (and eight
+more languages' models: Armenian, Kazakh, Azerbaijani, Mongolian,
+Basque, Galician, Indonesian, Welsh) through Modern mode, with the
+`full-breadth` feature extending the compat pipeline too.
 
 The engine is safe Rust with no runtime dependencies. It never panics on
 any input, and the same bytes always produce the same answer.
@@ -51,7 +55,9 @@ any input, and the same bytes always produce the same answer.
   ISO-2022-JP email-vs-Web posture. The CLI exposes them as
   `--tld`, `--allow` and `--deny`.
 - **Language identification.** On UTF-8 input, EncodeDetect also reports
-  the language (38 models, plus CJK classification).
+  the language (38 reference models, plus CJK classification — and
+  eight first-party models in Modern mode: Armenian, Kazakh,
+  Azerbaijani, Mongolian, Basque, Galician, Indonesian, Welsh).
 - **Language weighting.** Know the text is probably Russian? Weight the
   language and the ranking follows.
 - **Reusable detectors.** Reset and feed again — no reallocation.

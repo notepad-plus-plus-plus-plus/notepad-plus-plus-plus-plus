@@ -2,8 +2,11 @@
 //!
 //! EncodeDetect identifies the character encoding of arbitrary bytes:
 //! the Unicode formats, ISO-2022 escape charsets, multi-byte CJK
-//! encodings and 35 single-byte legacy charsets across 40+ languages,
-//! with per-candidate confidence and language identification.
+//! encodings and 39 single-byte legacy charsets across 48+ languages
+//! (the four Phase-4 charsets — KOI8-U, mac-roman, windows-874,
+//! ISO-8859-14 — and eight more language models ride in Modern mode;
+//! compat gains them behind the `full-breadth` feature), with
+//! per-candidate confidence and language identification.
 //!
 //! The engine is safe Rust (`#![forbid(unsafe_code)]`) with zero
 //! runtime dependencies. It never panics on any input and is fully

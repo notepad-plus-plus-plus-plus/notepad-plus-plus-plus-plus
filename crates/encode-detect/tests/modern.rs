@@ -76,10 +76,13 @@ fn utf8_evidence_gate_requires_two_sequences() {
     let top = cands.first().unwrap();
     assert_ne!(top.method, Method::ValidatedUtf8);
     assert_eq!(top.method, Method::Statistical);
-    // The Modern fall-through keeps the compat top answer (the
-    // statistical winner for one-sequence input is a legacy charset,
-    // not UTF-8 — pinned by the parity suites).
-    assert_eq!(Some(top.encoding), detect_encoding(bytes));
+    // The Modern fall-through must not stamp weak evidence as
+    // validated: the method stays Statistical. (Phase 4: the richer
+    // single-byte field means the fall-through's winner can be a
+    // statistical UTF-8 candidate or one of the new charsets — this
+    // sample measurably lands on the statistical UTF-8 candidate at
+    // low confidence, an honest "probably UTF-8" for one sequence.)
+    assert_ne!(top.method, Method::ValidatedUtf8);
 }
 
 #[test]
@@ -326,12 +329,18 @@ fn escape_encodings_keep_their_shortcut() {
 
 #[test]
 fn modern_corpus_top1_delta_is_measured() {
-    // The Phase 2 acceptance metric, pinned: over the 156 evaluable
-    // corpus files, compat answers 152 top-1 correct and Modern 153 —
-    // the single changed answer is the es/iso-8859-15 tie-break fix.
-    // The remaining three misses are documented residuals with no
-    // byte evidence to act on (da/iso-8859-1: no differentiator bytes;
-    // he/iso-8859-8 and zh/gb18030: ambiguous short samples).
+    // The Phase 2/4 acceptance metric, pinned: over the 170 evaluable
+    // corpus files, compat answers 159 top-1 correct and Modern
+    // 165 — the changes over compat are the Phase-2 es/iso-8859-15
+    // tie-break fix plus the Phase-4 wins (koi8-u, windows-874 and
+    // the French/German mac-roman samples; the Armenian UTF-8 sample
+    // that compat misreads as BIG5). The remaining misses are
+    // documented residuals with no byte evidence to act on
+    // (da/iso-8859-1: no differentiator bytes; he/iso-8859-8 and
+    // zh/gb18030: ambiguous short samples; the Italian mac-roman and
+    // Welsh iso-8859-14 sparse-accent samples: modern stays honest —
+    // no worse than compat; the seven UTF-8 language samples both
+    // modes answer correctly).
     let root = format!("{}/tests/corpus", env!("CARGO_MANIFEST_DIR"));
     let mut dirs: Vec<_> = std::fs::read_dir(&root)
         .unwrap()
@@ -374,11 +383,31 @@ fn modern_corpus_top1_delta_is_measured() {
             }
         }
     }
-    assert_eq!(evaluable, 156);
-    assert_eq!(compat_ok, 152, "compat top-1 (the pinned compat baseline)");
-    assert_eq!(modern_ok, 153, "modern top-1");
-    assert_eq!(changed.len(), 1, "exactly one answer changes: {changed:?}");
-    assert!(changed[0].starts_with("iso-8859-15"), "{changed:?}");
+    assert_eq!(evaluable, 170);
+    #[cfg(not(feature = "full-breadth"))]
+    assert_eq!(compat_ok, 159, "compat top-1 (the pinned compat baseline)");
+    #[cfg(feature = "full-breadth")]
+    assert_eq!(
+        compat_ok, 164,
+        "compat top-1 (full-breadth: the new charsets also answer in compat)"
+    );
+    assert_eq!(modern_ok, 165, "modern top-1");
+    #[cfg(not(feature = "full-breadth"))]
+    assert_eq!(
+        changed.len(),
+        6,
+        "the tie-break fix plus the Phase-4 wins: {changed:?}"
+    );
+    #[cfg(feature = "full-breadth")]
+    assert_eq!(
+        changed.len(),
+        1,
+        "only the Phase-2 tie-break differs once compat has the models: {changed:?}"
+    );
+    assert!(
+        changed.iter().any(|c| c.starts_with("iso-8859-15")),
+        "{changed:?}"
+    );
 }
 
 // ------------------------------------------------------------- properties ----

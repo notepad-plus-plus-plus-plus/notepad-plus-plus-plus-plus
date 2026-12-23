@@ -71,10 +71,22 @@ impl LangDetector {
 }
 
 impl Utf8Prober {
+    #[cfg(test)]
     pub(crate) fn new() -> Self {
+        Self::new_with_breadth(false)
+    }
+
+    /// The detector list with the Phase-4 breadth option: the eight
+    /// first-party Unicode language models (Armenian, Kazakh,
+    /// Azerbaijani, Mongolian, Basque, Galician, Indonesian, Welsh)
+    /// join the reference's 38 when `full_breadth` — Modern mode
+    /// always runs them; compat only in `full-breadth` builds. The
+    /// reference's 38 keep their exact order first, so equal-confidence
+    /// candidate ordering in compat is unchanged.
+    pub(crate) fn new_with_breadth(full_breadth: bool) -> Self {
         // Detector order matches upstream's nsMBCSGroupProber constructor
         // exactly; it decides candidate ordering for equal confidences.
-        let lang_detectors = vec![
+        let mut lang_detectors = vec![
             LangDetector::Model(LanguageDetector::new(&ARABIC_MODEL)),
             LangDetector::Model(LanguageDetector::new(&BELARUSIAN_MODEL)),
             LangDetector::Model(LanguageDetector::new(&BULGARIAN_MODEL)),
@@ -115,6 +127,24 @@ impl Utf8Prober {
             LangDetector::Model(LanguageDetector::new(&VIETNAMESE_MODEL)),
             LangDetector::Cjk(CjkDetector::new()),
         ];
+        if full_breadth {
+            use crate::data::new_models::{
+                ARMENIAN_MODEL, AZERBAIJANI_MODEL, BASQUE_MODEL, GALICIAN_MODEL, INDONESIAN_MODEL,
+                KAZAKH_MODEL, MONGOLIAN_MODEL, WELSH_MODEL,
+            };
+            // The first-party models follow the reference's 38 in the
+            // generator's order (tools/gen-lang-model.py).
+            lang_detectors.extend([
+                LangDetector::Model(LanguageDetector::new(&ARMENIAN_MODEL)),
+                LangDetector::Model(LanguageDetector::new(&KAZAKH_MODEL)),
+                LangDetector::Model(LanguageDetector::new(&AZERBAIJANI_MODEL)),
+                LangDetector::Model(LanguageDetector::new(&MONGOLIAN_MODEL)),
+                LangDetector::Model(LanguageDetector::new(&BASQUE_MODEL)),
+                LangDetector::Model(LanguageDetector::new(&GALICIAN_MODEL)),
+                LangDetector::Model(LanguageDetector::new(&INDONESIAN_MODEL)),
+                LangDetector::Model(LanguageDetector::new(&WELSH_MODEL)),
+            ]);
+        }
         Utf8Prober {
             sm: CodingStateMachine::new(&UTF8_SM_MODEL),
             state: ProbingState::Detecting,
@@ -457,20 +487,24 @@ impl MbcsGroupProber {
     /// form is the test/oracle baseline.
     #[cfg(test)]
     pub(crate) fn new() -> Self {
-        MbcsGroupProber::new_filtered(&[true; crate::encoding::N_ENCODINGS])
+        MbcsGroupProber::new_filtered(&[true; crate::encoding::N_ENCODINGS], false)
     }
 
-    /// Constructs the group with the hint filter resolved per slot.
-    /// With the default all-true mask this is exactly the unfiltered
-    /// construction.
-    pub(crate) fn new_filtered(allowed: &[bool; crate::encoding::N_ENCODINGS]) -> Self {
+    /// Constructs the group with the hint filter resolved per slot
+    /// and the Phase-4 breadth switch for the UTF-8 language models.
+    /// With the default all-true mask and `full_breadth` false this is
+    /// exactly the unfiltered construction.
+    pub(crate) fn new_filtered(
+        allowed: &[bool; crate::encoding::N_ENCODINGS],
+        full_breadth: bool,
+    ) -> Self {
         let allows = |name: &str| {
             crate::Encoding::from_name(name)
                 .map(|e| allowed[e as usize])
                 .unwrap_or(true)
         };
         MbcsGroupProber {
-            utf8: Utf8Prober::new(),
+            utf8: Utf8Prober::new_with_breadth(full_breadth),
             sjis: SmProber::new(
                 &SJISSM_MODEL,
                 DistributionKind::Sjis,
@@ -866,7 +900,7 @@ mod tests {
 
         let mut mask = [true; crate::encoding::N_ENCODINGS];
         mask[crate::Encoding::Big5 as usize] = false;
-        let mut g2 = MbcsGroupProber::new_filtered(&mask);
+        let mut g2 = MbcsGroupProber::new_filtered(&mask, false);
         assert!(!g2.active[5], "Big5 slot must be inactive");
         g2.handle_data(&data);
         // The denied slot was never fed: its prober state never left
@@ -878,7 +912,7 @@ mod tests {
         // is skipped — the legacy-sniffing posture.
         let mut utf8_mask = [true; crate::encoding::N_ENCODINGS];
         utf8_mask[crate::Encoding::Utf8 as usize] = false;
-        let mut g2 = MbcsGroupProber::new_filtered(&utf8_mask);
+        let mut g2 = MbcsGroupProber::new_filtered(&utf8_mask, false);
         assert!(!g2.active[0]);
         let path = format!("{}/tests/corpus/zh/utf-8.txt", env!("CARGO_MANIFEST_DIR"));
         let utf8_data = std::fs::read(&path).unwrap();

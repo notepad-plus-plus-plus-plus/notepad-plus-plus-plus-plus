@@ -16,12 +16,13 @@ whole.
 | Material | Files | License |
 | --- | --- | --- |
 | Original EncodeDetect code | everything except the rows below | MIT OR Apache-2.0 |
-| Detection data tables (numeric ports) | `crates/encode-detect/src/data/**` | MPL-1.1 |
+| Detection data tables (numeric ports) | `crates/encode-detect/src/data/{sm,freq,jp_context,lang_models}` | MPL-1.1 |
 | Verbatim compatibility header | `include/uchardet.h` | Mozilla tri-license, upstream notice preserved in the file |
-| Test corpus | `crates/encode-detect/tests/corpus/**` | MPL-1.1 |
+| Test corpus (uchardet copies) | `crates/encode-detect/tests/corpus/**` (the 158 upstream files) | MPL-1.1 |
 | Encoding label data (factual data) | `crates/encode-detect/src/encoding.rs` (label tables only) | factual data, permissive sources — see §4 |
 | Charset-difference byte sets (factual data) | `crates/encode-detect/src/modern.rs` (tie-break byte sets only) | factual data, permissive sources — see §5 |
 | TLD→region and region-profile data (factual data + first-party editorial) | `crates/encode-detect/src/hints.rs` (the `TLD_REGIONS` table and region profiles only) | factual data, permissive sources — see §6 |
+| First-party generated models + their corpus samples | `crates/encode-detect/src/data/new_models/**`, `tools/corpus-src/**`, the Phase-4 corpus files in `tests/corpus/**` | derived statistics MIT OR Apache-2.0; source text CC-BY-SA 4.0 — see §7 |
 
 The Mozilla Public License 1.1 text is in
 [LICENSE-MPL-1.1](LICENSE-MPL-1.1).
@@ -146,6 +147,38 @@ facts that overlap with any other region-aware detector's table
 (`ru` → a Cyrillic region, `cn` → a Simplified-Chinese region) are
 unavoidable factual classification, not copying: a country's TLD and
 its dominant script are facts.
+
+### 7. First-party model corpus — Wikipedia plain text (CC-BY-SA 4.0)
+
+The Phase-4 model tables (`src/data/new_models/**`) and their test
+corpus samples are **derived statistics from Wikipedia article text**,
+collected through the Wikimedia API by the committed
+`tools/fetch-corpus.py`:
+
+* **Source and licence**: article plaintext from the Wikipedia
+  editions listed in `tools/corpus-src/SOURCES.json` (uk, th, cy, fr,
+  de, it, hy, kk, az, mn, eu, gl, id). Wikipedia text is licensed
+  **CC BY-SA 4.0**; the per-article title lists in SOURCES.json are
+  the attribution record. The raw text is kept in
+  `tools/corpus-src/*.txt` for reproducibility, and the corpus
+  samples committed under `tests/corpus/` (koi8-u, windows-874,
+  iso-8859-14, mac-roman, and the new languages' utf-8 files) are
+  derived excerpts of the same articles, carrying the same licence
+  obligation (CC-BY-SA 4.0 attribution/share-alike for the text
+  content).
+* **What was derived**: unigram frequency ranks, PMI-bucketed
+  bigram categories and measured ratio facts, computed by the
+  committed first-party generator `tools/gen-lang-model.py`. The
+  numeric tables are statistics of the text, produced by
+  EncodeDetect's own algorithm; **no upstream uchardet, chardetng or
+  encoding_rs matrix was read or reproduced** (the roadmap's Phase-4
+  rule). The generated `.rs` files carry MIT OR Apache-2.0 headers
+  and record their source in-file; `REPORT.json` records the
+  measured generation facts.
+* **Factual data used**: the byte→character mappings of the KOI8-U,
+  mac-roman (macintosh), windows-874 and ISO-8859-14 charsets (as
+  published in the charset registries; consumed through Python's
+  standard codecs) — the same factual-data category as §5.
 
 ## About the engine
 

@@ -170,12 +170,16 @@ pub enum Encoding {
     Iso8859_11,
     /// ISO-8859-13.
     Iso8859_13,
+    /// ISO-8859-14 (Celtic).
+    Iso8859_14,
     /// ISO-8859-15.
     Iso8859_15,
     /// ISO-8859-16.
     Iso8859_16,
     /// KOI8-R.
     Koi8R,
+    /// KOI8-U (Ukrainian).
+    Koi8U,
     /// Windows-1250 (Central Europe).
     Windows1250,
     /// Windows-1251 (Cyrillic).
@@ -192,6 +196,8 @@ pub enum Encoding {
     Windows1257,
     /// Windows-1258 (Vietnamese).
     Windows1258,
+    /// Windows-874 (Thai, the WHATWG canonical Thai name).
+    Windows874,
     /// IBM852 (Central Europe DOS).
     Ibm852,
     /// IBM855 (Cyrillic DOS).
@@ -208,6 +214,8 @@ pub enum Encoding {
     MacCentraleurope,
     /// Mac Cyrillic (WHATWG `x-mac-cyrillic`).
     MacCyrillic,
+    /// Mac Roman (WHATWG `macintosh`).
+    Macintosh,
     /// TIS-620 (Thai).
     Tis620,
     /// VISCII (Vietnamese).
@@ -220,7 +228,7 @@ pub enum Encoding {
 
 /// The declared length of the registry table; the enum-variant order
 /// test below pins it to the actual `Encoding` variant count.
-const ENCODINGS_LEN: usize = 50;
+const ENCODINGS_LEN: usize = 54;
 
 /// Static per-value data; the table is indexed by the enum
 /// discriminant, in declaration order (pinned by the
@@ -560,6 +568,12 @@ const ENCODINGS: [EncodingInfo; ENCODINGS_LEN] = [
         labels: &["iso-8859-13", "iso8859-13", "iso885913"],
     },
     EncodingInfo {
+        name: "ISO-8859-14",
+        canonical_name: "ISO-8859-14",
+        family: Family::Sbcs,
+        labels: &["iso-8859-14", "iso8859-14", "iso885914"],
+    },
+    EncodingInfo {
         name: "ISO-8859-15",
         canonical_name: "ISO-8859-15",
         family: Family::Sbcs,
@@ -583,6 +597,12 @@ const ENCODINGS: [EncodingInfo; ENCODINGS_LEN] = [
         canonical_name: "KOI8-R",
         family: Family::Sbcs,
         labels: &["cskoi8r", "koi", "koi8", "koi8-r", "koi8_r"],
+    },
+    EncodingInfo {
+        name: "KOI8-U",
+        canonical_name: "KOI8-U",
+        family: Family::Sbcs,
+        labels: &["koi8-u", "koi8u", "koi8_u"],
     },
     EncodingInfo {
         name: "WINDOWS-1250",
@@ -633,6 +653,12 @@ const ENCODINGS: [EncodingInfo; ENCODINGS_LEN] = [
         labels: &["cp1258", "windows-1258", "x-cp1258"],
     },
     EncodingInfo {
+        name: "WINDOWS-874",
+        canonical_name: "windows-874",
+        family: Family::Sbcs,
+        labels: &["cp874", "dos-874", "ibm874", "windows-874"],
+    },
+    EncodingInfo {
         name: "IBM852",
         canonical_name: "IBM852",
         family: Family::Sbcs,
@@ -679,6 +705,19 @@ const ENCODINGS: [EncodingInfo; ENCODINGS_LEN] = [
         canonical_name: "x-mac-cyrillic",
         family: Family::Sbcs,
         labels: &["mac-cyrillic", "x-mac-cyrillic", "x-mac-ukrainian"],
+    },
+    EncodingInfo {
+        name: "MAC-ROMAN",
+        canonical_name: "macintosh",
+        family: Family::Sbcs,
+        labels: &[
+            "csmacintosh",
+            "mac",
+            "mac-roman",
+            "macintosh",
+            "macroman",
+            "x-mac-roman",
+        ],
     },
     EncodingInfo {
         name: "TIS-620",
@@ -735,9 +774,11 @@ pub const ALL: &[Encoding] = &[
     Encoding::Iso8859_10,
     Encoding::Iso8859_11,
     Encoding::Iso8859_13,
+    Encoding::Iso8859_14,
     Encoding::Iso8859_15,
     Encoding::Iso8859_16,
     Encoding::Koi8R,
+    Encoding::Koi8U,
     Encoding::Windows1250,
     Encoding::Windows1251,
     Encoding::Windows1252,
@@ -746,6 +787,7 @@ pub const ALL: &[Encoding] = &[
     Encoding::Windows1256,
     Encoding::Windows1257,
     Encoding::Windows1258,
+    Encoding::Windows874,
     Encoding::Ibm852,
     Encoding::Ibm855,
     Encoding::Ibm862,
@@ -754,6 +796,7 @@ pub const ALL: &[Encoding] = &[
     Encoding::Cp737,
     Encoding::MacCentraleurope,
     Encoding::MacCyrillic,
+    Encoding::Macintosh,
     Encoding::Tis620,
     Encoding::Viscii,
     Encoding::GeorgianAcademy,
@@ -1078,6 +1121,9 @@ static LABELS: &[(&str, Encoding)] = &[
     ("iso-8859-13", Encoding::Iso8859_13),
     ("iso8859-13", Encoding::Iso8859_13),
     ("iso885913", Encoding::Iso8859_13),
+    ("iso-8859-14", Encoding::Iso8859_14),
+    ("iso8859-14", Encoding::Iso8859_14),
+    ("iso885914", Encoding::Iso8859_14),
     // ---- ISO-8859-15 ---------------------------------------------------
     ("csisolatin9", Encoding::Iso8859_15),
     ("iso-8859-15", Encoding::Iso8859_15),
@@ -1093,6 +1139,9 @@ static LABELS: &[(&str, Encoding)] = &[
     ("koi8", Encoding::Koi8R),
     ("koi8-r", Encoding::Koi8R),
     ("koi8_r", Encoding::Koi8R),
+    ("koi8-u", Encoding::Koi8U),
+    ("koi8u", Encoding::Koi8U),
+    ("koi8_u", Encoding::Koi8U),
     // ---- windows-125x ----------------------------------------------------
     ("cp1250", Encoding::Windows1250),
     ("windows-1250", Encoding::Windows1250),
@@ -1143,8 +1192,18 @@ static LABELS: &[(&str, Encoding)] = &[
     ("mac-cyrillic", Encoding::MacCyrillic),
     ("x-mac-cyrillic", Encoding::MacCyrillic),
     ("x-mac-ukrainian", Encoding::MacCyrillic),
+    ("csmacintosh", Encoding::Macintosh),
+    ("mac", Encoding::Macintosh),
+    ("mac-roman", Encoding::Macintosh),
+    ("macintosh", Encoding::Macintosh),
+    ("macroman", Encoding::Macintosh),
+    ("x-mac-roman", Encoding::Macintosh),
     // ---- TIS-620 / VISCII -------------------------------------------------
     ("tis-620", Encoding::Tis620),
+    ("cp874", Encoding::Windows874),
+    ("dos-874", Encoding::Windows874),
+    ("ibm874", Encoding::Windows874),
+    ("windows-874", Encoding::Windows874),
     ("viscii", Encoding::Viscii),
     ("viscii1.1-1", Encoding::Viscii),
     // ---- Georgian ------------------------------------------------------------
@@ -1181,8 +1240,8 @@ mod tests {
     fn table_covers_every_variant() {
         // Declaration order == table order == `ALL` order; each
         // variant's index selects its own row.
-        assert_eq!(ALL.len(), 50);
-        assert_eq!(ENCODINGS.len(), 50);
+        assert_eq!(ALL.len(), 54);
+        assert_eq!(ENCODINGS.len(), 54);
         for (i, e) in ALL.iter().enumerate() {
             assert_eq!(*e as usize, i, "variant {e:?} is out of table order");
             assert_eq!(e.info().name, ENCODINGS[i].name);
@@ -1194,7 +1253,7 @@ mod tests {
         let mut names: Vec<&str> = ALL.iter().map(|e| e.name()).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 50, "compat names must be unique");
+        assert_eq!(names.len(), 54, "compat names must be unique");
         for e in ALL {
             assert_eq!(Encoding::from_name(e.name()), Some(*e));
         }
@@ -1218,7 +1277,7 @@ mod tests {
         }
         assert_eq!(counts[0], (Family::Unicode, 4));
         assert_eq!(counts[1], (Family::Mbcs, 7));
-        assert_eq!(counts[2], (Family::Sbcs, 35));
+        assert_eq!(counts[2], (Family::Sbcs, 39));
         assert_eq!(counts[3], (Family::Escape, 4));
     }
 
@@ -1372,16 +1431,25 @@ mod tests {
         // keeps only unambiguous labels), windows-1254 (not a
         // reportable value), and the WHATWG ISO-8859-8-I (logical
         // Hebrew is reported as WINDOWS-1255, which is not the same
-        // encoding).
+        // encoding). The Phase-4 additions (macintosh, koi8-u,
+        // windows-874, iso-8859-14) ARE claimed since 0.5.0.
         assert_eq!(Encoding::for_label(b"gbk"), None);
         assert_eq!(Encoding::for_label(b"gb2312"), None);
         assert_eq!(Encoding::for_label(b"windows-1254"), None);
         assert_eq!(Encoding::for_label(b"iso-8859-8-i"), None);
         assert_eq!(Encoding::for_label(b"logical"), None);
         assert_eq!(Encoding::for_label(b"replacement"), None);
-        assert_eq!(Encoding::for_label(b"macintosh"), None);
-        assert_eq!(Encoding::for_label(b"koi8-u"), None);
-        assert_eq!(Encoding::for_label(b"windows-874"), None);
+        assert_eq!(Encoding::for_label(b"mac-roman"), Some(Encoding::Macintosh));
+        assert_eq!(Encoding::for_label(b"macintosh"), Some(Encoding::Macintosh));
+        assert_eq!(Encoding::for_label(b"koi8-u"), Some(Encoding::Koi8U));
+        assert_eq!(
+            Encoding::for_label(b"windows-874"),
+            Some(Encoding::Windows874)
+        );
+        assert_eq!(
+            Encoding::for_label(b"iso-8859-14"),
+            Some(Encoding::Iso8859_14)
+        );
     }
 
     #[test]
