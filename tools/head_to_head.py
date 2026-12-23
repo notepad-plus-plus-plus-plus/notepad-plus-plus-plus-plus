@@ -415,7 +415,36 @@ plus the corpus cases) against the pinned reference release asset, gates
 against `bench/head-to-head-baseline.json`, and attaches
 `bench/head-to-head-ci.json` to every run.
 """
-    pathlib.Path(path).write_text(doc)
+    # Preserve hand-written sections that live between the generated
+    # Methodology and the per-lexer table (the Phase 6 step notes):
+    # regenerating must not silently wipe them.
+    known = {
+        "## Headline",
+        "## Methodology",
+        "## Per-lexer results",
+        "## The ten biggest byte-weighted losses (Phase 6 priority order)",
+        "## Reading the table",
+        "## Regenerating",
+    }
+    target = pathlib.Path(path)
+    if target.exists():
+        old_doc = target.read_text()
+        if "## Per-lexer results" in old_doc:
+            head = old_doc.split("## Per-lexer results", 1)[0]
+            chunks = head.split("\n## ")
+            custom = []
+            for chunk in chunks:
+                title = chunk.split("\n", 1)[0]
+                full = title if chunk is chunks[0] and title.startswith("## ") else "## " + title
+                if full not in known and title.strip():
+                    custom.append(("## " + chunk) if not chunk.startswith("## ") else chunk)
+            if custom:
+                doc = doc.replace(
+                    "## Per-lexer results",
+                    "\n".join(c.rstrip() + "\n" for c in custom) + "\n## Per-lexer results",
+                    1,
+                )
+    target.write_text(doc)
     print(f"published {path}")
 
 
