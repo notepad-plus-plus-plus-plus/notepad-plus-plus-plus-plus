@@ -26,6 +26,7 @@
 //! ```
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use ed25519_dalek::Signer;
 use npp_updater::github::{
@@ -37,6 +38,14 @@ use npp_updater::manifest::{ManifestChannel, TARGET_ARCHITECTURE, UpdateManifest
 use npp_updater::verify::{
     VerifiedManifest, VerifiedNotes, sha256_hex, verify_manifest, verify_notes,
 };
+
+/// How many times `verify` re-lists the releases before concluding the
+/// tag was never published.
+const VERIFY_LIST_ATTEMPTS: u32 = 4;
+
+/// The base pause between `verify`'s listing attempts, in seconds; the
+/// pause grows linearly with the attempt number.
+const VERIFY_LIST_PAUSE_SECS: u64 = 10;
 
 fn main() {
     let command = std::env::args().nth(1).unwrap_or_default();
@@ -295,9 +304,15 @@ fn load_signing_key() -> Result<ed25519_dalek::SigningKey, String> {
 /// The `verify` command: the release pipeline's acceptance test.
 ///
 /// Reads the published release named by `--tag` through GitHub's API
-/// exactly as the application does, verifies the manifest's and
-/// notes' signatures with the embedded public keys, downloads the
-/// package, and checks its digest.
+/// the way the application does — the same endpoints, the same manifest
+/// and notes verification, the same package digest check — and
+/// authenticates with `GH_TOKEN`/`GITHUB_TOKEN` when the environment
+/// provides one, so a pipeline run right after publishing is not at
+/// the mercy of the anonymous listing cache or a shared runner's rate
+/// limit. An unauthenticated run keeps exactly the application's
+/// network path, and the listing is retried with growing pauses either
+/// way, because a release published seconds ago can be missing from
+/// the listing until it settles.
 fn verify(rest: &[String]) -> Result<(), String> {
     let mut tag = None;
     let mut repository = REPOSITORY_SLUG.to_string();
@@ -319,24 +334,46 @@ fn verify(rest: &[String]) -> Result<(), String> {
         index += 1;
     }
     let tag = tag.ok_or("missing --tag")?;
-    let mut source = GitHubSource::public();
-    let releases = source
-        .list_releases()
-        .map_err(|error| format!("could not list releases of {repository}: {error}"))?;
-    let release = releases
-        .iter()
-        .find(|release| release.tag_name == tag)
-        .ok_or_else(|| {
+    let token = std::env::var("GH_TOKEN")
+        .or_else(|_| std::env::var("GITHUB_TOKEN"))
+        .ok();
+    let mut source = GitHubSource::public().with_token(token);
+    // The anonymous releases listing is served from a short-lived cache,
+    // so a release published seconds ago can be missing from it — the
+    // acceptance test runs immediately after publishing. The listing is
+    // retried with growing pauses before the publish is declared failed,
+    // the same transient tolerance the application's check schedule has.
+    let release = {
+        let mut found = None;
+        for attempt in 1..=VERIFY_LIST_ATTEMPTS {
+            let releases = source
+                .list_releases()
+                .map_err(|error| format!("could not list releases of {repository}: {error}"))?;
+            if let Some(entry) = releases.iter().find(|entry| entry.tag_name == tag) {
+                found = Some(entry.clone());
+                break;
+            }
+            if attempt < VERIFY_LIST_ATTEMPTS {
+                let pause = VERIFY_LIST_PAUSE_SECS * u64::from(attempt);
+                println!(
+                    "release {tag} is not in the listing yet (attempt \
+                     {attempt}/{VERIFY_LIST_ATTEMPTS}); waiting {pause}s for it to settle"
+                );
+                std::thread::sleep(Duration::from_secs(pause));
+            }
+        }
+        found.ok_or_else(|| {
             format!(
                 "release {tag} was not found among the newest {RELEASE_PAGE} releases of \
                  {repository}"
             )
-        })?;
+        })?
+    };
     let manifest_bytes = source
-        .fetch_asset(release, MANIFEST_ASSET)
+        .fetch_asset(&release, MANIFEST_ASSET)
         .map_err(|error| format!("could not fetch the manifest of {tag}: {error}"))?;
     let manifest_signature_text = source
-        .fetch_asset(release, MANIFEST_SIGNATURE_ASSET)
+        .fetch_asset(&release, MANIFEST_SIGNATURE_ASSET)
         .map_err(|error| format!("could not fetch the manifest signature of {tag}: {error}"))?;
     let manifest_signature = decode_signature(
         String::from_utf8_lossy(&manifest_signature_text).trim(),
@@ -361,10 +398,10 @@ fn verify(rest: &[String]) -> Result<(), String> {
     }
 
     let notes_bytes = source
-        .fetch_asset(release, NOTES_ASSET)
+        .fetch_asset(&release, NOTES_ASSET)
         .map_err(|error| format!("could not fetch the notes of {tag}: {error}"))?;
     let notes_signature_text = source
-        .fetch_asset(release, NOTES_SIGNATURE_ASSET)
+        .fetch_asset(&release, NOTES_SIGNATURE_ASSET)
         .map_err(|error| format!("could not fetch the notes signature of {tag}: {error}"))?;
     let notes_signature =
         decode_signature(String::from_utf8_lossy(&notes_signature_text).trim())
