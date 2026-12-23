@@ -19,15 +19,17 @@
 //!   M1 acceptance (the "hello" conformance plugin) is proven in
 //!   Windows CI. See `docs/plugin-bridge.md` §9 for the tranche
 //!   history.
-//! - **M2 (in progress): `sci` Phase A + `notify` core.** The
-//!   Scintilla gateway drives the first-party engine's
-//!   `Editor::dispatch` behind each view's SciCompat window: the
-//!   live-state mirror (widget edits in, engine patches out, the
-//!   undo pairing rule), the per-message IO classification, and
-//!   the notification pump with its per-plugin copy delivery and
-//!   flag filter. The portable core is testable everywhere; the
-//!   Windows shell (the SciCompat window procedure) and the app
-//!   adapter follow.
+//! - **M2 (done): `sci` Phase A + `notify` core.** The Scintilla
+//!   gateway drives the first-party engine's `Editor::dispatch`
+//!   behind each view's SciCompat window: the live-state mirror
+//!   (widget edits in, engine patches out, the undo pairing
+//!   ledger), the per-message IO classification, and the
+//!   notification pump with its per-plugin copy delivery and flag
+//!   filter — all portable and tested everywhere; the Windows
+//!   shell routes real `SendMessage` traffic through the gateway,
+//!   the application adapter implements `BridgeHost` with the
+//!   §4.4 snapshot-and-drain discipline, and the text-transformer
+//!   conformance plugin proves the acceptance in Windows CI.
 //! - Later milestones add the NPPM gateway, docking, and guest
 //!   editors, per the design document's milestone table.
 //!

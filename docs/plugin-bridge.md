@@ -1563,8 +1563,37 @@ M2 is in progress. Landed so far:
   plugin-edited tabs modified (the restoring guard suppresses the
   echo back into the engine), and `attach_bridge` receives the
   core and host pointers (stable addresses inside the shell
-  entity's field, the same rule the plugin set follows). Remaining
-  for M2: the text-transformer conformance plugin in Windows CI.
+  entity's field, the same rule the plugin set follows).
+
+- Tranche 4 (the M2 acceptance run): `tools/conformance/transform`
+  carries the text-transformer plugin (original C, per the
+  provenance rules) — its "Upper-case the selection" command reads
+  the live document's selection through real `SendMessage` traffic
+  (`GETSELECTIONSTART`/`END`, `GETSELTEXT`), upper-cases the bytes,
+  and writes them back through the target range
+  (`SETTARGETSTART`/`END` + `REPLACETARGET`); its "Report
+  observations" command writes its own `beNotified` counters (the
+  `SCN_MODIFIED` and `SCN_CHARADDED` counts, the last added
+  character, `SCI_GETMODIFY`, `SCI_GETLENGTH`) to the marker file.
+  `build.cmd` compiles it into the tree alongside the M1 plugins.
+  `tests/conformance_transform.rs` (Windows-only, skipped when the
+  tree is absent) creates a real Win32 main window, attaches the
+  bridge with the M2 gateway wiring, loads the plugin through the
+  real `WinLoader`, and proves the M2 acceptance line end to end:
+  the user types `!` (the plugin observes `SCN_CHARADDED` and the
+  typed insert's `SCN_MODIFIED`), the user selects "hello", the
+  plugin's command upper-cases it through genuine message traffic
+  and the edit reaches the live document (the plugin observes the
+  replacement's delete+insert modifications and reports the live
+  length and dirty state over the same traffic), then the user hits
+  Ctrl+Z twice — the first undo matches the pairing ledger's
+  whole-buffer shape and replays the engine's `SCI_UNDO`, the
+  second comes back through the plain mirror, and the engine and
+  the widget agree with the reference outcome at every step, with
+  the plugin counting the undo notifications too.
+
+M2's engineering is complete; its acceptance is the conformance run
+in Windows CI.
 | M2 | `sci` Phase A (view mirrors, text family, undo rule) + `notify` core | text-transformer plugin edits the live document and observes `SCN_MODIFIED`/`SCN_CHARADDED`; undo interleave test passes |
 | M3 | search/selection/marker/indicator/margin families + allocations | the reference search-and-mark plugin behavior passes conformance; `NPPM_ALLOCATE*` round-trips |
 | M4 | `nppm` document services (open/save/reload/switch/encoding/format/lang) + BufferID registry + statusbar + version/dirs | the document-persona plugin passes: open, save, reload, encoding queries, tab activation |

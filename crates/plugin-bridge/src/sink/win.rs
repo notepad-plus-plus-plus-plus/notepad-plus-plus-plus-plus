@@ -356,6 +356,13 @@ fn instance() -> *mut c_void {
     unsafe { GetModuleHandleW(core::ptr::null()) }
 }
 
+/// The process instance handle, test-facing: the conformance tests
+/// register their own window classes for the main window the sink
+/// subclasses.
+pub fn test_instance() -> *mut c_void {
+    instance()
+}
+
 /// The subclassed main-window procedure.
 ///
 /// SAFETY: installed by [`attach`] with `SetWindowLongPtrW`; Windows
