@@ -84,7 +84,9 @@ pub use automation::{
 pub use backup::{BackupStore, SNAPSHOT_TEXT_MAX, SnapshotDocument};
 pub use completion::{AUTOC_FROM_CHAR_MAX, AUTOC_FROM_CHAR_MIN, CompletionPreferences};
 pub use error::SettingsError;
-pub use paths::{user_backup_dir, user_config_dir, user_session_file, user_settings_file};
+pub use paths::{
+    user_backup_dir, user_config_dir, user_session_file, user_settings_file, user_updates_dir,
+};
 pub use prefs::{
     BackupOnSave, BackupPreferences, DefaultEncoding, EditorPreferences, FilePreferences,
     GeneralPreferences, LineEndingPreference, Preferences, SNAPSHOT_INTERVAL_MAX,
@@ -93,6 +95,7 @@ pub use prefs::{
 pub use session::{LoadedSession, SessionState, SessionStore, StoredWindowBounds, WindowMode};
 pub use shortcuts::{SHORTCUT_CHORD_MAX, ShortcutPreferences, validate_chord};
 pub use store::{LoadedPreferences, PreferencesStore};
+pub use updates::{REMEMBERED_VERSIONS_LIMIT, UpdateChannelPreference, UpdatePreferences};
 
 mod automation;
 mod backup;
@@ -104,3 +107,4 @@ mod prefs;
 mod session;
 mod shortcuts;
 mod store;
+mod updates;

@@ -202,7 +202,7 @@ This roadmap tracks everything mature desktop editors offer, as an honest invent
 - [ ] Plugin architecture for first-party and third-party extensions
 - [ ] Plugin Admin: install, update, and remove plugins
 - [ ] Plugin communication interface
-- [ ] Auto-update mechanism for the application itself
+- [x] Auto-update mechanism for the application itself (automatic checks about a minute after startup and daily after that, six-hour retries, stable and beta channels from GitHub Releases, Ed25519-signed manifests and release notes verified before anything is trusted, background downloads into a per-user cache that survive restarts, one-click Restart and Update through the separate `notepad-updater.exe` process with rollback, What's New after updating, and a dismissed-version choice that never disables checking; see [docs/updater.md](docs/updater.md))
 
 ### Documentation
 

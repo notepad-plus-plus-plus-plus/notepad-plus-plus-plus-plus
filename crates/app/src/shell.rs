@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime};
 use chrono::{DateTime, Local};
 
 use gpui_kit::{
-    component::button::Button,
+    component::button::{Button, ButtonVariants},
     component::checkbox::Checkbox,
     component::input::{
         Copy, Cut, Editor, EditorState, GutterDecoration, GutterDecorationCollection, Input,
@@ -72,11 +72,12 @@ use npp_settings::{
     LoadedSession, MACRO_STEPS_MAX, MACROS_MAX, MacroCommand, MacroEntry, MacroStep, Preferences,
     PreferencesStore, RUN_COMMANDS_MAX, RunCommandEntry, SessionState, SessionStore,
     ShortcutPreferences, SnapshotDocument, SortModeKind, SortOrderKind, StoredWindowBounds,
-    TabSpaceOp, TextOp, WindowMode, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
+    TabSpaceOp, TextOp, UpdateChannelPreference, WindowMode, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
 
 use crate::char_panel;
 use crate::clipboard_history::ClipboardHistory;
+use crate::update::{self, UpdateHost, indicator_accented, indicator_label, whats_new_due};
 use crate::watch::{
     DirWatchEvent, DirWatchRegistry, FileStamp, FileWatchEvent, SharedDirWatchRegistry,
     SharedWatchRegistry, WatchRegistry, run_dir_watcher, run_watcher,
@@ -161,6 +162,9 @@ actions!(
         // Help menu: the project home page and the About dialog.
         OpenProjectHome,
         OpenAboutDialog,
+        // Help menu: the update system's entry points.
+        CheckForUpdates,
+        OpenWhatsNew,
         // Code folding (View menu). FoldAtLevel carries the nesting level to
         // fold: level 1 folds every candidate no other candidate contains,
         // level 2 every candidate inside a level-1 candidate, and so on.
@@ -1312,6 +1316,8 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
             disabled: false,
             items: vec![
                 MenuItem::action("Project Home Page", OpenProjectHome),
+                MenuItem::action("Check for Updates…", CheckForUpdates),
+                MenuItem::action("What's New", OpenWhatsNew),
                 MenuItem::action("About Notepad", OpenAboutDialog),
             ],
         },
@@ -2691,6 +2697,11 @@ enum DialogKind {
     ShortcutMapper,
     /// The View menu's colour-scheme card picker.
     ThemeGallery,
+    /// The update dialog: status, release notes, and the install
+    /// action.
+    Update,
+    /// The post-update release-notes presentation.
+    WhatIsNew,
 }
 
 impl DialogKind {
@@ -2724,6 +2735,8 @@ impl DialogKind {
             DialogKind::CharacterPanel => "Character Panel",
             DialogKind::ClipboardHistory => "Clipboard History",
             DialogKind::ThemeGallery => "Theme Gallery",
+            DialogKind::Update => "Update Notepad",
+            DialogKind::WhatIsNew => "What's New in Notepad",
         }
     }
 
@@ -2757,6 +2770,8 @@ impl DialogKind {
             DialogKind::About => "Close",
             DialogKind::ShortcutMapper => "Close",
             DialogKind::ThemeGallery => "Close",
+            DialogKind::Update => "Close",
+            DialogKind::WhatIsNew => "Close",
         }
     }
 }
@@ -2936,6 +2951,14 @@ pub struct AppShell {
     fif_regex_mode: bool,
     fif_case_sensitive: bool,
     fif_whole_word: bool,
+    /// The update system's host: the service-thread handle and the
+    /// phase the status bar and dialogs render. The editor works
+    /// normally whether or not the service ever started.
+    update: UpdateHost,
+    /// The release notes the open What's New dialog is showing, and
+    /// the expansions of its per-release sections.
+    whats_new_notes: Option<Vec<npp_updater::ReleaseNotes>>,
+    whats_new_expanded: std::collections::BTreeSet<String>,
     /// The preference edits the Preferences dialog is collecting. `None`
     /// unless the dialog is open; confirming applies the copy, cancelling
     /// drops it.
@@ -3169,6 +3192,9 @@ impl AppShell {
             fif_regex_mode: false,
             fif_case_sensitive: false,
             fif_whole_word: false,
+            update: UpdateHost::default(),
+            whats_new_notes: None,
+            whats_new_expanded: std::collections::BTreeSet::new(),
             pending_preferences: None,
             prefs_tab_input,
             prefs_recent_input,
@@ -3322,6 +3348,25 @@ impl AppShell {
         }
 
         shell.sync_watch_registry();
+
+        // The update system: cleans leftovers of an interrupted
+        // update, starts the service thread, bridges its events, and
+        // schedules the checks. A host without a cache directory
+        // leaves everything else working.
+        if let Some(dir) = npp_updater::install::InstallRequest::current_install_dir() {
+            npp_updater::install::clean_interrupted_replacements(&dir);
+        }
+        let (mut update_host, update_events) = update::UpdateHost::start(
+            npp_updater::current_build_identity(),
+            npp_settings::user_updates_dir().ok(),
+        );
+        update_host.phase = update::HostPhase::Idle;
+        if let Some(events) = update_events {
+            shell.bridge_update_events(events, window, cx);
+        }
+        shell.update = update_host;
+        shell.schedule_update_checks(window, cx);
+        shell.present_whats_new_if_due(window, cx);
 
         // Forwards watcher events into the shell: one real file change
         // becomes one prompt, drained between short async sleeps like the
@@ -5150,6 +5195,15 @@ impl AppShell {
     /// placement is remembered in the session first, like the reference's
     /// exit-time geometry save.
     fn handle_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prepare_exit(window, cx);
+        cx.quit();
+    }
+
+    /// The exit-state capture both a normal quit and the update's
+    /// restart perform: remembered window placement, the session's
+    /// open-tab list, and snapshots of unsaved work, so the next
+    /// start comes back exactly where this run left off.
+    fn prepare_exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The window's placement is only readable while the window is still
         // open, so it is captured here, before the session store is written.
         self.session.window_bounds = stored_window_bounds(window.window_bounds());
@@ -5166,7 +5220,6 @@ impl AppShell {
                 let _ = backup.save(&document);
             }
         }
-        cx.quit();
     }
 
     /// Re-points the watcher at exactly the files the open tabs hold.
@@ -10866,7 +10919,9 @@ impl AppShell {
             | DialogKind::CharacterPanel
             | DialogKind::ClipboardHistory
             | DialogKind::ShortcutMapper
-            | DialogKind::ThemeGallery => {}
+            | DialogKind::ThemeGallery
+            | DialogKind::Update
+            | DialogKind::WhatIsNew => {}
             DialogKind::DocumentSwitcher => {
                 let index = self
                     .switcher_selection
@@ -10993,6 +11048,391 @@ impl AppShell {
         cx.notify();
     }
 
+    // ------------------------------------------------------------------
+    // The update system
+    // ------------------------------------------------------------------
+
+    /// Forwards update-service events into the shell until the
+    /// service stops, the same bridge pattern the search events use.
+    fn bridge_update_events(
+        &mut self,
+        events: std::sync::mpsc::Receiver<npp_updater::UpdateEvent>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                match events.try_recv() {
+                    Ok(event) => {
+                        let finished = matches!(
+                            event.phase,
+                            npp_updater::Phase::UpToDate
+                                | npp_updater::Phase::Available(_)
+                                | npp_updater::Phase::Ready(_)
+                                | npp_updater::Phase::Failed { .. }
+                        );
+                        let delivered = this
+                            .update_in(cx, |shell, window, cx| {
+                                shell.apply_update_event(event, window, cx);
+                            })
+                            .is_ok();
+                        if finished && !delivered {
+                            return;
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                }
+                cx.background_executor().timer(BRIDGE_POLL_INTERVAL).await;
+            }
+        })
+        .detach();
+    }
+
+    /// Applies one service event: mirrors the phase, notifies once
+    /// per ready version, auto-downloads, and surfaces manual
+    /// failures.
+    fn apply_update_event(
+        &mut self,
+        event: npp_updater::UpdateEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let became_ready = event.became_ready;
+        let ready_version = match &event.phase {
+            npp_updater::Phase::Ready(update) => Some(update.detail.version.clone()),
+            _ => None,
+        };
+        let auto_download = self.preferences.updates.download_automatically;
+        let is_available = matches!(event.phase, npp_updater::Phase::Available(_));
+        self.update.apply_event(event);
+        if is_available && auto_download {
+            self.update.send_download();
+        }
+        if became_ready
+            && let Some(version) = ready_version
+            && !self.preferences.updates.was_notified(&version)
+        {
+            // The in-app notice, once per version; the indicator stays
+            // until the update is installed or dismissed.
+            if self.preferences.updates.notify_when_ready {
+                window.push_notification(
+                    Notification::success(format!(
+                        "Notepad {version} is ready to install. Click the version in the status bar to install it."
+                    )),
+                    cx,
+                );
+            }
+            self.preferences.updates.mark_notified(&version);
+            self.persist_preferences();
+        }
+        if let update::HostPhase::Failed {
+            error,
+            manual: true,
+        } = &self.update.phase
+        {
+            window.push_notification(
+                Notification::error(format!("The update check failed: {error}")),
+                cx,
+            );
+        }
+        cx.notify();
+    }
+
+    /// Schedules the automatic checks: the first about a minute
+    /// after startup, then daily, and every six hours after a
+    /// failure. Development builds and disabled settings never
+    /// schedule anything; the tick itself is cheap.
+    fn schedule_update_checks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(update::UpdateHost::first_check_delay())
+                .await;
+            loop {
+                let Ok(()) = this.update(cx, |shell, cx| {
+                    let enabled = shell.preferences.updates.check_automatically
+                        && npp_updater::current_build_identity().allows_scheduled_checks();
+                    let busy = matches!(
+                        shell.update.phase,
+                        update::HostPhase::Checking
+                            | update::HostPhase::Downloading { .. }
+                            | update::HostPhase::Verifying { .. }
+                    );
+                    if enabled && !busy && shell.update.scheduled_check_due() {
+                        shell.update.send_check(false, &shell.preferences.updates);
+                    }
+                    cx.notify();
+                }) else {
+                    return;
+                };
+                cx.background_executor()
+                    .timer(update::UpdateHost::schedule_tick())
+                    .await;
+            }
+        })
+        .detach();
+    }
+
+    /// Presents the What's New dialog once per new version, or the
+    /// subtle notice when the setting is off. Runs only for official
+    /// builds; a development build has no applicable notes.
+    fn present_whats_new_if_due(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let identity = npp_updater::current_build_identity();
+        let current = identity.version.to_string();
+        if !whats_new_due(
+            &identity,
+            self.preferences.updates.last_whats_new_version.as_deref(),
+        ) {
+            return;
+        }
+        // Record the version now so the presentation cannot repeat,
+        // whatever happens next.
+        self.preferences.updates.last_whats_new_version = Some(current.clone());
+        self.persist_preferences();
+        if self.preferences.updates.show_whats_new {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor()
+                    .timer(update::UpdateHost::whats_new_delay())
+                    .await;
+                this.update_in(cx, |shell, window, cx| {
+                    // Only when nothing else took the dialog stage:
+                    // onboarding and prompts win over the notes.
+                    if shell.dialog.is_none() {
+                        shell.open_whats_new_dialog(window, cx);
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        } else {
+            window.push_notification(
+                Notification::success(format!(
+                    "Notepad updated to {current}. See Help, What's New any time."
+                )),
+                cx,
+            );
+        }
+    }
+
+    /// Starts a manual check and opens the update dialog, so the
+    /// result is visible where it lands.
+    fn start_manual_update_check(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.update.is_running() {
+            window.push_notification(
+                Notification::error(
+                    "The update cache directory is unavailable on this system, so updates cannot be checked.",
+                ),
+                cx,
+            );
+            return;
+        }
+        self.update.phase = update::HostPhase::Checking;
+        if !self.update.send_check(true, &self.preferences.updates) {
+            self.update.phase = update::HostPhase::Idle;
+            return;
+        }
+        self.open_update_dialog(window, cx);
+    }
+
+    /// Opens the update dialog.
+    fn open_update_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.update.is_running() {
+            self.start_manual_update_check(window, cx);
+            return;
+        }
+        self.dialog = Some(DialogKind::Update);
+        cx.notify();
+    }
+
+    /// Opens the What's New presentation: the pending update's
+    /// notes, or the cached notes of the running version, or a
+    /// pointer to the releases page when neither exists.
+    fn open_whats_new_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A pending update's notes describe what installing brings.
+        let pending: Option<Vec<npp_updater::ReleaseNotes>> = match &self.update.phase {
+            update::HostPhase::Ready(update) => Some(update.detail.notes.clone()),
+            update::HostPhase::Available(detail) => Some(detail.notes.clone()),
+            _ => None,
+        };
+        if let Some(notes) = pending {
+            self.whats_new_notes = Some(notes.clone());
+            self.whats_new_expanded = notes.iter().map(|each| each.version.clone()).collect();
+            self.dialog = Some(DialogKind::WhatIsNew);
+            cx.notify();
+            return;
+        }
+        // Otherwise the running version's cached notes; loading them
+        // is a small disk read on a background thread.
+        let version = npp_updater::current_build_identity().version.to_string();
+        let cache_dir = npp_settings::user_updates_dir().ok();
+        cx.spawn_in(window, async move |this, cx| {
+            let notes = cx
+                .background_executor()
+                .spawn(async move {
+                    let dir = cache_dir?;
+                    let cache = npp_updater::UpdateCache::new(
+                        dir,
+                        npp_updater::manifest::TARGET_ARCHITECTURE,
+                    );
+                    cache
+                        .load_installed_notes(
+                            &version,
+                            &npp_updater::VerificationKeyset::embedded(),
+                        )
+                        .map(|verified| verified.notes)
+                })
+                .await;
+            this.update_in(cx, |shell, window, cx| match notes {
+                Some(notes) => {
+                    shell.whats_new_expanded = std::iter::once(notes.version.clone()).collect();
+                    shell.whats_new_notes = Some(vec![notes]);
+                    shell.dialog = Some(DialogKind::WhatIsNew);
+                    cx.notify();
+                }
+                None => {
+                    window.push_notification(
+                        Notification::warning(
+                            "The release notes for this version are not available offline.",
+                        ),
+                        cx,
+                    );
+                    cx.open_url("https://github.com/notepadrust/notepadrust/releases");
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Dismisses the update of `version`: the indicator quiets down
+    /// and the version is never offered again, but checking stays on.
+    fn dismiss_update(&mut self, version: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.preferences.updates.dismiss(version);
+        self.persist_preferences();
+        self.update.send_cancel();
+        if let update::HostPhase::Ready(_) | update::HostPhase::Downloading { .. } =
+            &self.update.phase
+        {
+            self.update.phase = update::HostPhase::UpToDate;
+        }
+        self.dialog = None;
+        window.push_notification(
+            Notification::success(format!(
+                "Notepad {version} will not be offered again. Update checks stay enabled."
+            )),
+            cx,
+        );
+        cx.notify();
+    }
+
+    /// The Restart and Update action: asks once about unsaved work
+    /// (the crash-recovery snapshot preserves it either way), then
+    /// hands the installation to the updater process.
+    fn restart_and_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(update) = self.update.ready().cloned() else {
+            return;
+        };
+        if self.tabs.iter().any(|tab| tab.modified) {
+            let receiver = window.prompt(
+                PromptLevel::Info,
+                "Some documents have unsaved changes. They are preserved through the crash-recovery snapshot and offered back after the update.",
+                None,
+                &["Cancel", "Restart and Update"],
+                cx,
+            );
+            cx.spawn_in(window, async move |this, cx| {
+                if receiver.await == Ok(1) {
+                    this.update_in(cx, |shell, window, cx| {
+                        shell.launch_update_installer(update, window, cx);
+                    })
+                    .ok();
+                }
+            })
+            .detach();
+        } else {
+            self.launch_update_installer(update, window, cx);
+        }
+    }
+
+    /// Saves session state like a normal exit, spawns the updater
+    /// process with the verified package, and quits. The updater
+    /// waits for this process to exit before replacing anything.
+    fn launch_update_installer(
+        &mut self,
+        update: npp_updater::ReadyUpdate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(install_dir) = npp_updater::install::InstallRequest::current_install_dir() else {
+            window.push_notification(
+                Notification::error(
+                    "The installation folder is unknown, so the update cannot be installed.",
+                ),
+                cx,
+            );
+            return;
+        };
+        let updater_name = if cfg!(windows) {
+            "notepad-updater.exe"
+        } else {
+            "notepad-updater"
+        };
+        let updater = install_dir.join(updater_name);
+        if !updater.exists() {
+            window.push_notification(
+                Notification::error(
+                    "The update installer notepad-updater.exe is missing from the installation folder; update manually from the releases page.",
+                ),
+                cx,
+            );
+            cx.open_url("https://github.com/notepadrust/notepadrust/releases");
+            return;
+        }
+        let Some(cache_dir) = npp_settings::user_updates_dir().ok() else {
+            window.push_notification(
+                Notification::error("The update cache directory is unavailable on this system."),
+                cx,
+            );
+            return;
+        };
+        // The exit state capture a normal quit performs.
+        self.prepare_exit(window, cx);
+        let mut command = std::process::Command::new(&updater);
+        command
+            .arg("--manifest")
+            .arg(cache_dir.join("update-manifest.json"))
+            .arg("--signature")
+            .arg(cache_dir.join("update-manifest.sig"))
+            .arg("--package")
+            .arg(&update.package)
+            .arg("--install-dir")
+            .arg(&install_dir)
+            .arg("--restart")
+            .arg(if cfg!(windows) {
+                "notepad.exe"
+            } else {
+                "notepad"
+            })
+            .arg("--wait-pid")
+            .arg(std::process::id().to_string())
+            .arg("--log")
+            .arg(cache_dir.join("updater.log"));
+        match command.spawn() {
+            Ok(_child) => {
+                self.update.send_shutdown();
+                cx.quit();
+            }
+            Err(error) => {
+                window.push_notification(
+                    Notification::error(format!("The update installer could not start: {error}")),
+                    cx,
+                );
+                self.dialog = None;
+                cx.notify();
+            }
+        }
+    }
+
     /// Closes the path prompt without doing anything.
     fn cancel_dialog(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.dialog = None;
@@ -11032,6 +11472,29 @@ impl AppShell {
         if let Some(language) = tab.language() {
             right = right.child(language.label().to_string());
         }
+        // The update indicator: the current version while nothing is
+        // happening, the progress while downloading, and an
+        // actionable "Install x.y.z" once a verified package waits.
+        // Clicking opens the update dialog.
+        let version = npp_updater::current_build_identity().version.to_string();
+        let indicator = indicator_label(&self.update.phase, &version);
+        let accented = indicator_accented(&self.update.phase);
+        let mut color = cx.theme().muted;
+        if accented {
+            color = cx.theme().accent;
+        }
+        let clickable = div()
+            .id("update-indicator")
+            .text_color(color)
+            .hover(|style| style.text_color(cx.theme().accent))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.open_update_dialog(window, cx);
+                }),
+            )
+            .child(indicator);
+        right = right.child(clickable);
 
         StatusBar::new().left(left).right(right)
     }
@@ -11099,6 +11562,308 @@ impl AppShell {
     /// The input rows the open dialog shows: one bordered field for every
     /// dialog except the Column Editor, which offers text and number rows
     /// like the reference's prompt.
+    /// The update dialog's body: current and new version, the
+    /// package facts, the signature status, the structured notes, and
+    /// the actions of the current phase.
+    fn update_dialog_fields(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let identity = npp_updater::current_build_identity();
+        let current = identity.version.to_string();
+        let muted = cx.theme().muted;
+        let fact = |label: &str, value: String| {
+            div()
+                .flex()
+                .gap_2()
+                .child(div().text_color(muted).child(label.to_string()))
+                .child(div().child(value))
+        };
+        let mut rows = vec![fact("Installed:", current)];
+        let mut actions: Vec<AnyElement> = Vec::new();
+        match &self.update.phase {
+            update::HostPhase::Idle | update::HostPhase::Checking => {
+                rows.push(fact("Status:", "Checking for updates…".to_string()));
+            }
+            update::HostPhase::UpToDate => {
+                rows.push(fact("Status:", "Notepad is up to date.".to_string()));
+            }
+            update::HostPhase::Failed {
+                error,
+                manual: true,
+            } => {
+                rows.push(fact("Status:", format!("The check failed: {error}")));
+            }
+            update::HostPhase::Failed { .. } => {
+                rows.push(fact(
+                    "Status:",
+                    "No update information is available right now.".to_string(),
+                ));
+            }
+            update::HostPhase::Available(detail) => {
+                rows.push(fact("Available:", format!("Notepad {}", detail.version)));
+                rows.push(fact("Released:", detail.date.clone()));
+                rows.push(fact("Size:", describe_bytes(detail.size)));
+                rows.push(fact(
+                    "Signature:",
+                    "Verified (Ed25519, notepadrust release key)".to_string(),
+                ));
+                if self.preferences.updates.download_automatically {
+                    actions.push(
+                        Button::new("update-download")
+                            .label("Download")
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.update.send_download();
+                                cx.notify();
+                            }))
+                            .into_any_element(),
+                    );
+                }
+            }
+            update::HostPhase::Downloading { version, percent } => {
+                rows.push(fact("Available:", format!("Notepad {version}")));
+                rows.push(fact("Status:", format!("Downloading… {percent}%")));
+            }
+            update::HostPhase::Verifying { version } => {
+                rows.push(fact("Available:", format!("Notepad {version}")));
+                rows.push(fact("Status:", "Verifying the signature…".to_string()));
+            }
+            update::HostPhase::Ready(update) => {
+                rows.push(fact(
+                    "New version:",
+                    format!("Notepad {}", update.detail.version),
+                ));
+                rows.push(fact("Released:", update.detail.date.clone()));
+                rows.push(fact("Size:", describe_bytes(update.detail.size)));
+                rows.push(fact(
+                    "Signature:",
+                    "Verified (Ed25519, notepadrust release key)".to_string(),
+                ));
+            }
+        }
+        let mut fields: Vec<AnyElement> = Vec::new();
+        fields.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .text_size(px(13.))
+                .children(rows)
+                .into_any_element(),
+        );
+        // The release notes of every release in the update range.
+        let notes: Vec<npp_updater::ReleaseNotes> = match &self.update.phase {
+            update::HostPhase::Ready(update) => update.detail.notes.clone(),
+            update::HostPhase::Available(detail) => detail.notes.clone(),
+            _ => Vec::new(),
+        };
+        if !notes.is_empty() {
+            fields.push(self.release_notes_element(&notes, true, cx));
+        } else if matches!(
+            self.update.phase,
+            update::HostPhase::Ready(_) | update::HostPhase::Available(_)
+        ) {
+            let url = match &self.update.phase {
+                update::HostPhase::Ready(update) => update.detail.release_url.clone(),
+                update::HostPhase::Available(detail) => detail.release_url.clone(),
+                _ => unreachable!("guarded above"),
+            };
+            fields.push(
+                div()
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child("The release notes for this update are unavailable; see the GitHub release page.")
+                    .child(
+                        Button::new("update-open-release")
+                            .label("Open the release page")
+                            .on_click({
+                                let url = url.clone();
+                                move |_: &ClickEvent, _: &mut Window, app: &mut App| {
+                                    app.open_url(url.as_str());
+                                }
+                            }),
+                    )
+                    .into_any_element(),
+            );
+        }
+        // The actions.
+        if let update::HostPhase::Ready(update) = &self.update.phase {
+            let version = update.detail.version.clone();
+            actions.push(
+                Button::new("update-install")
+                    .label(format!("Restart and Update to {}", update.detail.version))
+                    .primary()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        let _ = version.clone();
+                        this.restart_and_update(window, cx);
+                    }))
+                    .into_any_element(),
+            );
+            let dismiss_version = update.detail.version.clone();
+            actions.push(
+                Button::new("update-dismiss")
+                    .label("Don't remind me about this version")
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.dismiss_update(&dismiss_version, window, cx);
+                    }))
+                    .into_any_element(),
+            );
+        } else if matches!(
+            self.update.phase,
+            update::HostPhase::Idle
+                | update::HostPhase::UpToDate
+                | update::HostPhase::Failed { .. }
+        ) {
+            actions.push(
+                Button::new("update-recheck")
+                    .label("Check for updates")
+                    .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| {
+                        this.start_manual_update_check(window, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        if !actions.is_empty() {
+            fields.push(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .children(actions)
+                    .into_any_element(),
+            );
+        }
+        fields
+    }
+
+    /// The What's New dialog's body: the notes of every release
+    /// between the previous and the current version, all expanded.
+    fn whats_new_dialog_fields(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        match &self.whats_new_notes {
+            Some(notes) if !notes.is_empty() => {
+                vec![self.release_notes_element_with(notes, self.whats_new_expanded.clone(), cx)]
+            }
+            _ => vec![div()
+                .text_size(px(13.))
+                .child(
+                    "The release notes for this version are unavailable. See the GitHub releases page.",
+                )
+                .child(
+                    div().text_size(px(12.)).text_color(gpui::rgb(0x888888)).child(
+                        "https://github.com/notepadrust/notepadrust/releases",
+                    ),
+                )
+                .into_any_element()],
+        }
+    }
+
+    /// Renders the structured release notes: one section per release,
+    /// newest first, each with its categorized entries; the latest
+    /// release starts expanded, and every release can fold.
+    fn release_notes_element(
+        &self,
+        notes: &[npp_updater::ReleaseNotes],
+        latest_expanded: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let expanded = &self.whats_new_expanded;
+        // A fresh dialog: the latest release expanded.
+        if expanded.is_empty()
+            && latest_expanded
+            && let Some(newest) = notes.first()
+        {
+            let mut set = std::collections::BTreeSet::new();
+            set.insert(newest.version.clone());
+            return self.release_notes_element_with(notes, set, cx);
+        }
+        self.release_notes_element_with(notes, expanded.clone(), cx)
+    }
+
+    /// The renderer core shared by both dialogs.
+    fn release_notes_element_with(
+        &self,
+        notes: &[npp_updater::ReleaseNotes],
+        expanded: std::collections::BTreeSet<String>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let muted = cx.theme().muted;
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (release_index, release) in notes.iter().enumerate() {
+            let version = release.version.clone();
+            let open = expanded.contains(&version);
+            let toggle_version = version.clone();
+            rows.push(
+                div()
+                    .id(("notes-head", release_index))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().font_weight(FontWeight::MEDIUM).child(
+                        if !release.title.is_empty() {
+                            release.title.clone()
+                        } else {
+                            format!("Notepad {version}")
+                        },
+                    ))
+                    .child(div().text_size(px(11.)).text_color(muted).child(format!(
+                        "{}{}",
+                        release.date,
+                        if open { "  v" } else { "" }
+                    )))
+                    .on_click({
+                        let version = toggle_version.clone();
+                        cx.listener(move |this, _, _window, cx| {
+                            if this.whats_new_expanded.contains(&version) {
+                                this.whats_new_expanded.remove(&version);
+                            } else {
+                                this.whats_new_expanded.insert(version.clone());
+                            }
+                            cx.notify();
+                        })
+                    })
+                    .into_any_element(),
+            );
+            if open {
+                for (category, entries) in release.grouped() {
+                    rows.push(
+                        div()
+                            .pl_3()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(format!(
+                                "{} ({})",
+                                note_category_label(category),
+                                entries.len()
+                            ))
+                            .into_any_element(),
+                    );
+                    for entry in entries {
+                        let mut line = div()
+                            .pl_6()
+                            .text_size(px(12.))
+                            .child(format!("· {}", entry.title));
+                        if !entry.description.is_empty() {
+                            line = line.child(
+                                div()
+                                    .pl_6()
+                                    .text_color(muted)
+                                    .child(entry.description.clone()),
+                            );
+                        }
+                        rows.push(line.into_any_element());
+                    }
+                }
+            }
+        }
+        div()
+            .id("update-notes")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .min_h_0()
+            .max_h(px(320.))
+            .overflow_y_scroll()
+            .child(div().flex().flex_col().children(rows))
+            .into_any_element()
+    }
+
     fn dialog_fields(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let bordered = |element: AnyElement| {
             div()
@@ -11503,7 +12268,126 @@ impl AppShell {
                             Input::new(&self.prefs_autoc_from_input).into_any_element(),
                         ))
                         .into_any_element(),
-                    section("Backup"),
+                                        section("Updates"),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .children(vec![
+                            check(
+                                "prefs-update-check",
+                                "Check for updates automatically",
+                                pending.updates.check_automatically,
+                                |prefs, value| prefs.updates.check_automatically = value,
+                            ),
+                            check(
+                                "prefs-update-notify",
+                                "Notify me when an update is ready",
+                                pending.updates.notify_when_ready,
+                                |prefs, value| prefs.updates.notify_when_ready = value,
+                            ),
+                            check(
+                                "prefs-update-whatsnew",
+                                "Show What's New after updating",
+                                pending.updates.show_whats_new,
+                                |prefs, value| prefs.updates.show_whats_new = value,
+                            ),
+                            check(
+                                "prefs-update-download",
+                                "Download updates automatically",
+                                pending.updates.download_automatically,
+                                |prefs, value| prefs.updates.download_automatically = value,
+                            ),
+                        ])
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().text_size(px(12.)).child("Update channel"))
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(
+                                    if pending.updates.channel
+                                        == UpdateChannelPreference::Stable
+                                    {
+                                        Button::new("prefs-channel-stable")
+                                            .label("Stable")
+                                            .primary()
+                                    } else {
+                                        Button::new("prefs-channel-stable").label("Stable")
+                                    }
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(pending) = this.pending_preferences.as_mut() {
+                                            pending.updates.channel =
+                                                UpdateChannelPreference::Stable;
+                                        }
+                                        cx.notify();
+                                    })),
+                                )
+                                .child(
+                                    if pending.updates.channel == UpdateChannelPreference::Beta {
+                                        Button::new("prefs-channel-beta")
+                                            .label("Beta")
+                                            .primary()
+                                    } else {
+                                        Button::new("prefs-channel-beta").label("Beta")
+                                    }
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(pending) = this.pending_preferences.as_mut() {
+                                            pending.updates.channel =
+                                                UpdateChannelPreference::Beta;
+                                        }
+                                        cx.notify();
+                                    })),
+                                ),
+                        )
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(cx.theme().muted)
+                                .child(format!(
+                                    "Installed: {} · x64",
+                                    update::installed_version_description(),
+                                )),
+                        )
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(
+                            Button::new("prefs-update-check-now")
+                                .label("Check for updates")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.start_manual_update_check(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("prefs-update-whats-new")
+                                .label("See what's new")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_whats_new_dialog(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("prefs-update-releases")
+                                .label("Open GitHub Releases")
+                                .on_click(|_: &ClickEvent, _, app: &mut App| {
+                                    app.open_url(
+                                        "https://github.com/notepadrust/notepadrust/releases",
+                                    );
+                                }),
+                        )
+                        .into_any_element(),
+section("Backup"),
                     div()
                         .flex()
                         .flex_wrap()
@@ -11942,6 +12826,8 @@ impl AppShell {
                         .into_any_element(),
                 ]
             }
+            Some(DialogKind::Update) => self.update_dialog_fields(cx),
+            Some(DialogKind::WhatIsNew) => self.whats_new_dialog_fields(cx),
             Some(DialogKind::About) => vec![div()
                 .flex()
                 .flex_col()
@@ -12681,6 +13567,12 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, _: &OpenProjectHome, window, cx| {
                 this.open_project_home(window, cx)
             }))
+            .on_action(cx.listener(|this, _: &CheckForUpdates, window, cx| {
+                this.start_manual_update_check(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenWhatsNew, window, cx| {
+                this.open_whats_new_dialog(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ExportSettings, window, cx| {
                 this.start_export_settings(window, cx)
             }))
@@ -13335,6 +14227,29 @@ fn with_thousands_separators(value: usize) -> String {
 }
 
 /// The line-ending description for the status bar.
+fn describe_bytes(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} bytes")
+    }
+}
+
+/// The display label of a release-note category.
+fn note_category_label(category: &str) -> &'static str {
+    match category {
+        npp_updater::notes::CATEGORY_FEATURES => "Features",
+        npp_updater::notes::CATEGORY_IMPROVEMENTS => "Improvements",
+        npp_updater::notes::CATEGORY_PERFORMANCE => "Performance",
+        npp_updater::notes::CATEGORY_FIXES => "Fixes",
+        npp_updater::notes::CATEGORY_BREAKING => "Breaking Changes",
+        npp_updater::notes::CATEGORY_UPGRADE => "Upgrade Notes",
+        _ => "Other",
+    }
+}
+
 fn describe_endings(census: &LineEndingCensus) -> &'static str {
     let lf = census.lf > 0;
     let crlf = census.crlf > 0;

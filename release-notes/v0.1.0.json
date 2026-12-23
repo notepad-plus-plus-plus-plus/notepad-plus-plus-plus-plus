@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "version": "0.1.0",
+  "date": "2026-12-23",
+  "title": "Notepad 0.1.0",
+  "summary": "The first release: the editing foundation, first-party engines, and a complete in-app update system.",
+  "categories": [
+    {
+      "name": "features",
+      "entries": [
+        {
+          "title": "The editing foundation",
+          "description": "Multiple documents and sessions, encodings and line endings, editing commands, multi-selection, bookmarks, folding, and safe saves."
+        },
+        {
+          "title": "Search and Find in Files",
+          "description": "Literal and regular-expression search, replacement, and directory-tree Find in Files with cancellation."
+        },
+        {
+          "title": "First-party syntax highlighting",
+          "description": "Rust, Python, JavaScript, TypeScript, C/C++, TOML, and YAML highlighted through the notepadrust-syntax engine, with theme-aware styles and folds."
+        },
+        {
+          "title": "The sidebar and split view",
+          "description": "Explorer, Documents, and Bookmarks panels beside the editor, and a Clone to Other View split over the same document."
+        },
+        {
+          "title": "Document Map and Theme Gallery",
+          "description": "A zoomed-out overview of the open document and a card picker of built-in colour schemes."
+        },
+        {
+          "title": "The in-app update system",
+          "description": "Automatic and manual checks against GitHub Releases, signed manifests and release notes, background downloads with verification, one-click restart-and-update, What's New after updating, and stable and beta channels."
+        }
+      ]
+    },
+    {
+      "name": "improvements",
+      "entries": [
+        {
+          "title": "Crash-recovery snapshots",
+          "description": "Buffers with unsaved work are snapshotted periodically and offered back after a crash, an update, or a normal exit."
+        }
+      ]
+    }
+  ],
+  "breaking_changes": [],
+  "upgrade_notes": [],
+  "release_url": "https://github.com/notepadrust/notepadrust/releases/tag/v0.1.0"
+}
