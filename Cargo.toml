@@ -4,6 +4,7 @@ members = [
     "crates/app",
     "crates/core",
     "crates/function-list",
+    "crates/plugin-bridge",
     "crates/search",
     "crates/settings",
     "crates/updater",
