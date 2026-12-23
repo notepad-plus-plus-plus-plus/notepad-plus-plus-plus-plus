@@ -4,6 +4,48 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] — 2026-12-23
+
+Roadmap Phase 2 — the measured head-to-head (`docs/roadmap-strongest.md`).
+
+### Added
+
+- **Head-to-head benchmark harness**: `tools/reference_bench.cpp`
+  times one case through the compiled C++ reference with exactly the
+  Rust bench's methodology (warm-state pass, adaptive warm-up,
+  batched median, five-line re-lex window, same JSON schema, `-O2`
+  build); `benches/lexing.rs` gained `--fixtures` (all 555 manifest
+  cases through one shared measurement core), `--dump-cases`, and
+  `--no-tiled` modes; `tools/head_to_head.py` drives both engines over
+  the same committed documents
+  and merges per case (571 on the landed tree: 558 fixtures + 13
+  corpus cases). Corpus-mode output is unchanged.
+- **`docs/benchmarks.md`**: methodology (machine, compilers, flags,
+  release-profile `lto = "thin"` disclosure), calibrated variance
+  discipline, and the first full per-lexer table — no smoothing.
+  The honest headline: **aggregate 0.79×** (reference 80.9 MB/s vs
+  ours 64.2 over 130,968 bytes), 5 wins / 13 ties / 119 losses of 137
+  lexers, and the per-lexer ratios cluster tightly (median 0.73): the
+  gap is systematic, not algorithmic — the first Phase 6 target.
+  Re-lex windows are equivalent on both sides (33.8% vs 31.2% median
+  share).
+- **CI `head-to-head` job**: fetches the pinned reference tree
+  (release asset `reference-lexilla-5-6-0`, sha256-verified — the
+  exact snapshot the fixtures were generated from), runs the subset
+  shape, gates against `bench/head-to-head-baseline.json`
+  (aggregate 0.75× headroom while the baseline is recorded on the
+  development container; per-lexer 0.55× for lexers with ≥2 KB of
+  documents, calibrated on measured small-fixture drift), and
+  uploads the results as artifacts. The reference never becomes a
+  dependency of anything shipped; the minimal Scintilla headers the
+  reference build needs are vendored under `tools/reference-headers/`
+  with the upstream license.
+- `bench/head-to-head.json`: the full 571-case measurement record.
+
+### Changed
+
+- Version 0.2.0 → 0.3.0.
+
 ## [0.2.0] — 2026-12-23
 
 Roadmap Phase 0 (hygiene and baselines) and Phase 1 (catalogue

@@ -95,6 +95,44 @@ jobs:
           path: bench-results.jsonl
           if-no-files-found: error
 
+  head-to-head:
+    name: Measured head-to-head vs the C++ reference
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Fetch the pinned Lexilla reference tree
+        run: |
+          curl -L -o lexilla-master.zip \
+            https://github.com/notepadrust/Syntax/releases/download/reference-lexilla-5-6-0/lexilla-master.zip
+          echo "8711e65095e11ce44a8c20ed35ecffa633a58a16180db835a9ebca164a0f2b9f  lexilla-master.zip" | sha256sum -c -
+          mkdir -p reference && unzip -q lexilla-master.zip -d reference
+
+      - name: Run the head-to-head comparison and gate it
+        run: |
+          # Full timing profile over the CI subset (one fixture per lexer
+          # plus the corpus cases); gates against the committed baseline
+          # with the headroom the documented variance band requires.
+          python3 tools/head_to_head.py \
+            --lexilla-dir reference/lexilla-master \
+            --subset \
+            --out bench/head-to-head-ci.json \
+            --check bench/head-to-head-baseline.json
+
+      - name: Upload head-to-head results
+        uses: actions/upload-artifact@v4
+        with:
+          name: head-to-head-results
+          path: bench/head-to-head-ci.json
+          if-no-files-found: error
+
   windows-test:
     name: Windows x64 build and test
     runs-on: windows-latest

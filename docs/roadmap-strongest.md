@@ -488,7 +488,7 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable.
 | 2 | ~~Hygiene debt~~ **Closed 2026-12-23 (Phase 0)**: paths, generators, prose and doc pointers all repaired and guarded by tests | 0 |
 | 3 | ~~`PropertyNames()` ordering diverges~~ **Closed 2026-12-23 (Phase 0)**: the divergence was unverified — the reference is definition-order and the ports already match; now pinned order-exact by a golden-based parity test (the planned "sort" would have created the divergence) | 0 |
 | 4 | Property *values* cannot reach a wrapped lexer through the Edit adapter (`property_set` not surfaced; untested path) | 0 (coordinated with Edit) — **still open** |
-| 5 | No measured head-to-head performance vs the compiled reference — today's ~54 MB/s aggregate says nothing about the gap | 2 |
+| 5 | ~~No measured head-to-head performance vs the compiled reference~~ **Closed 2026-12-23 (Phase 2)**: measured over every committed document, CI-gated — aggregate 0.79×, gap is systematic (see `docs/benchmarks.md`) | 2 |
 | 6 | Refined mode does not exist — reference quirks are preserved in classic mode by contract with no opt-out for hosts that want the *fixed* behaviour | 3 |
 | 7 | No fuzzing, and stability is enforced only on the committed corpus/fixtures, not on generated inputs | 4 |
 | 8 | Nothing ships beyond the reference catalogue — "strongest ever" needs languages the reference cannot highlight at all (Swift, Kotlin, Dockerfile, HCL/Terraform, Groovy are headline examples) | 5 |
@@ -749,13 +749,14 @@ the differential/corpus/metadata suites green and byte-unchanged unless
 the phase says otherwise. "Closes" tags reference §6.2.
 
 **Status (2026-12-23, unified edition):** this roadmap adopted
-(including the ENGINE-2 track). **Phases 0 and 1 have landed** (see
-`CHANGELOG.md` 0.2.0 and the phase log in Appendix C): catalogue
+(including the ENGINE-2 track). **Phases 0, 1, and 2 have landed** (see
+`CHANGELOG.md` 0.2.0/0.3.0 and the phase log in Appendix C): catalogue
 complete at 139/139 (`bib` first-party), the hygiene batch, the
 SHA-256 byte-integrity canary, the PropertyNames parity layer, the
-`cppnocase` fixture, and the prose truth-pass. Baseline verification
-recorded: fmt/clippy/workspace tests and the cabi build green, plus
-the new layers. Phase 0's Edit-side property gap (the one item that
+`cppnocase` fixture, the prose truth-pass, and the measured
+head-to-head against the compiled reference (`docs/benchmarks.md`,
+CI-gated: aggregate **0.79×**, the gap is systematic and is Phase 6's
+first target). Phase 0's Edit-side property gap (the one item that
 lives outside this repository) **is closed as of 2026-12-23**: Edit 0.2.0 (`3ac52fd`) added
 `LexerInstance::property_set`/`property_get` with the upstream semantics,
 this workspace pins that revision, and `tests/edit_integration.rs` proves
@@ -797,15 +798,18 @@ assertion updated.
 
 ### Phase 2 — the measured head-to-head (closes #5)
 
-| Task | Detail |
+**Landed 2026-12-23.** Outcome: the question "faster or slower than the
+reference, per lexer, same machine" now has a measured, CI-gated answer.
+
+| Task | Outcome |
 | --- | --- |
-| Same-driver benchmark harness | Extend `tools/reference_dump.cpp` with a timing mode and add a Rust driver that runs the **same documents** (corpus + fixtures) through the compiled reference and our engine on one machine, release builds on both sides, reporting per-lexer whole-lex and fold throughput plus re-lex cost |
-| Publish the comparison | `docs/benchmarks.md`: methodology, machine disclosure, variance discipline (reuse the documented CI variance band rules), and the first per-lexer table — wins, ties, losses, no smoothing |
-| CI integration | A comparison job runs the harness on a manifest subset, records results as artifacts, and gates on regression against the recorded baseline; dev-time tooling only — the C++ reference never becomes a dependency of anything shipped |
-| Dev tooling isolation | The reference sources for the harness come from the operator-provided tree at the pinned revision, exactly as the fixture generator does today |
+| Same-driver benchmark harness | **Landed**: `tools/reference_bench.cpp` (compiled `-O2` against the operator-provided pinned tree) mirrors `benches/lexing.rs`'s timing discipline exactly — warm-state pass, adaptive warm-up, batched median, 5-line re-lex window with the same null rule; the Rust bench gained `--fixtures` (all 555 manifest cases), `--dump-cases`, and `--no-tiled` modes over one shared measurement core; `tools/head_to_head.py` drives both engines over every committed document (558 fixtures + 13 corpus cases) and merges per case |
+| Publish the comparison | **Landed**: `docs/benchmarks.md` — methodology (machine, compilers, flags, `lto = "thin"` disclosure), variance discipline, and the first full per-lexer table. The honest headline: **aggregate 0.79×** (reference 80.9 MB/s vs ours 64.2 over 130,968 bytes), 5 wins / 13 ties / 119 losses of 137 lexers, ratios clustered (median 0.73) — the gap is **systematic, not algorithmic**, the first Phase 6 target; re-lex windows are equivalent (33.8% vs 31.2% median share), so the incremental path is not the problem |
+| CI integration | **Landed**: a dedicated `head-to-head` job fetches the pinned reference (release asset `reference-lexilla-5-6-0`, sha256-verified), runs the subset shape (one fixture per lexer + corpus, full timing profile), gates against the committed `bench/head-to-head-baseline.json` (aggregate 0.75× headroom while the baseline is from the development container; per-lexer 0.55× for ≥2 KB lexers — calibrated on measured run-to-run drift where small-fixture lexers swing 2×), and uploads the results as artifacts. Dev-time tooling only; the reference never becomes a shipped dependency |
+| Dev tooling isolation | **Landed**: the reference tree comes from the pinned release asset (the exact zip the fixtures were generated from); the minimal Scintilla headers the reference build needs are vendored under `tools/reference-headers/` with the upstream license |
 
 Acceptance: `docs/benchmarks.md` answers "faster or slower than the
-reference, per lexer, measured on the same machine"; CI gates it.
+reference, per lexer, measured on the same machine"; CI gates it. ✓
 
 ### Phase 3 — refined mode (closes #6, #12)
 
@@ -1238,15 +1242,24 @@ differential (styles and folds equal the reference document across
 the crate boundary) · workspace tests (61 lib + 8 integration files)
 · `clippy -D warnings` both configurations · release build ·
 17-case benchmark suite with per-merge artifacts and the documented
-runner-variance band (−7%…+49%, median +33%).
+runner-variance band (−7%…+49%, median +33%) · **measured head-to-head
+vs the compiled reference (Phase 2)**: all committed documents through both
+engines, one machine, one methodology; CI job gates the subset shape
+against the committed baseline and attaches artifacts
+(`docs/benchmarks.md`: aggregate 0.79×, per-lexer table).
 
 ## Appendix C — Phase log (update at every phase review)
 
 | Phase | Status | Notes |
 | --- | --- | --- |
 | 0 — Hygiene and baselines | **Complete** (2026-12-23, 0.2.0) | All items landed except the Edit-side property gap (coordinated separately). The `PropertyNames` item resolved by evidence — see §8 Phase 0 |
+<<<<<<< HEAD
 | 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (558 total) |
 | 2 — Measured head-to-head | Not started | Same machine, same documents, both engines |
+=======
+| 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (558 total) |
+| 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate 0.79×, systematic gap identified; `docs/benchmarks.md` + CI gate + pinned reference asset |
+>>>>>>> 481213e (Land roadmap Phase 2: the measured head-to-head vs the C++ reference (0.3.0))
 | 3 — Refined mode | Not started | Divergence ledger opens |
 | 4 — Property/fuzz engine | Not started | Stability + EOF-edge generators |
 | 5 — Beyond the reference catalogue | Not started | `extended` feature; see also Phase 13 |

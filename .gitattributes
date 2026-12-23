@@ -24,3 +24,7 @@ crates/syntax/tests/property_names.txt text eol=lf
 # The first-party corpus (no-oracle lexers) is byte-exact test data in the
 # same discipline as the corpora above.
 crates/syntax/tests/firstparty-examples/** binary
+
+# Vendored reference headers stay byte-exact (they are inputs to the
+# C++ reference build in dev tooling).
+tools/reference-headers/** binary

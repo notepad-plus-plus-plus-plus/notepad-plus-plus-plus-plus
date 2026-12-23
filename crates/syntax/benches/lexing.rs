@@ -9,6 +9,13 @@
 //! - `--quick` — shorter runs (about 0.3 ms per batch, 3 batches); for CI
 //!   smoke runs where precision matters less
 //! - `--json` — one JSON object per line instead of the human table
+//! - `--fixtures` — append the differential-fixture corpus (one benchmark
+//!   case per `tests/fixtures/manifest.json` entry) to the corpus cases;
+//!   the head-to-head driver (`tools/head_to_head.py`) runs the same
+//!   documents through the compiled C++ reference (`tools/reference_bench.cpp`)
+//!   with the same methodology, so the two outputs are directly comparable
+//! - `--dump-cases` — print the corpus case table as JSON and exit (the
+//!   head-to-head driver uses it to feed the C++ side)
 //! - `--bench` — ignored (Cargo passes it when running via `cargo bench`)
 //!
 //! The harness is deliberately dependency-free: batches are timed with
@@ -404,7 +411,9 @@ struct Metrics {
     bytes: usize,
     lex_ns: f64,
     fold_ns: f64,
-    window_ns: f64,
+    /// The re-lex window cost, or `None` when the document was too short
+    /// for a representative window (fewer than 12 lines).
+    window_ns: Option<f64>,
 }
 
 impl Metrics {
@@ -413,18 +422,101 @@ impl Metrics {
     }
 
     /// The incremental window's cost as a share of the full pass (per cent).
-    fn window_share(&self) -> f64 {
-        100.0 * self.window_ns / self.lex_ns
+    fn window_share(&self) -> Option<f64> {
+        self.window_ns.map(|w| 100.0 * w / self.lex_ns)
     }
 }
 
-fn run_case(case: &Case, text: &[u8], quick: bool) -> Metrics {
+/// The shared measurement core of every case: whole-document `lex`, whole
+/// document `fold` with folding enabled, and a mid-document 5-line restart
+/// window seeded with the style of the character before it. The document
+/// must already be fully styled (a warm-up pass has run).
+///
+/// `require_window` asserts a window exists (the corpus cases are large
+/// enough); fixture documents below 12 lines skip the window instead and
+/// report `None`, the same rule `tools/reference_bench.cpp` applies so the
+/// head-to-head numbers line up.
+fn measure_metrics(
+    lexer: &mut dyn Lexer5,
+    doc: &mut TestDocument,
+    quick: bool,
+    require_window: bool,
+) -> Metrics {
     let (target, batches) = if quick {
         (Duration::from_micros(300), 3)
     } else {
         (Duration::from_millis(2), 5)
     };
 
+    let lex_ns = measure_median_ns(target, batches, || {
+        lexer.lex(0, doc.length(), 0, doc);
+    });
+    let fold_ns = measure_median_ns(target, batches, || {
+        lexer.fold(0, doc.length(), 0, doc);
+    });
+
+    // Restart lexing mid-document like a host does after an edit: from a
+    // line boundary, with the style of the character before the window.
+    let last_line = doc.line_from_position(doc.length());
+    let window_line = last_line / 2;
+    let start = doc.line_start(window_line).max(0) as usize;
+    let end = (doc.line_start(window_line + WINDOW_LINES as isize)).min(doc.length());
+    let window_ns = if require_window {
+        assert!(
+            start > 0 && end as usize > start,
+            "document too short for a window"
+        );
+        Some(measure_and_window(
+            lexer,
+            doc,
+            start,
+            end,
+            init_style_of(doc, start),
+            target,
+            batches,
+        ))
+    } else if last_line >= 11 && start > 0 && end as usize > start {
+        Some(measure_and_window(
+            lexer,
+            doc,
+            start,
+            end,
+            init_style_of(doc, start),
+            target,
+            batches,
+        ))
+    } else {
+        None
+    };
+
+    Metrics {
+        bytes: doc.length() as usize,
+        lex_ns,
+        fold_ns,
+        window_ns,
+    }
+}
+
+fn init_style_of(doc: &TestDocument, start: usize) -> i32 {
+    i32::from(doc.style_at(start as isize - 1))
+}
+
+fn measure_and_window(
+    lexer: &mut dyn Lexer5,
+    doc: &mut TestDocument,
+    start: usize,
+    end: isize,
+    init_style: i32,
+    target: Duration,
+    batches: u32,
+) -> f64 {
+    let window_len = end - start as isize;
+    measure_median_ns(target, batches, || {
+        lexer.lex(start, window_len, init_style, doc);
+    })
+}
+
+fn run_case(case: &Case, text: &[u8], quick: bool) -> Metrics {
     let mut lexer = setup_lexer(case);
     let mut doc = TestDocument::new();
     doc.set(text);
@@ -434,35 +526,67 @@ fn run_case(case: &Case, text: &[u8], quick: bool) -> Metrics {
     lexer.fold(0, doc.length(), 0, &mut doc);
     assert_eq!(doc.styles_text().len(), text.len(), "style byte count");
 
-    let lex_ns = measure_median_ns(target, batches, || {
-        lexer.lex(0, doc.length(), 0, &mut doc);
-    });
-    let fold_ns = measure_median_ns(target, batches, || {
-        lexer.fold(0, doc.length(), 0, &mut doc);
-    });
-
-    // Restart lexing mid-document like a host does after an edit: from a
-    // line boundary, with the style of the character before the window.
-    let last_line = doc.line_from_position(doc.length());
-    let window_line = last_line / 2;
-    let start = doc.line_start(window_line).max(0) as usize;
-    let end = (doc.line_start(window_line + WINDOW_LINES as isize)).min(doc.length());
-    assert!(
-        start > 0 && end as usize > start,
-        "document too short for a window"
-    );
-    let init_style = i32::from(doc.style_at(start as isize - 1));
-    let window_len = end - start as isize;
-    let window_ns = measure_median_ns(target, batches, || {
-        lexer.lex(start, window_len, init_style, &mut doc);
-    });
-
+    let metrics = measure_metrics(lexer.as_mut(), &mut doc, quick, true);
     Metrics {
         bytes: text.len(),
-        lex_ns,
-        fold_ns,
-        window_ns,
+        ..metrics
     }
+}
+
+/// One differential fixture as a benchmark case: the same text, word lists
+/// and properties the byte-exactness tests verify, driven identically.
+#[derive(serde::Deserialize)]
+struct FixtureEntry {
+    lexer: String,
+    name: String,
+    keywords: Vec<String>,
+    props: String,
+    text_file: String,
+    #[allow(dead_code)]
+    expected_file: String,
+}
+
+fn fixtures_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+}
+
+fn run_fixture_case(entry: &FixtureEntry, quick: bool) -> Metrics {
+    let text = fs::read(fixtures_dir().join(&entry.text_file))
+        .unwrap_or_else(|e| panic!("fixture {}: {}", entry.name, e));
+
+    let mut lexer = notepadrust_syntax::create_lexer(&entry.lexer)
+        .unwrap_or_else(|| panic!("no lexer {}", entry.lexer));
+    for (n, kw) in entry.keywords.iter().take(8).enumerate() {
+        if kw != "-" {
+            let result = lexer.word_list_set(n as i32, kw.as_bytes());
+            assert_eq!(
+                result, 0,
+                "word list {n} rejected for fixture {}",
+                entry.name
+            );
+        }
+    }
+    // Fold like a host that turns folding on for every head-to-head case,
+    // matching tools/reference_bench.cpp.
+    lexer.property_set("fold", b"1");
+    if entry.props != "-" {
+        for pair in entry.props.split(';') {
+            if pair.is_empty() {
+                continue;
+            }
+            let (key, value) = pair.split_once('=').expect("prop pair");
+            lexer.property_set(key, value.as_bytes());
+        }
+    }
+
+    let mut doc = TestDocument::new();
+    doc.set(&text);
+    lexer.lex(0, doc.length(), 0, &mut doc);
+    lexer.fold(0, doc.length(), 0, &mut doc);
+
+    measure_metrics(lexer.as_mut(), &mut doc, quick, false)
 }
 
 fn thousands(n: usize) -> String {
@@ -482,27 +606,88 @@ fn main() {
     let list = args.iter().any(|a| a == "--list");
     let json = args.iter().any(|a| a == "--json");
     let quick = args.iter().any(|a| a == "--quick");
+    // `--fixtures` appends the differential-fixture corpus (one benchmark
+    // case per manifest entry) to the corpus cases: the head-to-head driver
+    // runs the same documents through the compiled C++ reference.
+    let fixtures = args.iter().any(|a| a == "--fixtures");
+    // `--no-tiled` drops the `@1m` tiled variants: external comparison
+    // tooling runs only the committed documents.
+    let no_tiled = args.iter().any(|a| a == "--no-tiled");
+    // `--dump-cases` prints the corpus case table as JSON (id, language,
+    // file, word lists, properties) and exits, so external tooling can
+    // drive the same cases through another engine.
+    let dump_cases = args.iter().any(|a| a == "--dump-cases");
     let filter = args
         .iter()
         .find(|a| !a.starts_with("--"))
         .cloned()
         .unwrap_or_default();
 
+    if dump_cases {
+        for case in CASES.iter().filter(|c| c.id.contains(&filter)) {
+            let keywords: Vec<String> = case
+                .keywords
+                .iter()
+                .map(|k| serde_json::to_string(k).unwrap())
+                .collect();
+            let props: Vec<String> = case
+                .props
+                .iter()
+                .map(|(k, v)| {
+                    format!(
+                        "{{\"key\":{},\"value\":{}}}",
+                        serde_json::to_string(k).unwrap(),
+                        serde_json::to_string(v).unwrap()
+                    )
+                })
+                .collect();
+            println!(
+                "{{\"case\":{},\"lexer\":{},\"file\":{},\"keywords\":[{}],\"props\":[{}]}}",
+                serde_json::to_string(case.id).unwrap(),
+                serde_json::to_string(case.language).unwrap(),
+                serde_json::to_string(case.file).unwrap(),
+                keywords.join(","),
+                props.join(",")
+            );
+        }
+        return;
+    }
+
     let mut jobs: Vec<(&Case, Option<usize>)> = CASES
         .iter()
         .map(|c| (c, None))
-        .chain(TILED_CASES.iter().map(|id| {
-            (
-                CASES
-                    .iter()
-                    .find(|c| c.id == *id)
-                    .unwrap_or_else(|| panic!("tiled case {id} not in CASES")),
-                Some(TILED_TARGET),
-            )
-        }))
+        .chain(if no_tiled {
+            Vec::new().into_iter()
+        } else {
+            TILED_CASES
+                .iter()
+                .map(|id| {
+                    (
+                        CASES
+                            .iter()
+                            .find(|c| c.id == *id)
+                            .unwrap_or_else(|| panic!("tiled case {id} not in CASES")),
+                        Some(TILED_TARGET),
+                    )
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+        })
         .filter(|(c, _)| c.id.contains(&filter))
         .collect();
     jobs.sort_by_key(|(c, t)| (t.is_some(), c.id));
+
+    let mut fixture_jobs: Vec<FixtureEntry> = Vec::new();
+    if fixtures {
+        let manifest = fs::read_to_string(fixtures_dir().join("manifest.json")).expect("manifest");
+        fixture_jobs = serde_json::from_str(&manifest).expect("parse manifest");
+        if !filter.is_empty() {
+            fixture_jobs.retain(|e| {
+                format!("fixtures/{}", e.text_file).contains(&filter) || e.lexer.contains(&filter)
+            });
+        }
+        fixture_jobs.sort_by(|a, b| a.text_file.cmp(&b.text_file));
+    }
 
     if list {
         for (c, tiled) in &jobs {
@@ -511,6 +696,9 @@ fn main() {
             } else {
                 println!("{} ({})", c.id, c.language);
             }
+        }
+        for e in &fixture_jobs {
+            println!("fixtures/{} ({})", e.text_file, e.lexer);
         }
         return;
     }
@@ -537,59 +725,15 @@ fn main() {
             None => case.id.to_string(),
         };
         let metrics = run_case(case, &text, quick);
-        // A `Fold` call under 100 ns did no work: hypertext folds inline
-        // during `lex`, and markdown/errorlist define no folder. Report
-        // nothing rather than a bogus throughput.
-        let folds = metrics.fold_ns >= 100.0;
-        if json {
-            let fold_ns = if folds {
-                format!("{:.1}", metrics.fold_ns)
-            } else {
-                "null".to_string()
-            };
-            let fold_mbps = if folds {
-                format!("{:.1}", Metrics::mb_per_s(metrics.bytes, metrics.fold_ns))
-            } else {
-                "null".to_string()
-            };
-            println!(
-                "{{\"case\":\"{}\",\"lexer\":\"{}\",\"bytes\":{},\"lex_ns\":{:.1},\
-                 \"lex_mbps\":{:.1},\"fold_ns\":{},\"fold_mbps\":{},\
-                 \"relex_window_ns\":{:.1},\"relex_share_pct\":{:.2}}}",
-                id,
-                case.language,
-                metrics.bytes,
-                metrics.lex_ns,
-                Metrics::mb_per_s(metrics.bytes, metrics.lex_ns),
-                fold_ns,
-                fold_mbps,
-                metrics.window_ns,
-                metrics.window_share()
-            );
-        } else {
-            let fold_us = if folds {
-                format!("{:>10.1}", metrics.fold_ns / 1e3)
-            } else {
-                format!("{:>10}", "-")
-            };
-            let fold_mbps = if folds {
-                format!("{:>8.1}", Metrics::mb_per_s(metrics.bytes, metrics.fold_ns))
-            } else {
-                format!("{:>8}", "-")
-            };
-            println!(
-                "{:<32} {:>9}  {:>10.1} {:>8.1}  {} {}  {:>10.1} {:>7.1}%",
-                id,
-                thousands(metrics.bytes),
-                metrics.lex_ns / 1e3,
-                Metrics::mb_per_s(metrics.bytes, metrics.lex_ns),
-                fold_us,
-                fold_mbps,
-                metrics.window_ns / 1e3,
-                metrics.window_share()
-            );
-        }
+        emit_case(&id, case.language, &metrics, json);
         results.push((id, case.language.to_string(), metrics));
+    }
+
+    for entry in &fixture_jobs {
+        let metrics = run_fixture_case(entry, quick);
+        let id = format!("fixtures/{}", entry.text_file);
+        emit_case(&id, &entry.lexer, &metrics, json);
+        results.push((id, entry.lexer.clone(), metrics));
     }
 
     if !json && !results.is_empty() {
@@ -599,6 +743,79 @@ fn main() {
             "\naggregate whole-document lexing: {:.1} MB/s (weighted over {} cases)",
             total_bytes as f64 / 1.048_576e6 / (lex_ns / 1e9),
             results.len()
+        );
+    }
+}
+
+/// Print one case's metrics as a JSON line (the schema shared with
+/// `tools/reference_bench.cpp`) or as a human-table row.
+fn emit_case(id: &str, language: &str, metrics: &Metrics, json: bool) {
+    // A `Fold` call under 100 ns did no work: hypertext folds inline
+    // during `lex`, and markdown/errorlist define no folder. Report
+    // nothing rather than a bogus throughput.
+    let folds = metrics.fold_ns >= 100.0;
+    if json {
+        let fold_ns = if folds {
+            format!("{:.1}", metrics.fold_ns)
+        } else {
+            "null".to_string()
+        };
+        let fold_mbps = if folds {
+            format!("{:.1}", Metrics::mb_per_s(metrics.bytes, metrics.fold_ns))
+        } else {
+            "null".to_string()
+        };
+        let window_ns = match metrics.window_ns {
+            Some(w) => format!("{w:.1}"),
+            None => "null".to_string(),
+        };
+        let share = match metrics.window_share() {
+            Some(s) => format!("{s:.2}"),
+            None => "null".to_string(),
+        };
+        println!(
+            "{{\"case\":\"{}\",\"lexer\":\"{}\",\"bytes\":{},\"lex_ns\":{:.1},\
+             \"lex_mbps\":{:.1},\"fold_ns\":{},\"fold_mbps\":{},\
+             \"relex_window_ns\":{},\"relex_share_pct\":{}}}",
+            id,
+            language,
+            metrics.bytes,
+            metrics.lex_ns,
+            Metrics::mb_per_s(metrics.bytes, metrics.lex_ns),
+            fold_ns,
+            fold_mbps,
+            window_ns,
+            share
+        );
+    } else {
+        let fold_us = if folds {
+            format!("{:>10.1}", metrics.fold_ns / 1e3)
+        } else {
+            format!("{:>10}", "-")
+        };
+        let fold_mbps = if folds {
+            format!("{:>8.1}", Metrics::mb_per_s(metrics.bytes, metrics.fold_ns))
+        } else {
+            format!("{:>8}", "-")
+        };
+        let window_us = match metrics.window_ns {
+            Some(w) => format!("{:>10.1}", w / 1e3),
+            None => format!("{:>10}", "-"),
+        };
+        let share = match metrics.window_share() {
+            Some(s) => format!("{:>6.1}%", s),
+            None => format!("{:>7}", "-"),
+        };
+        println!(
+            "{:<32} {:>9}  {:>10.1} {:>8.1}  {} {}  {} {}",
+            id,
+            thousands(metrics.bytes),
+            metrics.lex_ns / 1e3,
+            Metrics::mb_per_s(metrics.bytes, metrics.lex_ns),
+            fold_us,
+            fold_mbps,
+            window_us,
+            share
         );
     }
 }

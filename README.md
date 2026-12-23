@@ -372,6 +372,24 @@ worth knowing when reading the numbers:
   lines) accumulates thousands of history entries and pays ~65 µs, while
   ordinary documents with a handful of defines restart in ~1 µs.
 
+### Measured against the C++ reference (head-to-head)
+
+`tools/head_to_head.py` runs the same committed documents (the 558
+differential fixtures plus the 13 corpus cases) through our engine and
+the compiled reference on one machine — release profile with
+`lto = "thin"` vs `g++ -O2` against the pinned reference tree (release
+asset `reference-lexilla-5-6-0`) — under one timing discipline
+(`benches/lexing.rs` / `tools/reference_bench.cpp`). The first full
+measurement (`docs/benchmarks.md` has the methodology and the
+per-lexer table): reference **80.9 MB/s** aggregate, ours **64.2 MB/s**
+— **0.79×**, honest and unsmoothed. The per-lexer ratios cluster
+tightly (median 0.73): the gap is systematic — a common cost driver in
+the runtime, not any lexer's algorithm — and the re-lex windows are
+equivalent (34% vs 31% of a full pass). CI runs the subset shape, gates
+it against `bench/head-to-head-baseline.json`, and attaches the results
+to every run; the byte-weighted loss table orders the Phase 6
+optimization programme.
+
 ## Repository layout
 
 ```
