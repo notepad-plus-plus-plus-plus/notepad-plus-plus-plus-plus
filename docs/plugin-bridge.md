@@ -153,8 +153,8 @@ Command ID ranges (from the reference `resource.h`):
 | --- | --- |
 | `22000–22999` | Plugin menu commands (`ID_PLUGINS_CMD`) |
 | `23000–24999` | Dynamically allocated command IDs (`NPPM_ALLOCATECMDID`) |
-| Scintilla markers | from 16 upward via `NPPM_ALLOCATEMARKER` |
-| Scintilla indicators | from 7 upward via `NPPM_ALLOCATEINDICATOR` |
+| Scintilla markers | 1–14 via `NPPM_ALLOCATEMARKER` (reference `IDAllocator(1, 15)`) |
+| Scintilla indicators | 9–20 via `NPPM_ALLOCATEINDICATOR` (reference `IDAllocator(9, 21)`) |
 
 ### 2.3 The three message channels
 

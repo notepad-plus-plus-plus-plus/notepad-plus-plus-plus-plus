@@ -26,6 +26,14 @@ pub const ID_PLUGINS_CMD_LIMIT: u32 = 0x000059d7;
 pub const ID_PLUGINS_CMD_DYNAMIC: u32 = 0x000059d8;
 /// ID_PLUGINS_CMD_DYNAMIC_LIMIT range bound
 pub const ID_PLUGINS_CMD_DYNAMIC_LIMIT: u32 = 0x000061a7;
+/// MARKER_PLUGINS range bound
+pub const MARKER_PLUGINS: u32 = 0x00000001;
+/// MARKER_PLUGINS_LIMIT range bound
+pub const MARKER_PLUGINS_LIMIT: u32 = 0x0000000f;
+/// INDICATOR_PLUGINS range bound
+pub const INDICATOR_PLUGINS: u32 = 0x00000009;
+/// INDICATOR_PLUGINS_LIMIT range bound
+pub const INDICATOR_PLUGINS_LIMIT: u32 = 0x00000014;
 // NPPM_* application messages (plugin -> host)
 /// NPPM message number
 pub const NPPM_ACTIVATEDOC: u32 = 0x00000804;
