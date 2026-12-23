@@ -166,10 +166,20 @@ export callbacks. The bridge must reproduce all three channels.
 NPPM_*, wParam, lParam)`. `NPPM` messages are `WM_USER + 1000 + n`
 (NPPMSG = `WM_USER + 1000`); the "current document convenience"
 family (`NPPM_GETFULLCURRENTPATH`, etc.) is `WM_USER + 3000 + n`
-(RUNCOMMAND_USER). String results follow a strict two-call protocol:
-the first call with a NULL buffer returns the required number of
-`wchar_t` (excluding the terminator); the second call with an
-allocated buffer copies and returns the count or `TRUE`.
+(RUNCOMMAND_USER). String results follow one of two documented
+protocols, verified in the reference implementation:
+
+- **Capacity-checked copy** (the RUNCOMMAND_USER family,
+  `NPPM_GETPLUGINSCONFIGDIR`, `NPPM_GETPLUGINHOMEPATH`, …):
+  `wParam` is the buffer capacity in `wchar_t` units (terminator
+  included); zero means the legacy trust mode — copy unchecked.
+  A non-zero capacity smaller than length+1 returns `FALSE` and
+  writes nothing; otherwise the string is copied, NUL-terminated,
+  and the message returns `TRUE`.
+- **Query-then-copy** (`NPPM_GETLANGUAGENAME`,
+  `NPPM_GETLANGUAGEDESC`): a NULL buffer returns the required
+  `wchar_t` count (excluding the terminator); a non-NULL buffer is
+  filled and the count returned.
 
 **Channel B — editor messages.** `SendMessage(<sci handle>,
 SCI_*, wParam, lParam)`. `SCI` messages are numbered 2000–2999 plus
@@ -257,13 +267,17 @@ struct SCNotification {
     Sci_Position annotationLinesAdded;
     int updated;            // SC_UPDATE_* bits (SCN_UPDATEUI)
     int listCompletionMethod;
-    Sci_Position character, foldParent[4]/*unused*/;   // trailing fields omitted upstream 5.7: keep the classic prefix only
+    int characterSource;    // SCN_CHARADDED input source (Scintilla 5)
 };
 ```
 
-(The exact field set we must serialize is the classic prefix through
-`listCompletionMethod`; later upstream additions are not observed by
-real-world plugins. The bridge zeroes the remainder.)
+(The host allocates this struct, so the mirror must carry the full
+reference field order — including the trailing `characterSource` — to
+160 bytes on x64: plugins may copy the whole struct, and a short
+allocation would let a plugin read or write past the end. Fields a
+given notification does not use are zeroed before delivery; only the
+fields up to `listCompletionMethod` are ever non-zero today, but the
+size and offsets are the full reference layout.)
 
 Event sources and `nmhdr` conventions:
 
@@ -689,7 +703,7 @@ in silently:
 | `NppData` | 24 | three HWNDs, order fixed |
 | `FuncItem` | 152 | name[64] × 2 + fn ptr + int + bool + pad + ptr |
 | `ShortcutKey` | 4 | three bools + `UCHAR` |
-| `SCNotification` | 152 (classic prefix) | field order through `listCompletionMethod` |
+| `SCNotification` | 160 (full reference layout) | field order through `characterSource` |
 | `DockedWidgetData` | 72 | exact field order incl. `RECT` and both string pointers |
 | `CommunicationInfo` | 24 | `long` + two pointers |
 | `Sci_CharacterRange`, `Sci_TextRange`, `Sci_TextToFind` | 16/24/40 | position pairs, `lpstrText` handling |
@@ -1378,6 +1392,15 @@ and carries its acceptance tests in the same change.
 | ID | Scope | Acceptance |
 | --- | --- | --- |
 | M0 | `abi` + `marshal` + constant generator | layout/protocol tests pass on Linux and Windows; zero unsafe |
+
+M0 is implemented: `crates/plugin-bridge` ships `abi` (struct mirrors
++ `tools/gen_constants.py`-generated constants), `marshal` (both
+string protocols, lossless UTF-16 conversion), and the layout and
+constant conformance tests. The generator's committed output is
+rustfmt-stable; regenerating requires the reference snapshot headers
+outside the repository (the CI diff step starts when the snapshot is
+hosted; until then the conformance tests pin the values).
+
 | M1 | `host` + `sink` + `menu` + app `BridgeHost` skeleton | the "hello" conformance plugin loads, its menu items appear and run, `isUnicode` rejection and PE-arch rejection verified |
 | M2 | `sci` Phase A (view mirrors, text family, undo rule) + `notify` core | text-transformer plugin edits the live document and observes `SCN_MODIFIED`/`SCN_CHARADDED`; undo interleave test passes |
 | M3 | search/selection/marker/indicator/margin families + allocations | the reference search-and-mark plugin behavior passes conformance; `NPPM_ALLOCATE*` round-trips |

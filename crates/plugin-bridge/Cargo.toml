@@ -1,0 +1,20 @@
+[package]
+name = "npp-plugin-bridge"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lints.rust]
+# The workspace forbids unsafe. This crate will host Win32 FFI modules
+# (`host`, `sink`, `guest`, `direct`) in later milestones; each carries
+# `#[allow(unsafe_code)]` and per-block safety comments, per the design
+# in docs/plugin-bridge.md. Deny (not forbid) keeps the allow possible
+# while staying maximally strict everywhere else.
+unsafe_code = "deny"
+
+[lints.clippy]
+# The ABI mirrors model C structs with bool fields and pointer pairs
+# whose shape is fixed by the plugin interface.
+struct_excessive_bools = "allow"
