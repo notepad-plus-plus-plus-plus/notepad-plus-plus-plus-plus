@@ -27,6 +27,8 @@
 
 use crate::abi::MENU_ITEM_NAME_LEN;
 
+pub mod text_range;
+
 /// A conversion failure at the UTF-16 boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Utf16Error {

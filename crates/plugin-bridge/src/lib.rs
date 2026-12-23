@@ -14,18 +14,21 @@
 //!   string protocol with its UTF-16 conversion and truncation rules.
 //!   Everything is portable and unsafe-free; the layout tests pin the
 //!   x64 numbers.
-//! - **M1 (in progress): `host` + `sink` + `menu` + app skeleton.**
-//!   The loader core is in place: discovery, the PE architecture gate,
-//!   the id allocators, the menu model, and `host::PluginSet` — the
-//!   full load protocol, command dispatch, notification delivery,
-//!   message relay, and shutdown as portable logic over
-//!   `host::PluginModule`, with the real Win32 loader in `host::win`
-//!   (`cfg(windows)`, the crate's unsafe-allowed surface) and the
-//!   HWND registry in `sink`. Remaining for M1: the Windows window
-//!   sinks (subclass + SciCompat class) and the application-side
-//!   `BridgeHost` skeleton.
-//! - Later milestones add the Scintilla and NPPM gateways over the
-//!   first-party engines, the notification pump, docking, and guest
+//! - **M1 (done): `host` + `sink` + `menu` + app wiring.** The
+//!   plugin manager and window sinks landed in five tranches; the
+//!   M1 acceptance (the "hello" conformance plugin) is proven in
+//!   Windows CI. See `docs/plugin-bridge.md` §9 for the tranche
+//!   history.
+//! - **M2 (in progress): `sci` Phase A + `notify` core.** The
+//!   Scintilla gateway drives the first-party engine's
+//!   `Editor::dispatch` behind each view's SciCompat window: the
+//!   live-state mirror (widget edits in, engine patches out, the
+//!   undo pairing rule), the per-message IO classification, and
+//!   the notification pump with its per-plugin copy delivery and
+//!   flag filter. The portable core is testable everywhere; the
+//!   Windows shell (the SciCompat window procedure) and the app
+//!   adapter follow.
+//! - Later milestones add the NPPM gateway, docking, and guest
 //!   editors, per the design document's milestone table.
 //!
 //! Provenance: the plugin interface is treated as an observable
@@ -37,7 +40,10 @@ pub mod abi;
 pub mod alloc;
 pub mod discovery;
 pub mod host;
+pub mod interop;
 pub mod marshal;
 pub mod menu;
+pub mod notify;
 pub mod pe;
+pub mod sci;
 pub mod sink;

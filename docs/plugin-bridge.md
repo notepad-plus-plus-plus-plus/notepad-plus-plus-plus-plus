@@ -1478,6 +1478,50 @@ M1 is in progress. Landed so far, in two tranches:
 
 M1's engineering is complete; its acceptance is proven by the
 conformance run in Windows CI.
+
+M2 is in progress. Landed so far:
+
+- Tranche 1 (the portable core, Linux-testable): `interop` (the
+  `BridgeHost` trait's §5.4 subset — document binding, seed text,
+  dirty state, patch application, selection, caret scrolling — plus
+  the DTOs: `TextPatch`, `SelectionSnapshot`, `WidgetEdit(Batch)`
+  with the app's typed-character classification and
+  `SC_PERFORMED_*` attribution); `marshal::text_range` (the
+  `Sci_TextRange`/`Sci_TextToFind` wire split/build helpers for the
+  struct-IO messages); `notify` (the pump: source-event synthesis
+  into per-notification-copy delivery, the §2.5 `nmhdr`
+  conventions, the default five-bit `SCN_MODIFIED` filter with
+  per-plugin idempotent widening, the view event-mask filter, the
+  shutdown gate, the reentrancy depth counter with queued delivery
+  and a bounded drain, and NUL-terminated text payloads owned by
+  the publish call); and `sci` (the gateway: `Bridge` holding the
+  two `ScintillaView` mirrors plus the pump; the forward path —
+  widget batches queued and synthesized immediately, flushed into
+  the engine lazily before the next plugin message as no-undo,
+  unrecorded mirror steps with a sentinel-NUL convention; the
+  reverse path — engine modifications become sequential
+  `TextPatch`es pushed as one widget transaction; the undo pairing
+  ledger — plugin-originated transactions are tracked with their
+  exact undo edits, and a widget undo that matches replays the
+  engine's `SCI_UNDO`/`SCI_REDO` instead of mirroring, so the two
+  stacks stay coherent; the per-message IO classification table
+  keyed on the engine's own message enum; the
+  `prepare`/`dispatch`/`flush`/`after_dispatch` split so no plugin
+  pointer is touched while engine or host state is borrowed;
+  `SCI_GETMODIFY` answered from the host's dirty state; selection
+  mirrored on demand before selection-reading messages and pushed
+  back after selection-moving ones; autoc and macro-record drains
+  into the pump). `tests/sci_gateway.rs` drives all of it through
+  a scripted host, a scripted plugin, and a scripted plugin memory
+  arena — including the M2 undo-interleave acceptance (user types,
+  plugin edits, Ctrl+Z twice: the engine and widget agree with the
+  reference outcome), plugin-undo-to-patches, the text-family
+  buffer conventions, `Sci_TextRange`/`Sci_TextToFind` round trips,
+  the flag filter, the seal, and re-binding. Remaining for M2: the
+  Windows shell (the `SciCompat` window procedure routes through
+  the gateway over real plugin memory), the application adapter
+  implementing `BridgeHost`, and the text-transformer conformance
+  plugin in Windows CI.
 | M2 | `sci` Phase A (view mirrors, text family, undo rule) + `notify` core | text-transformer plugin edits the live document and observes `SCN_MODIFIED`/`SCN_CHARADDED`; undo interleave test passes |
 | M3 | search/selection/marker/indicator/margin families + allocations | the reference search-and-mark plugin behavior passes conformance; `NPPM_ALLOCATE*` round-trips |
 | M4 | `nppm` document services (open/save/reload/switch/encoding/format/lang) + BufferID registry + statusbar + version/dirs | the document-persona plugin passes: open, save, reload, encoding queries, tab activation |
