@@ -145,8 +145,8 @@ mod windows_only {
 
     /// Runs `program` with `arguments` under the runas verb.
     pub fn relaunch_elevated(program: &std::path::Path, arguments: &str) -> Result<bool, String> {
-        use windows::Win32::UI::Shell::SW_SHOWNORMAL;
         use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
         use windows::core::PCWSTR;
 
         let verb: Vec<u16> = OsStr::new("runas")
