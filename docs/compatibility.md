@@ -69,14 +69,17 @@ The classification, from the boundary fixtures generated through the
 compiled reference:
 
 - **Word/identifier buffers (100 / 250 / 260 / 1,000): not
-  observable.** `erlang_word_buffer_boundary`, `au3_sendkey_boundary`,
-  `tads3_word_buffer_boundary`,
+  observable *with short keyword tables*.** `erlang_word_buffer_boundary`,
+  `au3_sendkey_boundary`, `tads3_word_buffer_boundary`,
   `visualprolog_word_buffer_boundary` and the pre-existing
   `tcmd_longword` all pass byte-exact, and the styles are uniform
-  across the clamp positions: a truncated prefix cannot equal any
-  keyword (keyword tables are short), so classification never
-  diverges. These sites need **no refined branch** — the modes are
-  observably identical, pinned by the fixtures.
+  across the clamp positions: with the short lists a truncated
+  prefix cannot equal any keyword, so classification never
+  diverges. (The erlang 100-byte classification sites are the
+  measured exception — a truncation prefix CAN be made to match and
+  the clamp becomes observable; see the erlang finding below. The
+  port truncates there in classic mode, so the fixtures and the
+  refined branch coexist with this bullet.)
 - **The tcmd line buffer (16,384): observable.** `tcmd_longline`
   (17,000-byte lines) proves the reference stops styling a line at
   16,383 bytes — the tail of a `rem` comment line falls back to
@@ -114,14 +117,31 @@ verified, `file:line` evidence recorded):
 | Line buffers | 1000–1024 | `sas.rs` (2×), `progress.rs`, `powerpro.rs`, `ecl.rs` (2×), `d.rs`, `coffeescript.rs`, `tex.rs`, `metapost.rs`, `visualprolog.rs` | |
 
 **Discovered during the inventory — resolved by boundary fixture:**
-the `erlang` port uses `current_view().to_vec()` where the reference
-collects words into `char cur[100]` (`LexErlang.cxx:96`). The port is
-unbounded, which looked like an unpinned divergence. The differential
-suite now decides: the `erlang_word_buffer_boundary` fixture (120-byte
-and 105-byte identifiers, generated through the compiled reference)
-proves the port's output is byte-identical — the truncation never
-reaches observable styling. No divergence exists; the fixture pins it
-permanently.
+the `erlang` port used `current_view().to_vec()` where the reference
+collects words into `char cur[100]` (`LexErlang.cxx`). The first
+boundary probe (`erlang_word_buffer_boundary`, short keyword tables)
+showed byte-identical output — but that is only the *short-list*
+corner: **the truncation is observable.** Probed through the
+compiled reference with crafted keyword lists, both classification
+paths diverge when a truncation prefix matches:
+
+- The *atom* path: a 99-byte keyword and a 103-byte atom whose
+  first 99 bytes are that keyword — the reference truncates the
+  atom to 99 bytes, matches, and styles the whole atom KEYWORD;
+  the unbounded port saw the full 103 bytes, missed, and styled
+  ATOM.
+- The *doc-comment* path: the segment restarts AT the `@` (not
+  after it), so the truncated token is `@` + 98 tag bytes — with
+  that 99-byte word in slot 4 the reference matches and styles
+  the whole tag COMMENT_DOC; the unbounded port missed it.
+
+The `erlang_capacity_clamp_cur100` fixture pins both corners
+byte-exact against the compiled reference, and the port now
+truncates in classic mode at all three `cur[100]` sites (atoms,
+doc comments, preprocessor) while refined mode grows — the same
+observable-clamp rule as tcmd/tex/clarion. Dual tests:
+`tests/refined.rs::erlang_cur100_capacity`,
+`::erlang_doc_comment_cur100_capacity`.
 
 ### L5 — the Go digit-separator default (landed 0.4.0)
 
@@ -218,6 +238,71 @@ re-done. Refined mode does not need to change it.
 - **Tests**: the differential suite over the new fixture; classic
   mode changed from *crash* to *oracle-exact* — the byte-exactness
   contract was restored, not broken.
+
+### L11 — the property/stability engine and the measured reference surface (Phase 4; landed 0.6.0)
+
+The campaign (`tests/property_engine.rs`) generates, for every one of
+the 139 catalogue lexers, a deterministic corpus (byte soup, language
+soup spliced from the lexer's own fixtures, EOF truncations, CRLF
+twins) and asserts, per (lexer, document) pair: no panic, no hang
+(watchdog + progress channel), byte-determinism, whole-file ==
+per-line restart, sliding-window re-lex, and the CRLF discipline —
+the upstream `TestLexers.cxx`/`TestCRLF` protocols, run for the first
+time over *all* lexers rather than the examples the reference ships.
+Every case is reproducible from its printed seed
+(`PROPERTY_CASE=<lexer>:<doc>` re-runs one case; `PROPERTY_SEED`
+re-seeds the campaign).
+
+Building it fixed outright (never-reproduce rule, classic mode
+unchanged observably):
+
+- `TestDocument` line-state reads/writes past the line array clamp to
+  the base state / are dropped (the reference's UB, removed; found by
+  the COBOL/abaqus families).
+- A document ending in a partial multi-byte sequence reads missing
+  continuation bytes as NUL (found by the UTF-8 soup documents).
+- `LexAccessor::colour_to`'s `debug_assert` was stricter than the
+  reference's shipped NDEBUG contract (edifact on truncated
+  documents, virtual-end styling) — removed, the buffer logic is
+  bounds-guarded either way.
+- The cpp task-marker scan is bounded at EOF (the reference grows the
+  marker and loops forever on a document that ends inside a comment
+  word — the same never-reproduce class as its 2024–26 endless-loop
+  fixes; inputs that terminate before EOF are byte-identical).
+
+It also measured, for the first time, **the reference's own
+instability surface** (all lists measured against the compiled
+Lexilla 5.6.0; probe tools committed under `tools/`):
+
+- 44 lexers style the `\r` of a `\r\n` pair differently from its
+  `\n` on adversarial input (`reference_stability_survey.py`; the
+  reference's own `TestCRLF` discipline holds only over its example
+  corpus). The campaign's `\r`/`\n` same-style check is skipped for
+  them; everything else still runs.
+- Many lexers' reference implementations are per-line-restart-unstable
+  or window-unstable on adversarial input (`probe_per_line.cxx`,
+  `probe_window.cxx`; e.g. cpp's preprocessor activity state styles a
+  window starting inside an inactive region as active). Restart and
+  window comparisons are skipped for exactly the measured set; the
+  runs themselves (no-panic, no-hang, determinism) still execute.
+
+The campaign's convergence state — the port bugs it found and pinned
+with repros (the tracked follow-ups; each entry names its repro in
+`tests/property_engine.rs`):
+
+- Restart-unstable where the reference is stable (7): `coffeescript`
+  (identifier-vs-keyword at a restart boundary; per-case repro),
+  `DMIS`, `ecl`, `eiffelkw`, `escript`, `f77`, `fortran`
+  (campaign-case repros).
+- Bounded-range hangs where the reference is instant (3): `dart`
+  (every window re-lex seeded from a whole-file run), `diff` (the
+  CRLF twin of a truncated diff header), `escseq` (a soup splice of
+  its own fixture lines).
+
+These ten are the campaign's open convergence targets: the campaign
+test is `#[ignore]`d while they exist (CONVERGENCE IN PROGRESS), and
+each fix removes its list entry until the campaign runs unignored and
+green over all 139 lexers.
 
 ## Test-pair discipline
 

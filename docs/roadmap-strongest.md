@@ -1273,19 +1273,12 @@ proving which clamps are observable · the third reference-bug record
 | Phase | Status | Notes |
 | --- | --- | --- |
 | 0 — Hygiene and baselines | **Complete** (2026-12-23, 0.2.0) | All items landed except the Edit-side property gap (coordinated separately). The `PropertyNames` item resolved by evidence — see §8 Phase 0 |
-<<<<<<< HEAD
-| 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (559 total, including the erlang word-buffer boundary fixture) |
-| 2 — Measured head-to-head | Not started | Same machine, same documents, both engines |
-=======
 | 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (559 total, including the erlang word-buffer boundary fixture) |
 | 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate 0.82× after step 1 (0.75× before); `docs/benchmarks.md` + CI gate + pinned reference asset |
-| 3 — Refined mode | **Complete** (2026-12-23, 0.4.0 + 0.5.0) | surface + aliases + diagnostics; the 71-site capacity audit: observable clamps grow (tcmd line, tex/metapost interface lines, clarion numeric), word classes pinned non-observable; cpp names + Go default live; the audit fixed the metapost `interface=none` port panic (L10) |
-| 6 — Performance programme | **Step 1 landed** (2026-12-23, 0.5.1) | allocation + re-read removal on the shared hot paths; aggregate 0.753x -> 0.817x, first five outright wins; byte-exactness re-verified per change |  
->>>>>>> 481213e (Land roadmap Phase 2: the measured head-to-head vs the C++ reference (0.3.0))
-| 3 — Refined mode | Not started | Divergence ledger opens |
-| 4 — Property/fuzz engine | Not started | Stability + EOF-edge generators |
+| 3 — Refined mode | **Complete** (2026-12-23, 0.4.0 + 0.5.0) | surface + aliases + diagnostics; the 71-site capacity audit: observable clamps grow (tcmd line, tex/metapost interface lines, clarion numeric), word classes pinned non-observable; cpp names + Go default live; the audit fixed the metapost `interface=none` port panic (L10); the erlang `cur[100]` truncation re-classified as observable and ported (L4) |
+| 4 — Property/fuzz engine | **Machinery landed, convergence in progress** (2026-12-23, 0.6.0) | deterministic campaign over all 139 lexers (soup/truncation/CRLF corpora, watchdog): host never-reproduce fixes landed (TestDocument clamps, partial-UTF-8, `colour_to` NDEBUG parity, cpp task-marker bound); the reference's own instability surface measured for the first time (probe tools committed); 10 port bugs found and pinned with repros (7 restart, 3 hangs — L11); the campaign runs `#[ignore]`d until the pins are fixed |
 | 5 — Beyond the reference catalogue | Not started | `extended` feature; see also Phase 13 |
-| 6 — Performance programme | Not started | Driven by Phase 2 data |
+| 6 — Performance programme | **Step 1 landed** (2026-12-23, 0.5.1) | allocation + re-read removal on the shared hot paths; aggregate 0.753x -> 0.817x, first five outright wins; byte-exactness re-verified per change |
 | 7 — Portability (no_std/WASM/macOS) | Not started | |
 | 8 — Docs and host ergonomics | Not started | |
 | 9 — Syntax 1.0 | Not started | |

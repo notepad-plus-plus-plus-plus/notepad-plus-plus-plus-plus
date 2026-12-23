@@ -29,7 +29,7 @@ line and reads a fold level one line past the document end, so there is
 no reference output to port against; see
 `crates/syntax/src/lexers/bibtex.rs`). Verification runs in layers:
 
-1. **Differential fixtures** (576 fixture documents, 1,152 committed
+1. **Differential fixtures** (577 fixture documents, 1,154 committed
    style/level files): self-authored documents run through both the Rust
    port and the compiled C++ reference; style bytes and fold levels must
    match exactly.

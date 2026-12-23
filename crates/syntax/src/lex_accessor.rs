@@ -386,7 +386,14 @@ impl<'a> LexAccessor<'a> {
     pub fn colour_to(&mut self, pos: usize, ch_attr: i32) {
         // Only perform styling for non empty range [startSeg, pos + 1)
         let pos = pos.wrapping_add(1); // pos could be -1 in callers
-        debug_assert!(pos >= self.start_seg && pos <= self.length() as usize);
+        // The reference asserts `pos >= startSeg && pos <= Length()` here,
+        // but ships with asserts compiled out, and lexers (edifact on
+        // truncated documents, the virtual-end styling) exercise exactly
+        // the assert-off paths — NDEBUG behaviour is the observable
+        // contract, so the assert is deliberately not reproduced. The
+        // buffer logic below is bounds-guarded either way (the
+        // out-of-order case takes the `pos > start_seg == false` no-op,
+        // the over-length case flows into the guarded buffer writes).
         if pos > self.start_seg {
             let len = pos - self.start_seg;
             if self.valid_len + (len as SciPosition) >= BUFFER_SIZE {

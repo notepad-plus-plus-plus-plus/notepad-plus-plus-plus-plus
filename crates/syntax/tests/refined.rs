@@ -239,8 +239,10 @@ fn strict_property_diagnostics_in_refined_mode() {
 #[test]
 fn refined_mode_leaves_parity_lexers_untouched() {
     // A lexer without refined divergences is observably identical in
-    // both modes (the erlang/visualprolog/tads3/au3 boundary fixtures
-    // pin why the word-buffer clamps are not divergences).
+    // both modes (the visualprolog/tads3/au3 boundary fixtures pin why
+    // those word-buffer clamps are not divergences; erlang's `cur[100]`
+    // IS observable in the truncation-prefix corner and has its own
+    // pair below).
     let text = b"#!/bin/bash\nfor f in *.txt; do\n  echo \"$f\"\ndone\n";
     let classic = styles_of(
         notepadrust_syntax::create_lexer("bash").unwrap().as_mut(),
@@ -267,6 +269,99 @@ fn parse_expected(content: &str) -> Vec<i32> {
         }
     }
     panic!("no style line in fixture expected file");
+}
+
+/// A configured erlang instance in the given mode (keyword lists on
+/// the reference's slots).
+fn erlang_styled(refined: bool, keywords: &[(i32, &[u8])], text: &[u8]) -> Vec<u8> {
+    let mut lexer = if refined {
+        notepadrust_syntax::create_lexer_refined("erlang").unwrap()
+    } else {
+        notepadrust_syntax::create_lexer("erlang").unwrap()
+    };
+    for (slot, words) in keywords {
+        assert!(lexer.word_list_set(*slot, words) == 0);
+    }
+    styles_of(lexer.as_mut(), text)
+}
+
+#[test]
+fn erlang_cur100_capacity() {
+    // L4 (erlang): the reference classifies keywords through a
+    // `char cur[100]` buffer — a 99-byte keyword and a 103-byte atom
+    // whose first 99 bytes are that keyword: classic truncates the
+    // classification at 99 bytes and styles the whole atom as a
+    // keyword (byte-exact against the compiled reference, pinned by
+    // the `erlang_capacity_clamp_cur100` differential fixture);
+    // refined classifies the whole atom.
+    let keyword: &[u8] = b"case";
+    let long_word: Vec<u8> = keyword
+        .iter()
+        .copied()
+        .chain(std::iter::repeat_n(b'a', 95))
+        .collect();
+    let long_atom: Vec<u8> = long_word
+        .iter()
+        .copied()
+        .chain(b"tail".iter().copied())
+        .collect();
+    assert_eq!(long_word.len(), 99);
+
+    let mut text: Vec<u8> = long_atom.clone();
+    text.push(b'\n');
+    let expected_kw: Vec<u8> =
+        std::iter::repeat_n(SCE_ERLANG_KEYWORD as u8, long_atom.len()).collect();
+
+    let classic = erlang_styled(false, &[(0, &long_word)], &text);
+    let refined = erlang_styled(true, &[(0, &long_word)], &text);
+    assert_eq!(
+        &classic[..long_atom.len()],
+        &expected_kw[..],
+        "classic truncates classification at 99 bytes (reference parity)"
+    );
+    assert_ne!(
+        &refined[..long_atom.len()],
+        &expected_kw[..],
+        "refined classifies the whole atom"
+    );
+    assert_eq!(
+        &refined[..long_atom.len()],
+        &std::iter::repeat_n(SCE_ERLANG_ATOM as u8, long_atom.len()).collect::<Vec<u8>>()[..]
+    );
+
+    // Words that fit inside the buffer behave identically in both modes.
+    let short = erlang_styled(false, &[(0, b"case")], b"case 1.\n");
+    let short_refined = erlang_styled(true, &[(0, b"case")], b"case 1.\n");
+    assert_eq!(short, short_refined);
+    assert_eq!(short[..4], [SCE_ERLANG_KEYWORD as u8; 4]);
+}
+
+#[test]
+fn erlang_doc_comment_cur100_capacity() {
+    // L4 (erlang, doc-comment path): classification reads through the
+    // same `char cur[100]` buffer, and the doc segment restarts AT the
+    // `@` (not after it), so the 99-byte truncated token is `@` + 98
+    // tag bytes — exactly the slot-4 list word below. Byte-exact
+    // against the compiled reference (the differential fixture pins
+    // it); refined classifies the whole (unmatched) tag.
+    let doc_word: Vec<u8> = b"@".to_vec().into_iter().chain([b'd'; 98]).collect();
+    let mut text: Vec<u8> = b"%% @".to_vec();
+    text.extend_from_slice(&[b'd'; 120]);
+    text.push(b'\n');
+
+    let classic = erlang_styled(false, &[(4, &doc_word)], &text);
+    let refined = erlang_styled(true, &[(4, &doc_word)], &text);
+    // Positions 4..124 are the 120 tag bytes (`%% @` itself is 4 bytes).
+    assert_eq!(
+        classic[4..124],
+        [SCE_ERLANG_COMMENT_DOC as u8; 120],
+        "classic truncates the doc token at 99 bytes and matches (reference parity)"
+    );
+    assert_ne!(
+        refined[4..124],
+        [SCE_ERLANG_COMMENT_DOC as u8; 120],
+        "refined classifies the whole (unmatched) tag"
+    );
 }
 
 #[test]

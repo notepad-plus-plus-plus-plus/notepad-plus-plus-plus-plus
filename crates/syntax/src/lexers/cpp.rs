@@ -1357,6 +1357,10 @@ impl Lexer5 for LexerCPP {
         } else {
             self.options.digit_separator[0]
         };
+        // Refined mode: the reference's digit-separator default (`'`)
+        // stays — refined Go hosts use the `go` alias, which applies
+        // `lexer.cpp.digit.separator = "_"` through the ordinary,
+        // observable property path (ledger L5).
 
         let mut ch_prev_non_white = i32::from(b' ');
         let mut visible_chars = 0;
@@ -2565,6 +2569,17 @@ fn highlight_task_marker(
         let mut marker: Vec<u8> = Vec::new();
         let mut curr_pos = sc.current_pos as isize;
         loop {
+            // Bounded at the document end: the reference scan relies on
+            // `SafeGetCharAt` returning NUL past EOF, but NUL is neither
+            // an operator nor a space, so a document that ends inside a
+            // word of a line comment makes the reference loop (and grow
+            // the marker buffer) without bound — the same never-reproduce
+            // class as its 2024–26 endless-loop fixes. We stop at the
+            // document end instead; inputs that terminate before EOF are
+            // byte-identical.
+            if curr_pos >= sc.styler.length() {
+                break;
+            }
             let ch = sc.styler.safe_get_char_at(curr_pos, b'\0');
             if is_operator_or_space(i32::from(ch)) {
                 break;

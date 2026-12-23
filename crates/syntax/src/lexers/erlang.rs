@@ -250,6 +250,11 @@ fn is_a_word_char(ch: i32) -> bool {
 pub struct LexerErlang {
     keywords: Vec<WordList>,
     props: PropSet,
+    /// Behavioural mode (roadmap Phase 3); see `docs/compatibility.md`.
+    /// Refined mode removes the reference's `char cur[100]` truncation
+    /// on keyword classification; classic keeps it byte-exact (pinned
+    /// by `erlang_capacity_clamp_cur100`).
+    mode: crate::lexer_module::Mode,
 }
 
 impl Default for LexerErlang {
@@ -263,6 +268,7 @@ impl LexerErlang {
         Self {
             props: PropSet::new(),
             keywords: (0..6).map(|_| WordList::new(false)).collect(),
+            mode: crate::lexer_module::Mode::Classic,
         }
     }
 
@@ -341,9 +347,19 @@ impl LexerErlang {
 
                     CommentDoc | CommentDocMacro => {
                         if !is_alpha_numeric(sc.ch) {
-                            // Try to match documentation comment
-                            let cur = sc.current_view().to_vec();
-                            let cur_str = String::from_utf8_lossy(&cur).into_owned();
+                            // Try to match documentation comment. The
+                            // reference classifies through a `char
+                            // cur[100]` buffer (LexErlang.cxx); classic
+                            // mode keeps that capacity limit
+                            // byte-for-byte, refined mode does not
+                            // truncate.
+                            let cur_str = String::from_utf8_lossy(&classified_token!(
+                                sc,
+                                self.mode == crate::lexer_module::Mode::Refined,
+                                100,
+                                None
+                            ))
+                            .into_owned();
 
                             if parse_state == CommentDocMacro
                                 && self.keywords[5].in_list_str(&cur_str)
@@ -392,8 +408,15 @@ impl LexerErlang {
                                 }
                             }
                         } else if !is_a_word_char(sc.ch) {
-                            let cur = sc.current_view().to_vec();
-                            let cur_str = String::from_utf8_lossy(&cur).into_owned();
+                            // The reference's `char cur[100]` truncation
+                            // applies here too (unquoted atoms).
+                            let cur_str = String::from_utf8_lossy(&classified_token!(
+                                sc,
+                                self.mode == crate::lexer_module::Mode::Refined,
+                                100,
+                                None
+                            ))
+                            .into_owned();
                             if self.keywords[0].in_list_str(&cur_str) {
                                 style = SCE_ERLANG_KEYWORD;
                             } else if self.keywords[1].in_list_str(&cur_str) && cur_str != "erlang:"
@@ -575,8 +598,15 @@ impl LexerErlang {
                     /* Preprocessor -------------------------------------------------- */
                     Preprocessor => {
                         if !is_a_word_char(sc.ch) {
-                            let cur = sc.current_view().to_vec();
-                            let cur_str = String::from_utf8_lossy(&cur).into_owned();
+                            // `char cur[100]` here too (preprocessor
+                            // keywords and module attributes).
+                            let cur_str = String::from_utf8_lossy(&classified_token!(
+                                sc,
+                                self.mode == crate::lexer_module::Mode::Refined,
+                                100,
+                                None
+                            ))
+                            .into_owned();
                             if self.keywords[2].in_list_str(&cur_str) {
                                 style = SCE_ERLANG_PREPROC;
                             } else if self.keywords[3].in_list_str(&cur_str) {
@@ -897,6 +927,10 @@ impl Lexer5 for LexerErlang {
 
     fn get_name(&mut self) -> String {
         "erlang".to_string()
+    }
+
+    fn set_mode(&mut self, mode: crate::lexer_module::Mode) {
+        self.mode = mode;
     }
 
     fn get_identifier(&mut self) -> i32 {

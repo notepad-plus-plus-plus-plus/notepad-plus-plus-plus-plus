@@ -396,6 +396,14 @@ impl<'a> StyleContext<'a> {
             .get_range_into_lowered(start, self.current_pos as SciPosition, s);
     }
 
+    /// `GetCurrent`/`GetCurrentLowered` selected by a [`Transform`].
+    pub fn get_current_typed(&self, s: &mut [u8], transform: Transform) {
+        match transform {
+            Transform::None => self.get_current(s),
+            Transform::Lower => self.get_current_lowered(s),
+        }
+    }
+
     /// The current segment as an owned byte vector, optionally lower cased
     /// (`GetCurrentString`).
     #[must_use]

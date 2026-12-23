@@ -247,12 +247,26 @@ impl Document for TestDocument {
     }
 
     fn get_line_state(&self, line: SciPosition) -> i32 {
-        self.line_states[line as usize]
+        // Clamped like the fold levels: a lexer that walks one line past
+        // the '\n'-derived line array (e.g. the COBOL family treating a
+        // lone `\r` as a Mac-style line end) reads the base state
+        // instead of panicking — the reference `TestDocument` indexes
+        // out of bounds here (undefined behaviour in C++, panic in
+        // Rust); defined behaviour is the never-reproduce rule.
+        self.line_states.get(line as usize).copied().unwrap_or(0)
     }
 
     fn set_line_state(&mut self, line: SciPosition, state: i32) -> i32 {
-        self.line_states[line as usize] = state;
-        state
+        // Out-of-range writes are dropped, returning the state — the
+        // write-side twin of the clamped read above (same never-reproduce
+        // treatment as the fold-level clamp).
+        match self.line_states.get_mut(line as usize) {
+            Some(slot) => {
+                *slot = state;
+                state
+            }
+            None => state,
+        }
     }
 
     fn start_styling(&mut self, position: SciPosition) {
@@ -390,7 +404,13 @@ impl Document for TestDocument {
             .take(width_char_bytes)
             .skip(1)
         {
-            *slot = self.text[position as usize + b];
+            // A document ending in a partial multi-byte sequence reads
+            // its missing continuation bytes as NUL instead of running
+            // off the buffer: the reference `TestDocument` has the same
+            // unguarded read as undefined behaviour (its own
+            // `TODO: invalid UTF-8`); defined behaviour is the
+            // never-reproduce rule.
+            *slot = self.text.get(position as usize + b).copied().unwrap_or(0);
         }
         if let Some(w) = width {
             *w = width_char_bytes as SciPosition;
