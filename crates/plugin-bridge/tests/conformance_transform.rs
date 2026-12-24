@@ -429,12 +429,15 @@ fn transform_conformance_run() {
     assert_eq!(length, 11, "the engine matches the widget after both undos");
 
     // 7. The final report: the undo steps delivered their
-    //    modifications too (the engine's undo pair, then the
-    //    mirrored delete) — six in total with the earlier three.
+    //    modifications too — the engine's undo emits the upstream
+    //    BEFORE event plus the modification event per step, so the
+    //    two replayed undo steps deliver four, the typed delete one:
+    //    eight in total with the earlier three (the default mask is
+    //    upstream's EventMaskAll, 0x7FFFFF).
     plugins.run_command(ID_PLUGINS_CMD + 1);
     let report = std::fs::read_to_string(&marker).unwrap_or_default();
     assert!(
-        report.contains("counts 6 1 33 1\n"),
+        report.contains("counts 8 1 33 1\n"),
         "the undo interleave was observed: {report:?}"
     );
     assert!(report.contains("text 11\n"), "the final length: {report:?}");
