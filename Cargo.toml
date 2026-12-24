@@ -3,11 +3,12 @@ resolver = "2"
 members = [
     "crates/syntax",
     "crates/syntax-cabi",
+    "crates/syntax-wasm",
 ]
 default-members = ["crates/syntax"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 authors = ["notepadrust contributors"]
 repository = "https://github.com/notepadrust/Syntax"

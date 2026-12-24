@@ -22,6 +22,7 @@
     clippy::collapsible_match
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{
     is_a_digit, is_a_space, is_alpha_numeric, is_lower_case, is_upper_case, is_upper_or_lower_case,
 };

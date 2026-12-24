@@ -17,6 +17,7 @@
     clippy::too_many_arguments
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{
     is_a_digit, is_a_digit_in_base, is_alpha_numeric, is_ascii_char, is_upper_or_lower_case,
 };

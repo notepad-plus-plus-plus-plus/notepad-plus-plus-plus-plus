@@ -13,6 +13,7 @@
     clippy::if_same_then_else
 )]
 
+use crate::alloc_compat::*;
 use crate::character_category::LexicalClass;
 use crate::constants::*;
 use crate::document::Document;

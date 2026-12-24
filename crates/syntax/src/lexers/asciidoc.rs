@@ -12,6 +12,7 @@
     clippy::too_many_lines
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::isspacechar;
 use crate::constants::*;
 use crate::document::Document;

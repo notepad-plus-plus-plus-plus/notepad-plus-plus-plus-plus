@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "notepadrust-syntax"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "notepadrust-edit",
  "serde",
@@ -69,7 +69,14 @@ dependencies = [
 
 [[package]]
 name = "notepadrust-syntax-cabi"
-version = "0.8.0"
+version = "0.9.0"
+dependencies = [
+ "notepadrust-syntax",
+]
+
+[[package]]
+name = "notepadrust-syntax-wasm"
+version = "0.9.0"
 dependencies = [
  "notepadrust-syntax",
 ]

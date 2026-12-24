@@ -16,6 +16,7 @@
     clippy::if_same_then_else
 )]
 use crate::AnyOf;
+use crate::alloc_compat::*;
 
 use crate::character_set::{
     CharacterSet, SetBase, is_a_digit, is_a_space, is_a_space_or_tab, is_upper_or_lower_case,

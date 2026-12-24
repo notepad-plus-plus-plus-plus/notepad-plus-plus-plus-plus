@@ -48,6 +48,7 @@
 //! first-party rather than porting a reference; it is written in the
 //! crate's house style rather than mirroring a C++ original.
 
+use crate::alloc_compat::*;
 use crate::character_category::LexicalClass;
 use crate::character_set::{is_a_digit_in_base, is_a_space_or_tab, is_alpha_numeric};
 use crate::constants::*;
@@ -361,7 +362,7 @@ impl LexerDockerfile {
                 }
                 SCE_DOCKERFILE_HEREDOC => {
                     if sc.at_line_start {
-                        let (mut delimiter, mut dashed, mut seen) = match heredoc.take() {
+                        let (delimiter, dashed, mut seen) = match heredoc.take() {
                             Some(state) => state,
                             None => {
                                 sc.set_state(SCE_DOCKERFILE_DEFAULT);
@@ -392,9 +393,6 @@ impl LexerDockerfile {
                                 .all(|o| sc.styler.char_at(t + o) == delimiter[o as usize])
                         {
                             seen = true;
-                        }
-                        if !seen {
-                            let _ = (&mut delimiter, &mut dashed);
                         }
                         heredoc = Some((delimiter, dashed, seen));
                     }

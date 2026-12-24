@@ -386,6 +386,33 @@ Every original convergence target is resolved: zero pinned port bugs
 remain. The campaign's open state is now only what the unignored run
 itself reports.
 
+**0.7.3 (2026-12-24): raku:8 — the last pin — resolved; KNOWN_BUGS
+is empty.** The restart divergence was a genuine port bug: the port
+mistranslated the C++ `CharacterSet(base, set, 0x80)` deprecated
+4-argument constructor (third parameter = the ignored
+asserted-equal-to-N `size_`) as `value_after=true`, making every
+non-ASCII byte a word/sigil/twigil/operator/special-var character in
+raku (only raku uses that constructor form in the reference). With
+`value_after=false` — the reference's actual setting — the whole-file
+lex classifies a word byte following a multi-byte character as a
+standalone word, byte-identical to the reference. The case's
+remaining sliding-window divergence (first at byte 136: REGEX vs
+REGEX_VAR) is reference-faithful — the compiled reference diverges
+identically on the same window (`probe_window`: 2 style diffs, first
+at 136) — and raku joined `WINDOW_EXEMPT_LEXERS` with the probe
+evidence. Zero pinned port bugs remain.
+
+**0.7.2 (2026-12-24): the surfaced fortran fold pin is FIXED.**
+`FoldFortranDoc`'s port reset `prev_word` at each line end but not
+`is_prev_line` (the reference resets both), so a per-line restart's
+rewound walk never re-armed the `else if`/`else where`/`case`/
+`default` level adjustment (campaign fortran:29/31/32 — EOF
+truncations ending on such a construct; whole 0x400 vs per-line
+0x401, reference stable). One-line fix; whole-file walks were
+correct all along, so the differential battery is unchanged. The
+dart/diff/escseq-era `KNOWN_BUGS` entries are gone; raku:8 remains
+the single pinned port bug (order-dependent, shared-state lead).
+
 ## Test-pair discipline
 
 Every row that activates refined-mode behaviour ships with:

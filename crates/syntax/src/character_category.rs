@@ -7,6 +7,7 @@
 //! the first 256 code points in [`CharacterCategoryMap`].
 
 /// Unicode general category (`CharacterCategory` enum).
+use crate::alloc_compat::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::upper_case_acronyms)]
 pub enum CharacterCategory {

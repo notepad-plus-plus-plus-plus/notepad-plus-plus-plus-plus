@@ -180,7 +180,7 @@ def catalogue_body(names):
     body = []
     for name in names:
         mod, desc = next((m, d) for n, _s, m, d in TABLE if n == name)
-        body.append(f"        catalogue.add(&lexers::{mod}::{desc});")
+        body.append(f"        &lexers::{mod}::{desc},")
     return "\n".join(body)
 
 
@@ -192,7 +192,7 @@ def main():
     s = lib.read_text()
     body = catalogue_body(names)
     s = re.sub(
-        r"(?:[ \t]*catalogue\.add\(&lexers::[a-z0-9_]+::LM_[A-Z0-9_]+\);\n)+",
+        r"(?:[ \t]*&lexers::[a-z0-9_]+::LM_[A-Z0-9_]+,\n)+",
         body + "\n",
         s,
         count=1,

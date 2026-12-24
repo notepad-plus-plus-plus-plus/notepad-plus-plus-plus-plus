@@ -4,73 +4,135 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
-## [0.8.0] — 2026-12-24
+## [0.9.0] — 2026-12-24
 
-Phase 4 closed at ZERO pinned bugs, the campaign promoted into the
-default test suite, and Phase 5 opened with the first first-party
-lexer beyond the reference catalogue.
+Roadmap Phase 5 instalment 1: the `extended` feature opens the
+catalogue beyond the reference (this batch independently converged
+with the parallel session's 0.7.2/0.7.3 pin fixes — both found the
+identical raku `valueAfter` and fortran `isPrevLine` root causes).
 
-### Fixed — the last four pins, all root-caused and probe-verified
+### Added — Phase 5, beyond the reference catalogue
 
-- `raku:8` (whole-vs-per-line restart divergence): all five raku
-  `CharacterSet`s were built with the `valueAfter` flag TRUE — a
-  mistranslation of the reference's legacy constructor, whose third
-  argument is the (ignored) table size `0x80`, not `valueAfter`. Every
-  code point >= 0x80 therefore matched every set, so a stray
-  invalid-UTF-8 or multi-byte byte passed the sigil-branch gate, whose
-  unstyled identifier capture advanced the StyleContext past the
-  following word in whole-file runs (swallowing `nz`, `4` and the `y`
-  of `.9<U+4EA5>y'lu` whole-file but not per-line). Fixed to the
-  reference's FALSE; the remaining window re-lex divergence on doc #8
-  was re-measured against the compiled reference with CONTENT-fed word
-  lists and is reference-faithful (2 style diffs at byte 136).
-- `fortran:29/31/32` (EOF-truncation fold levels one step deeper
-  per-line than whole-file): the port never cleared `isPrevLine` at a
-  line end — the reference clears it at every `atEOL`, which is what
-  lets a per-line restart apply the else/elseif `levelCurrent--` the
-  whole-file fold applies. One line added; both lexers (fortran, f77)
-  share the folder.
-
-### Added — Phase 5 instalment 1: the `extended` feature
-
-- `dockerfile` (SCLEX_DOCKERFILE, id 200 — first-party, beyond the
-  reference catalogue): instructions case-insensitive at the first
-  token of a logical line (overridable word list 0), `#` comments only
-  at line start as Docker parses them, odd-trailing-backslash line
-  continuations, single-line strings, `$name`/`${name:-default}`
-  variables, `--flag[=value]` parameters and the `AS` stage alias
-  (word list 1), `<<[-]DELIM` heredocs styled through the terminator
-  line — restart-safe by back-scan reconstruction — and `FROM` stage
-  folding with `fold.compact`. The default build keeps the exact
-  reference catalogue (139, unchanged); the feature is Rust-API only,
-  the C ABI catalogue stays frozen.
-- Evidence bar met: three hand-verified fixtures in the differential
-  manifest (byte-verified per style class), six unit tests including
-  per-line restart convergence and a ~95 MB/s release throughput
-  floor, first-party metadata (`lexerMetadata-firstparty.txt`)
-  conformance-tested under the feature, a README per-lexer row, and
-  full property-campaign coverage (5040 cases green: the dockerfile
-  documents pass every protocol check — determinism, per-line restart
-  x2, sliding windows, CRLF — with campaign-generated configurations).
+- The opt-in `extended` feature: the default build keeps the exact
+  reference catalogue (139, the observable C ABI contract); the Rust
+  API appends first-party lexers after the frozen order through the
+  new `Catalogue::new_const_extended` tail (const, OnceLock-free, as
+  the Phase 7 no_std catalogue requires). First-party `SCLEX_*` ids
+  allocate from 200 (the reference's highest is 142), documented in
+  `constants.rs`.
+- `dockerfile` (`SCLEX_DOCKERFILE`, id 200), the first first-party
+  lexer, at the ported-lexer evidence bar: instructions
+  case-insensitive at the first token of a logical line (overridable
+  word list 0), `#` comments only at line start as Docker parses
+  them, odd-trailing-backslash line continuations (even runs are
+  escaped backslashes), single-line `"…"`/`'…'` strings, `$name` and
+  `${name:-default}` variables, `--flag[=value]` parameters and the
+  `AS` stage alias (word list 1), `<<[-]DELIM` heredocs styled
+  through the terminator line — restart-safe by back-scan
+  reconstruction over the styled bytes — and `FROM` stage folding
+  with `fold.compact`.
+- Evidence bar: three hand-verified fixtures in the differential
+  manifest (byte-verified per style class), unit tests including
+  per-line restart convergence, a 94.9 MB/s release throughput floor
+  test, first-party metadata conformance
+  (`lexerMetadata-firstparty.txt`, checked under the feature), a
+  README per-lexer row, and full property-campaign coverage: the
+  dockerfile documents pass every protocol check (determinism,
+  per-line restart x2, sliding windows, CRLF) with
+  campaign-generated configurations — 5040 cases green under the
+  feature, 5004 without.
 
 ### Changed
 
-- The property campaign is now PART OF THE DEFAULT SUITE (3.97 s
-  debug): 5004 cases, zero skips, zero pins. `KNOWN_BUGS` is empty and
-  the `known_engine_bugs` test is its zero-pin tripwire (any future
-  pin must keep reproducing or the suite fails).
 - All three reference probes (`probe_per_line`, `probe_window`,
-  `reference_dump`) accept `@<path>` arguments loading word lists /
-  props from files, and `probe_per_line.cxx` regained its missing
-  `props_has_fold` (the previously shipped binary had been built from
-  an uncommitted tree).
-- Evidence-integrity annotation recorded in the campaign's exemption
-  ledger: the 0.7.1 adjudication batch fed keyword file PATHS to the
-  probes (a harness-script defect) — the content-fed re-audit of the
-  ledger is the standing next convergence task; raku:8's window
-  verdict was already corrected by it.
+  `reference_dump`) accept `@<path>` word-list/props arguments
+  loading file contents — campaign keyword lists are longer than some
+  shells will pass as one argument. `probe_per_line.cxx` also
+  regained its `props_has_fold` helper (the shipped binary had been
+  built from an uncommitted tree).
+- The campaign's exemption ledger carries an evidence-integrity
+  annotation: the 0.7.1 adjudications fed keyword file PATHS to the
+  probes (a harness-script defect — the raku:8 window verdict was
+  corrected by a content-fed re-measure in the 0.7.3 batch); the
+  content-fed re-audit of the rest of the ledger is the standing next
+  convergence task.
 
-## [0.7.1] — 2026-12-24
+## [0.8.0] — 2026-12-24
+
+Roadmap Phase 7 (portability and reach), all four tasks landed:
+
+- **`no_std` + `alloc` engine.** A `std` feature (default on) now
+  gates the std conveniences; without it the engine is `no_std` +
+  `alloc`. The 136 port files compile untouched in both modes
+  (`extern crate alloc as std` keeps every `std::` path resolving;
+  an `alloc_compat` glob supplies the bare `String`/`Vec`/`Box`/
+  `ToString` the std prelude would). The global catalogue is a
+  compile-time const slice — the `OnceLock` is gone and catalogue
+  access is thread-safe by construction. `test_support` turned out
+  alloc-clean and stays ungated; the Edit adapter's `Mutex` pins the
+  `edit` feature to `std`.
+- **WASM.** `crates/syntax-wasm`: the dependency-free
+  `wasm32-unknown-unknown` example (bump allocator + trap panic
+  handler confined to that crate — the engine keeps
+  `forbid(unsafe_code)`), a generated one-fixture-per-lexer corpus
+  (139 documents, `tools/gen_wasm_corpus.py`), a committed checksum
+  table (`expected.txt`), a host parity test (`tests/wasm_parity.rs`)
+  and a node harness (`tools/wasm_harness.js`). **wasm/host
+  byte-parity: 139/139 lexers identical** (styles + fold levels +
+  line states) — verified in CI on every push.
+- **macOS CI.** A `macos-test` job mirrors the Linux job (fmt,
+  clippy `-D warnings`, full tests, edit integration, the `.dylib`
+  export check with Mach-O underscore tolerance, clang++ host
+  round-trip, no_std build) on `macos-latest` (aarch64) and
+  `macos-13` (x86_64).
+- **ABI v2 decision recorded** (`docs/abi-v2-decision.md`): deferred
+  with binding triggers (extended catalogue, refined-mode C demand,
+  ENGINE-2 config stabilization) and binding constraints
+  (additivity, typed mode flags, capability-announcing catalogue
+  extension points, a frozen ABI suite from day one).
+
+Differential battery byte-unchanged; the full workspace suite,
+the no_std build and clippy `-D warnings` on both feature sets all
+green.
+
+## [0.7.3] — 2026-12-24
+
+- **raku:8 — the last campaign pin — resolved; KNOWN_BUGS is empty.**
+  The restart divergence was a genuine port bug: the C++ raku
+  character sets use the reference's deprecated 4-argument
+  `CharacterSet(base, set, size_)` constructor (the `0x80` is the
+  ignored `size_`; `valueAfter` defaults to false), which the port
+  mistranslated as `value_after=true` — every non-ASCII byte became
+  a word/sigil/twigil/operator/special-var character. With the
+  reference's actual setting, a word byte following a multi-byte
+  character classifies as a standalone word, byte-identical to the
+  reference (only raku uses that constructor form; audited).
+- The same case's sliding-window divergence (first at byte 136:
+  REGEX vs REGEX_VAR) is reference-faithful — the compiled reference
+  diverges identically on the same window (`probe_window`: 2 style
+  diffs, first at 136) — raku joined `WINDOW_EXEMPT_LEXERS`; the pin
+  and its repro are removed.
+- The property campaign now runs with zero pinned port bugs: every
+  finding is either fixed (this release, 0.7.2, 0.7.1) or carries
+  probe-measured reference-faithfulness evidence.
+
+## [0.7.2] — 2026-12-24
+
+- **fortran fold stability fix (campaign pins 29/31/32).** The
+  `FoldFortranDoc` port reset `prev_word` at every line end but not
+  `is_prev_line` — the reference resets both (`strcpy(prevWord, "");
+  isPrevLine = false;`). A per-line restart's fold walks from the
+  rewound line with the flag set; without the reset it stays set, so
+  the `else if` / `else where` / `case` / `default` constructs'
+  `levelCurrent--` (guarded by `!isPrevLine`) never fired and the
+  line kept its pre-adjustment level (repro: EOF-truncations ending
+  on `else if` — whole 0x400 vs per-line 0x401 while the compiled
+  reference is stable). Whole-file walks start with the flag clear,
+  so the differential battery is byte-unchanged; the three KNOWN_BUGS
+  entries and their repro are removed.
+- Probe repair: `tools/probe_per_line.cxx` lost its `props_has_fold`
+  helper in the 0.7.1 merge union — the file did not compile; restored
+  verbatim from the pre-merge lineage.
 ## [0.7.1] — 2026-12-24
 
 Roadmap Phase 4 convergence (merged from two parallel batches): the

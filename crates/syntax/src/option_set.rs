@@ -6,6 +6,7 @@
 //! name list format are identical. Values are kept as raw bytes like the
 //! reference `const char *` strings.
 
+use crate::alloc_compat::*;
 use crate::constants::{SC_TYPE_BOOLEAN, SC_TYPE_INTEGER, SC_TYPE_STRING};
 use crate::prop_set::atoi;
 

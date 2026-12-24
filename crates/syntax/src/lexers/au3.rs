@@ -23,6 +23,7 @@
     clippy::manual_range_contains
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{
     is_a_digit, is_alpha_numeric, is_ascii_char, isspacechar, make_lower_case, make_lower_case_byte,
 };

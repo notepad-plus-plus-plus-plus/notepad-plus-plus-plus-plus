@@ -4,6 +4,7 @@
 //! the C++ interface carries `const char *` strings that are not guaranteed
 //! to be valid UTF-8.
 
+use crate::alloc_compat::*;
 use std::collections::BTreeMap;
 
 /// Ordered property map with C `atoi` compatible integer parsing.

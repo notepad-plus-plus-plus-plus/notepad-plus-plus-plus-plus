@@ -3,6 +3,7 @@
 //! Port of Lexilla's `lexers/LexProps.cxx`: Java properties, INI sections,
 //! comments with `#`, `!` or `;`, and default values with `@`.
 
+use crate::alloc_compat::*;
 use crate::character_set::{is_a_space_or_tab, isspacechar};
 use crate::constants::*;
 use crate::document::Document;

@@ -24,9 +24,13 @@
 #include "Lexilla.h"
 #include "TestDocument.h"
 
+static bool props_has_fold(const char *arg) {
+	return arg && strstr(arg, "fold=");
+}
+
 // Resolve a configuration argument: '@<path>' loads the file, anything
-// else is the literal value. The caller passes argv[i][0] == '@' only for
-// word lists and props; the text-file path is always literal.
+// else is the literal value (mirrored in probe_window.cxx and
+// reference_dump.cpp).
 static std::string resolve_arg(const char *arg) {
         if (arg[0] == '@') {
                 std::ifstream f(arg + 1, std::ios::binary);
@@ -58,13 +62,6 @@ static void apply_config(ILexer5 *plexer, char **argv, int &i, int nwl) {
                 }
         }
         i++;
-}
-
-// Whether the props argument carries a `fold=` assignment (the probe
-// defaults the `fold` property to on when absent, so a document's fold
-// machinery is exercised unless the caller opts out explicitly).
-static bool props_has_fold(const char *arg) {
-        return arg && strstr(arg, "fold=");
 }
 
 int main(int argc, char *argv[]) {

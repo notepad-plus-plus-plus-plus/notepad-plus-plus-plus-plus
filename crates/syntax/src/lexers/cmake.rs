@@ -18,6 +18,7 @@
     clippy::too_many_arguments
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::equal_case_insensitive_bytes;
 use crate::constants::*;
 use crate::document::Document;

@@ -8,11 +8,16 @@ authors.workspace = true
 repository.workspace = true
 
 [features]
+default = ["std"]
+# The std conveniences the host-facing harness and the Edit adapter need
+# (the engine proper is `no_std` + `alloc` without it).
+std = []
 # Drive the Syntax lexers through Edit's `LexerInstance` contract
 # (`Editor::set_lexer`). Adds the one-way notepadrust-edit dependency.
-edit = ["dep:notepadrust-edit"]
+edit = ["std", "dep:notepadrust-edit"]
 # First-party lexers beyond the reference catalogue (roadmap Phase 5).
-# The default build keeps the exact reference catalogue.
+# The default build keeps the exact reference catalogue; the feature
+# only widens the Rust API surface (the C ABI catalogue stays frozen).
 extended = []
 
 [dependencies]

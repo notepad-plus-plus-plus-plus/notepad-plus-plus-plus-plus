@@ -9,6 +9,7 @@
 
 #![allow(clippy::collapsible_if, clippy::collapsible_else_if)]
 
+use crate::alloc_compat::*;
 use crate::character_set::{is_a_digit, is_a_graphic, is_alpha_numeric, is_ascii_char};
 use crate::constants::*;
 use crate::document::Document;

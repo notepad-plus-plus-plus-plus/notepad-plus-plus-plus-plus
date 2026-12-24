@@ -16,6 +16,7 @@
     clippy::if_same_then_else
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{is_upper_or_lower_case, make_lower_case};
 use crate::constants::*;
 use crate::document::Document;

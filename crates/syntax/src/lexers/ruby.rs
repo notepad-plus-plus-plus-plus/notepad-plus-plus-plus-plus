@@ -26,6 +26,7 @@
     clippy::mut_range_bound
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{
     is_a_digit, is_a_digit_in_base, is_a_space, is_a_space_or_tab, is_alpha_numeric,
     is_an_octal_digit, is_upper_or_lower_case, isoperator, isspacechar,

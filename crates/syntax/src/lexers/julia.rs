@@ -25,6 +25,7 @@
     clippy::manual_range_contains
 )]
 
+use crate::alloc_compat::*;
 use crate::character_category::{CharacterCategory, LexicalClass, categorise_character};
 use crate::character_set::{
     is_a_digit_in_base, is_a_space, is_alpha_numeric, is_ascii_char, is_upper_or_lower_case,

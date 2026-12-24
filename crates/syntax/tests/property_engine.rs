@@ -1570,7 +1570,13 @@ fn test_crlf(ctx: &CaseCtx, split_exempt: bool) -> Result<(), String> {
 const WORD_LIST_SLOT_EXEMPTIONS: &[(&str, usize)] = &[];
 
 /// Isolated `(lexer, doc_index)` cases that violate an invariant
-/// today. Each entry suppresses exactly that case in the campaign;
+/// today. EMPTY since 0.7.3 — the last entry (raku:8) resolved: its
+/// restart divergence was a genuine port bug (the CharacterSet
+/// `value_after` mistranslation, fixed) and its remaining window
+/// divergence is reference-faithful (probe_window: the compiled
+/// reference diverges identically on the same window — raku sits in
+/// WINDOW_EXEMPT_LEXERS). Each entry suppresses exactly that case in
+/// the campaign;
 /// the `#[ignore]`d [`known_engine_bugs`] test re-runs the entries
 /// and demonstrates each failure with a full recipe. Keep entries
 /// sorted and analysed in the comments; remove an entry once the
@@ -1791,7 +1797,7 @@ const KNOWN_BUG_SKIP_LEXERS: &[&str] = &[];
 /// diverges from its whole-file run in both style and fold level
 /// (`probe_window.cxx` on the exact windows: up to 23 style diffs and
 /// 5 level diffs), same shape as our port.
-const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "cppnocase", "latex"];
+const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "cppnocase", "latex", "raku"];
 
 /// Measured 2026-12-24 for `freebasic` (the one member classified from
 /// a campaign-configured case rather than the six-soup survey): with the

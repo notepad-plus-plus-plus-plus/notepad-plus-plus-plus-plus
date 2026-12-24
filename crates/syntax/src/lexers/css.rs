@@ -19,6 +19,7 @@
     clippy::if_same_then_else
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{is_alpha_numeric, isspacechar};
 use crate::constants::*;
 use crate::document::Document;

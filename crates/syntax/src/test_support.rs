@@ -6,6 +6,7 @@
 //! differently, but the observed lexing behaviour is defined by this model,
 //! matching the reference lexer test suite.
 
+use crate::alloc_compat::*;
 use crate::document::{Document, SciPosition};
 
 const UTF8_BYTES_OF_LEAD: [u8; 256] = {

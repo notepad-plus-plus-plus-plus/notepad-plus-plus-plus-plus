@@ -5,6 +5,7 @@
 //! `CatalogueModules`. The global catalogue populated here is what the
 //! Lexilla-compatible entry points use.
 
+use crate::alloc_compat::*;
 use crate::character_category::LexicalClass;
 use crate::document::Document;
 use crate::test_support::TestDocument;
@@ -232,16 +233,39 @@ impl LexerModule {
 /// A catalogue of lexer modules (`CatalogueModules`).
 #[derive(Default)]
 pub struct Catalogue {
-    modules: Vec<&'static LexerModule>,
+    modules: &'static [&'static LexerModule],
+    /// First-party `extended` tail (roadmap Phase 5): empty in the
+    /// default build — the observable catalogue contract keeps the
+    /// reference's frozen order and size; with the feature on, the
+    /// Rust API appends first-party lexers after it. The C ABI
+    /// catalogue is unaffected either way.
+    extended: &'static [&'static LexerModule],
 }
 
 impl Catalogue {
+    /// The module at `index` over the concatenated catalogue (base
+    /// then `extended` tail).
+    const fn module_at(&self, index: usize) -> Option<&'static LexerModule> {
+        if index < self.modules.len() {
+            Some(self.modules[index])
+        } else {
+            // `slice::get` is not const-stable; explicit bounds.
+            let i = index - self.modules.len();
+            if i < self.extended.len() {
+                Some(self.extended[i])
+            } else {
+                None
+            }
+        }
+    }
+
     /// Find a module by `SCLEX_*` identifier (`Find` by language).
     #[must_use]
     pub fn find_by_id(&self, language: i32) -> Option<&'static LexerModule> {
         self.modules
             .iter()
             .copied()
+            .chain(self.extended.iter().copied())
             .find(|lm| lm.language == language)
     }
 
@@ -251,35 +275,64 @@ impl Catalogue {
         self.modules
             .iter()
             .copied()
+            .chain(self.extended.iter().copied())
             .find(|lm| lm.language_name == language_name)
     }
 
-    /// Add a module to the catalogue (`AddLexerModule`).
-    pub fn add(&mut self, module: &'static LexerModule) {
-        self.modules.push(module);
+    /// Build from a static registration array, in registration order.
+    /// `const`, so the global catalogue is initialised at compile time —
+    /// thread-safe by construction with no runtime once-initialisation
+    /// (`AddLexerModule` fed the reference's mutable module table; here
+    /// the table is the frozen registration array).
+    #[must_use]
+    pub const fn new_const(modules: &'static [&'static LexerModule]) -> Self {
+        Self {
+            modules,
+            extended: &[],
+        }
+    }
+
+    /// [`Catalogue::new_const`] with the first-party `extended` tail
+    /// (roadmap Phase 5) appended after the frozen reference order.
+    #[must_use]
+    pub const fn new_const_extended(
+        modules: &'static [&'static LexerModule],
+        extended: &'static [&'static LexerModule],
+    ) -> Self {
+        Self { modules, extended }
     }
 
     /// Number of modules in the catalogue (`Count`).
     #[must_use]
     pub fn count(&self) -> usize {
-        self.modules.len()
+        self.modules.len() + self.extended.len()
     }
 
     /// Name of the module at `index`, or empty (`Name`).
     #[must_use]
     pub fn name(&self, index: usize) -> &'static str {
-        self.modules.get(index).map_or("", |lm| lm.language_name)
+        self.module_at(index).map_or("", |lm| lm.language_name)
     }
 
     /// Create a lexer from the module at `index` (`Create`).
     #[must_use]
     pub fn create(&self, index: usize) -> Option<Box<dyn Lexer5>> {
-        self.modules.get(index).map(|lm| lm.create())
+        self.module_at(index).map(|lm| lm.create())
     }
 
     /// Iterate the modules in registration order.
     #[must_use]
     pub fn modules(&self) -> &[&'static LexerModule] {
-        &self.modules
+        // The frozen reference order; the `extended` tail is reachable
+        // through the index/count/name/create surface (which the
+        // campaign and catalogue tests exercise over both parts).
+        self.modules
+    }
+
+    /// The first-party `extended` tail (Phase 5), after the frozen
+    /// reference order.
+    #[must_use]
+    pub fn extended_modules(&self) -> &[&'static LexerModule] {
+        self.extended
     }
 }

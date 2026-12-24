@@ -14,6 +14,7 @@
 /// A sorted list of words.
 ///
 /// Each word contains at least one character.
+use crate::alloc_compat::*;
 #[derive(Debug, Clone)]
 pub struct WordList {
     words: Vec<Vec<u8>>,

@@ -65,6 +65,7 @@ fn metadata_path() -> PathBuf {
 
 /// The first-party metadata file (Phase 5, `extended`): same format,
 /// one block per first-party lexer. Only read when the feature is on.
+#[cfg(feature = "extended")]
 fn firstparty_metadata_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -226,25 +227,30 @@ fn type_number(type_name: &str) -> i32 {
 
 #[test]
 fn metadata_conformance() {
-    let (mut names, mut lexers) = parse_metadata(&metadata_path());
+    let (names, lexers) = parse_metadata(&metadata_path());
     assert_eq!(names.len(), 139, "expected the full metadata catalogue");
+    // Phase 5: the `extended` build appends the first-party metadata
+    // after the reference catalogue (same order as the lexer registry).
     #[cfg(feature = "extended")]
-    {
+    let (names, lexers) = {
         let (fp_names, fp_lexers) = parse_metadata(&firstparty_metadata_path());
         assert_eq!(fp_names.len(), 1, "expected the first-party metadata");
+        let mut all_names = names;
+        all_names.extend(fp_names);
+        let mut all_lexers = lexers;
         for (name, def) in fp_lexers {
-            names.push(name.clone());
-            lexers.insert(name, def);
+            all_lexers.insert(name, def);
         }
-    }
+        (all_names, all_lexers)
+    };
 
     // Catalogue parity: the full reference order, `bib` included.
     let expected_catalogue: Vec<&str> = names.iter().map(String::as_str).collect();
-    let ours: Vec<String> = notepadrust_syntax::catalogue()
-        .modules()
-        .iter()
-        .map(|m| m.language_name.to_string())
-        .collect();
+    // Iterate through the index/name surface so the `extended` tail
+    // participates (Catalogue::modules returns only the frozen
+    // reference order by contract).
+    let cat = notepadrust_syntax::catalogue();
+    let ours: Vec<String> = (0..cat.count()).map(|i| cat.name(i).to_string()).collect();
     assert_eq!(
         ours, expected_catalogue,
         "catalogue order/content must match upstream"

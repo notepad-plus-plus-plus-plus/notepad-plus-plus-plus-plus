@@ -15,6 +15,7 @@
     clippy::needless_return
 )]
 
+use crate::alloc_compat::*;
 use crate::character_category::LexicalClass;
 use crate::character_set::{
     equal_case_insensitive, is_alpha_numeric, is_ascii_char, is_upper_or_lower_case,

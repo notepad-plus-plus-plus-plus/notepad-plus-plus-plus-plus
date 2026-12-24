@@ -4,6 +4,7 @@
 //! styles (conventionally starting at 0x80) and bind identifiers to them, so
 //! hosts can colour user-defined keyword classes.
 
+use crate::alloc_compat::*;
 use std::collections::BTreeMap;
 
 /// Words mapped to one allocated substyle range.

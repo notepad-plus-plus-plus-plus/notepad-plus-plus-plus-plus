@@ -19,6 +19,7 @@
     clippy::manual_range_patterns
 )]
 
+use crate::alloc_compat::*;
 use crate::character_category::LexicalClass;
 use crate::character_set::{
     CharacterSet, SetBase, is_a_digit, is_alpha_numeric, isoperator, isspacechar,

@@ -17,6 +17,7 @@
     clippy::while_let_loop
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{
     is_a_digit, is_a_space, is_a_space_or_tab, is_alpha_numeric, is_ascii_char,
     is_upper_or_lower_case, isoperator, isspacechar, iswordchar, make_lower_case,
@@ -971,13 +972,11 @@ impl LexerFortran {
                 level_delta_next = 0;
                 visible_chars = 0;
                 prev_word = [0u8; 32];
-                // The reference clears isPrevLine at every line end: after
-                // the rewind line's EOL, the else/elseif/case level
-                // adjustments must fire exactly as in a whole-file fold.
-                // Without this, a per-line restart fold keeps isPrevLine set
-                // for the whole scan and skips the levelCurrent-- the
-                // whole-file run applies (fortran docs #29/#31/#32: the
-                // truncated else-if line one level deep per-line).
+                // `isPrevLine = false` — the flag only describes the
+                // first walked line of a rewound fold call; every
+                // completed line end clears it (without this, a per-line
+                // restart's rewound walk never re-arms the else/case
+                // level adjustment — campaign fortran:29/31/32).
                 is_prev_line = false;
 
                 if fold_comment {

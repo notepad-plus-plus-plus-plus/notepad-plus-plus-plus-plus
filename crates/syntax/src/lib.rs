@@ -75,6 +75,41 @@
 //! );
 //! ```
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
+// In the no-std build the engine is `no_std` + `alloc`; aliasing
+// `alloc` to `std` (with `#[macro_use]`, for `format!`/`vec!`) keeps
+// the 135 files that use `String`/`Vec`/`format!`/
+// `std::collections::BTreeMap`/`std::str::from_utf8`/`std::cmp::min`
+// compiling untouched — every one of those lives in `alloc`/`core`.
+#[cfg(not(feature = "std"))]
+#[macro_use]
+extern crate alloc as std;
+
+/// The prelude names the no-std build lacks: under `std` these are the
+/// ordinary prelude items; the no-std engine imports them from `alloc`
+/// via a per-module glob (`use crate::alloc_compat::*;`) so the lexer
+/// files stay identical in both builds.
+#[cfg(feature = "std")]
+#[doc(hidden)]
+pub mod alloc_compat {
+    pub use std::{
+        boxed::Box, collections::BTreeMap, collections::BTreeSet, string::String, string::ToString,
+        vec::Vec,
+    };
+}
+#[cfg(not(feature = "std"))]
+#[doc(hidden)]
+pub mod alloc_compat {
+    // (the extern-alias above names alloc as std at the crate root)
+    pub use ::std::{
+        boxed::Box, collections::BTreeMap, collections::BTreeSet, string::String, string::ToString,
+        vec::Vec,
+    };
+}
+
+use crate::alloc_compat::*;
+
 pub mod character_category;
 pub mod character_set;
 pub mod constants;
@@ -98,164 +133,172 @@ pub mod word_list;
 ///
 /// `LexerNameFromID`, `GetLexerCount`/`GetLexerName` and `CreateLexer`
 /// therefore behave like the C++ library. `tools/regen_catalogue.py`
-/// regenerates the `catalogue.add` calls below and their tests from an
-/// embedded copy of the upstream registration table; `bib` is the one
-/// first-party implementation (the reference colouriser crashes, see
+/// regenerates the module array below and its tests from an embedded
+/// copy of the upstream registration table; `bib` is the one first-party
+/// implementation (the reference colouriser crashes, see
 /// `lexers/bibtex.rs`).
+///
+/// The registration array is a `static` initialised at compile time, so
+/// this is thread-safe by construction — no runtime `OnceLock`, and the
+/// same code builds in the no-std engine.
 pub fn catalogue() -> &'static lexer_module::Catalogue {
-    static CATALOGUE: std::sync::OnceLock<lexer_module::Catalogue> = std::sync::OnceLock::new();
-    CATALOGUE.get_or_init(|| {
-        let mut catalogue = lexer_module::Catalogue::default();
-        catalogue.add(&lexers::a68k::LM_A68K);
-        catalogue.add(&lexers::abaqus::LM_ABAQUS);
-        catalogue.add(&lexers::ada::LM_ADA);
-        catalogue.add(&lexers::apdl::LM_APDL);
-        catalogue.add(&lexers::asm::LM_AS);
-        catalogue.add(&lexers::asciidoc::LM_ASCIIDOC);
-        catalogue.add(&lexers::asm::LM_ASM);
-        catalogue.add(&lexers::asn1::LM_ASN1);
-        catalogue.add(&lexers::asy::LM_ASY);
-        catalogue.add(&lexers::au3::LM_AU3);
-        catalogue.add(&lexers::ave::LM_AVE);
-        catalogue.add(&lexers::avs::LM_AVS);
-        catalogue.add(&lexers::baan::LM_BAAN);
-        catalogue.add(&lexers::bash::LM_BASH);
-        catalogue.add(&lexers::batch::LM_BATCH);
-        catalogue.add(&lexers::bibtex::LM_BIBTEX);
-        catalogue.add(&lexers::basic::LM_BLITZBASIC);
-        catalogue.add(&lexers::bullant::LM_BULLANT);
-        catalogue.add(&lexers::caml::LM_CAML);
-        catalogue.add(&lexers::cil::LM_CIL);
-        catalogue.add(&lexers::clw::LM_CLW);
-        catalogue.add(&lexers::clw::LM_CLW_NOCASE);
-        catalogue.add(&lexers::cmake::LM_CMAKE);
-        catalogue.add(&lexers::cobol::LM_COBOL);
-        catalogue.add(&lexers::coffeescript::LM_COFFEESCRIPT);
-        catalogue.add(&lexers::conf::LM_CONF);
-        catalogue.add(&lexers::cpp::LM_CPP);
-        catalogue.add(&lexers::cpp::LM_CPP_NOCASE);
-        catalogue.add(&lexers::csound::LM_CSOUND);
-        catalogue.add(&lexers::css::LM_CSS);
-        catalogue.add(&lexers::d::LM_D);
-        catalogue.add(&lexers::dart::LM_DART);
-        catalogue.add(&lexers::dataflex::LM_DATAFLEX);
-        catalogue.add(&lexers::diff::LM_DIFF);
-        catalogue.add(&lexers::dmap::LM_DMAP);
-        catalogue.add(&lexers::dmis::LM_DMIS);
-        catalogue.add(&lexers::ecl::LM_ECL);
-        catalogue.add(&lexers::edifact::LM_EDIFACT);
-        catalogue.add(&lexers::eiffel::LM_EIFFEL);
-        catalogue.add(&lexers::eiffel::LM_EIFFELKW);
-        catalogue.add(&lexers::erlang::LM_ERLANG);
-        catalogue.add(&lexers::errorlist::LM_ERRORLIST);
-        catalogue.add(&lexers::escript::LM_ESCRIPT);
-        catalogue.add(&lexers::escseq::LM_ESCSEQ);
-        catalogue.add(&lexers::fortran::LM_F77);
-        catalogue.add(&lexers::flagship::LM_FLAGSHIP);
-        catalogue.add(&lexers::forth::LM_FORTH);
-        catalogue.add(&lexers::fortran::LM_FORTRAN);
-        catalogue.add(&lexers::basic::LM_FREEBASIC);
-        catalogue.add(&lexers::fsharp::LM_FSHARP);
-        catalogue.add(&lexers::gap::LM_GAP);
-        catalogue.add(&lexers::gdscript::LM_GDSCRIPT);
-        catalogue.add(&lexers::gui4cli::LM_GUI4CLI);
-        catalogue.add(&lexers::haskell::LM_HASKELL);
-        catalogue.add(&lexers::hollywood::LM_HOLLYWOOD);
-        catalogue.add(&lexers::html::LM_HYPERTEXT);
-        catalogue.add(&lexers::hex::LM_IHEX);
-        catalogue.add(&lexers::indent::LM_INDENT);
-        catalogue.add(&lexers::inno::LM_INNO);
-        catalogue.add(&lexers::json::LM_JSON);
-        catalogue.add(&lexers::julia::LM_JULIA);
-        catalogue.add(&lexers::kix::LM_KIX);
-        catalogue.add(&lexers::kvirc::LM_KVIRC);
-        catalogue.add(&lexers::latex::LM_LATEX);
-        catalogue.add(&lexers::lisp::LM_LISP);
-        catalogue.add(&lexers::haskell::LM_LITERATE_HASKELL);
-        catalogue.add(&lexers::metapost::LM_LOT);
-        catalogue.add(&lexers::lout::LM_LOUT);
-        catalogue.add(&lexers::lua::LM_LUA);
-        catalogue.add(&lexers::magik::LM_MAGIK_SF);
-        catalogue.add(&lexers::makefile::LM_MAKE);
-        catalogue.add(&lexers::markdown::LM_MARKDOWN);
-        catalogue.add(&lexers::matlab::LM_MATLAB);
-        catalogue.add(&lexers::maxima::LM_MAXIMA);
-        catalogue.add(&lexers::metapost::LM_METAPOST);
-        catalogue.add(&lexers::mmixal::LM_MMIXAL);
-        catalogue.add(&lexers::modula::LM_MODULA);
-        catalogue.add(&lexers::mssql::LM_MSSQL);
-        catalogue.add(&lexers::mysql::LM_MYSQL);
-        catalogue.add(&lexers::nim::LM_NIM);
-        catalogue.add(&lexers::nimrod::LM_NIMROD);
-        catalogue.add(&lexers::nix::LM_NIX);
-        catalogue.add(&lexers::nncrontab::LM_NNCRONTAB);
-        catalogue.add(&lexers::nsis::LM_NSIS);
-        catalogue.add(&lexers::null::LM_NULL);
-        catalogue.add(&lexers::matlab::LM_OCTAVE);
-        catalogue.add(&lexers::opal::LM_OPAL);
-        catalogue.add(&lexers::oscript::LM_OSCRIPT);
-        catalogue.add(&lexers::pascal::LM_PASCAL);
-        catalogue.add(&lexers::pb::LM_PB);
-        catalogue.add(&lexers::perl::LM_PERL);
-        catalogue.add(&lexers::html::LM_PHPSCRIPT);
-        catalogue.add(&lexers::plm::LM_PLM);
-        catalogue.add(&lexers::po::LM_PO);
-        catalogue.add(&lexers::pov::LM_POV);
-        catalogue.add(&lexers::powerpro::LM_POWERPRO);
-        catalogue.add(&lexers::powershell::LM_POWERSHELL);
-        catalogue.add(&lexers::progress::LM_PROGRESS);
-        catalogue.add(&lexers::props::LM_PROPS);
-        catalogue.add(&lexers::ps::LM_PS);
-        catalogue.add(&lexers::basic::LM_PUREBASIC);
-        catalogue.add(&lexers::python::LM_PYTHON);
-        catalogue.add(&lexers::r::LM_R);
-        catalogue.add(&lexers::raku::LM_RAKU);
-        catalogue.add(&lexers::rebol::LM_REBOL);
-        catalogue.add(&lexers::registry::LM_REGISTRY);
-        catalogue.add(&lexers::ruby::LM_RUBY);
-        catalogue.add(&lexers::rust::LM_RUST);
-        catalogue.add(&lexers::sas::LM_SAS);
-        catalogue.add(&lexers::scriptol::LM_SCRIPTOL);
-        catalogue.add(&lexers::sinex::LM_SINEX);
-        catalogue.add(&lexers::smalltalk::LM_SMALLTALK);
-        catalogue.add(&lexers::sml::LM_SML);
-        catalogue.add(&lexers::sorcus::LM_SORC);
-        catalogue.add(&lexers::specman::LM_SPECMAN);
-        catalogue.add(&lexers::spice::LM_SPICE);
-        catalogue.add(&lexers::sql::LM_SQL);
-        catalogue.add(&lexers::hex::LM_SREC);
-        catalogue.add(&lexers::stata::LM_STATA);
-        catalogue.add(&lexers::sttxt::LM_STTXT);
-        catalogue.add(&lexers::tacl::LM_TACL);
-        catalogue.add(&lexers::tads3::LM_TADS3);
-        catalogue.add(&lexers::tal::LM_TAL);
-        catalogue.add(&lexers::tcl::LM_TCL);
-        catalogue.add(&lexers::tcmd::LM_TCMD);
-        catalogue.add(&lexers::hex::LM_TEHEX);
-        catalogue.add(&lexers::tex::LM_TEX);
-        catalogue.add(&lexers::toml::LM_TOML);
-        catalogue.add(&lexers::troff::LM_TROFF);
-        catalogue.add(&lexers::txt2tags::LM_TXT2TAGS);
-        catalogue.add(&lexers::vb::LM_VB);
-        catalogue.add(&lexers::vb::LM_VBSCRIPT);
-        catalogue.add(&lexers::verilog::LM_VERILOG);
-        catalogue.add(&lexers::vhdl::LM_VHDL);
-        catalogue.add(&lexers::visualprolog::LM_VISUALPROLOG);
-        catalogue.add(&lexers::x12::LM_X12);
-        catalogue.add(&lexers::html::LM_XML);
-        catalogue.add(&lexers::yaml::LM_YAML);
-        catalogue.add(&lexers::zig::LM_ZIG);
+    static CATALOGUE_MODULES: &[&lexer_module::LexerModule] = &[
+        &lexers::a68k::LM_A68K,
+        &lexers::abaqus::LM_ABAQUS,
+        &lexers::ada::LM_ADA,
+        &lexers::apdl::LM_APDL,
+        &lexers::asm::LM_AS,
+        &lexers::asciidoc::LM_ASCIIDOC,
+        &lexers::asm::LM_ASM,
+        &lexers::asn1::LM_ASN1,
+        &lexers::asy::LM_ASY,
+        &lexers::au3::LM_AU3,
+        &lexers::ave::LM_AVE,
+        &lexers::avs::LM_AVS,
+        &lexers::baan::LM_BAAN,
+        &lexers::bash::LM_BASH,
+        &lexers::batch::LM_BATCH,
+        &lexers::bibtex::LM_BIBTEX,
+        &lexers::basic::LM_BLITZBASIC,
+        &lexers::bullant::LM_BULLANT,
+        &lexers::caml::LM_CAML,
+        &lexers::cil::LM_CIL,
+        &lexers::clw::LM_CLW,
+        &lexers::clw::LM_CLW_NOCASE,
+        &lexers::cmake::LM_CMAKE,
+        &lexers::cobol::LM_COBOL,
+        &lexers::coffeescript::LM_COFFEESCRIPT,
+        &lexers::conf::LM_CONF,
+        &lexers::cpp::LM_CPP,
+        &lexers::cpp::LM_CPP_NOCASE,
+        &lexers::csound::LM_CSOUND,
+        &lexers::css::LM_CSS,
+        &lexers::d::LM_D,
+        &lexers::dart::LM_DART,
+        &lexers::dataflex::LM_DATAFLEX,
+        &lexers::diff::LM_DIFF,
+        &lexers::dmap::LM_DMAP,
+        &lexers::dmis::LM_DMIS,
+        &lexers::ecl::LM_ECL,
+        &lexers::edifact::LM_EDIFACT,
+        &lexers::eiffel::LM_EIFFEL,
+        &lexers::eiffel::LM_EIFFELKW,
+        &lexers::erlang::LM_ERLANG,
+        &lexers::errorlist::LM_ERRORLIST,
+        &lexers::escript::LM_ESCRIPT,
+        &lexers::escseq::LM_ESCSEQ,
+        &lexers::fortran::LM_F77,
+        &lexers::flagship::LM_FLAGSHIP,
+        &lexers::forth::LM_FORTH,
+        &lexers::fortran::LM_FORTRAN,
+        &lexers::basic::LM_FREEBASIC,
+        &lexers::fsharp::LM_FSHARP,
+        &lexers::gap::LM_GAP,
+        &lexers::gdscript::LM_GDSCRIPT,
+        &lexers::gui4cli::LM_GUI4CLI,
+        &lexers::haskell::LM_HASKELL,
+        &lexers::hollywood::LM_HOLLYWOOD,
+        &lexers::html::LM_HYPERTEXT,
+        &lexers::hex::LM_IHEX,
+        &lexers::indent::LM_INDENT,
+        &lexers::inno::LM_INNO,
+        &lexers::json::LM_JSON,
+        &lexers::julia::LM_JULIA,
+        &lexers::kix::LM_KIX,
+        &lexers::kvirc::LM_KVIRC,
+        &lexers::latex::LM_LATEX,
+        &lexers::lisp::LM_LISP,
+        &lexers::haskell::LM_LITERATE_HASKELL,
+        &lexers::metapost::LM_LOT,
+        &lexers::lout::LM_LOUT,
+        &lexers::lua::LM_LUA,
+        &lexers::magik::LM_MAGIK_SF,
+        &lexers::makefile::LM_MAKE,
+        &lexers::markdown::LM_MARKDOWN,
+        &lexers::matlab::LM_MATLAB,
+        &lexers::maxima::LM_MAXIMA,
+        &lexers::metapost::LM_METAPOST,
+        &lexers::mmixal::LM_MMIXAL,
+        &lexers::modula::LM_MODULA,
+        &lexers::mssql::LM_MSSQL,
+        &lexers::mysql::LM_MYSQL,
+        &lexers::nim::LM_NIM,
+        &lexers::nimrod::LM_NIMROD,
+        &lexers::nix::LM_NIX,
+        &lexers::nncrontab::LM_NNCRONTAB,
+        &lexers::nsis::LM_NSIS,
+        &lexers::null::LM_NULL,
+        &lexers::matlab::LM_OCTAVE,
+        &lexers::opal::LM_OPAL,
+        &lexers::oscript::LM_OSCRIPT,
+        &lexers::pascal::LM_PASCAL,
+        &lexers::pb::LM_PB,
+        &lexers::perl::LM_PERL,
+        &lexers::html::LM_PHPSCRIPT,
+        &lexers::plm::LM_PLM,
+        &lexers::po::LM_PO,
+        &lexers::pov::LM_POV,
+        &lexers::powerpro::LM_POWERPRO,
+        &lexers::powershell::LM_POWERSHELL,
+        &lexers::progress::LM_PROGRESS,
+        &lexers::props::LM_PROPS,
+        &lexers::ps::LM_PS,
+        &lexers::basic::LM_PUREBASIC,
+        &lexers::python::LM_PYTHON,
+        &lexers::r::LM_R,
+        &lexers::raku::LM_RAKU,
+        &lexers::rebol::LM_REBOL,
+        &lexers::registry::LM_REGISTRY,
+        &lexers::ruby::LM_RUBY,
+        &lexers::rust::LM_RUST,
+        &lexers::sas::LM_SAS,
+        &lexers::scriptol::LM_SCRIPTOL,
+        &lexers::sinex::LM_SINEX,
+        &lexers::smalltalk::LM_SMALLTALK,
+        &lexers::sml::LM_SML,
+        &lexers::sorcus::LM_SORC,
+        &lexers::specman::LM_SPECMAN,
+        &lexers::spice::LM_SPICE,
+        &lexers::sql::LM_SQL,
+        &lexers::hex::LM_SREC,
+        &lexers::stata::LM_STATA,
+        &lexers::sttxt::LM_STTXT,
+        &lexers::tacl::LM_TACL,
+        &lexers::tads3::LM_TADS3,
+        &lexers::tal::LM_TAL,
+        &lexers::tcl::LM_TCL,
+        &lexers::tcmd::LM_TCMD,
+        &lexers::hex::LM_TEHEX,
+        &lexers::tex::LM_TEX,
+        &lexers::toml::LM_TOML,
+        &lexers::troff::LM_TROFF,
+        &lexers::txt2tags::LM_TXT2TAGS,
+        &lexers::vb::LM_VB,
+        &lexers::vb::LM_VBSCRIPT,
+        &lexers::verilog::LM_VERILOG,
+        &lexers::vhdl::LM_VHDL,
+        &lexers::visualprolog::LM_VISUALPROLOG,
+        &lexers::x12::LM_X12,
+        &lexers::html::LM_XML,
+        &lexers::yaml::LM_YAML,
+        &lexers::zig::LM_ZIG,
+    ];
 
-        // First-party lexers beyond the reference catalogue (roadmap
-        // Phase 5): shipped behind the opt-in `extended` feature.
-        // The DEFAULT build keeps the exact reference catalogue (the
-        // observable C ABI contract: 139 modules, this order); the
-        // Rust API grows only when the feature is enabled. The C ABI
-        // catalogue is frozen — first-party IDs allocate from 200.
-        #[cfg(feature = "extended")]
-        catalogue.add(&lexers::dockerfile::LM_DOCKERFILE);
-        catalogue
-    })
+    // First-party lexers beyond the reference catalogue (roadmap
+    // Phase 5): shipped behind the opt-in `extended` feature. The
+    // DEFAULT build keeps the exact reference catalogue (the
+    // observable C ABI contract: 139 modules, this order); the Rust
+    // API grows only when the feature is enabled, appending after the
+    // frozen order. The C ABI catalogue stays frozen; first-party
+    // IDs allocate from 200.
+    #[cfg(feature = "extended")]
+    static EXTENDED_MODULES: &[&lexer_module::LexerModule] = &[&lexers::dockerfile::LM_DOCKERFILE];
+    #[cfg(not(feature = "extended"))]
+    static EXTENDED_MODULES: &[&lexer_module::LexerModule] = &[];
+
+    static CATALOGUE: lexer_module::Catalogue =
+        lexer_module::Catalogue::new_const_extended(CATALOGUE_MODULES, EXTENDED_MODULES);
+    &CATALOGUE
 }
 
 /// Create a lexer instance by name (`CreateLexer`).

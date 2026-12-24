@@ -8,6 +8,7 @@
 ///
 /// The default value of `T` is used for positions before the first recorded
 /// state.
+use crate::alloc_compat::*;
 #[derive(Debug, Clone)]
 pub struct SparseState<T: PartialEq + Clone + Default> {
     position_first: isize,

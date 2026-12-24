@@ -7,6 +7,7 @@
 //! fore/back/bold style matrix); `K` sequences are identifiers, anything
 //! else unknown, and unterminated sequences are unknown to the line end.
 
+use crate::alloc_compat::*;
 use crate::character_category::LexicalClass;
 use crate::constants::*;
 use crate::document::Document;

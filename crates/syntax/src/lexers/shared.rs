@@ -1,5 +1,6 @@
 //! Helpers shared between lexer implementations.
 
+use crate::alloc_compat::*;
 use crate::character_set::CharacterSet;
 use crate::document::{Document, SciPosition};
 use crate::lex_accessor::LexAccessor;

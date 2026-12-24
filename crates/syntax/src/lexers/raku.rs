@@ -28,6 +28,7 @@
     clippy::too_many_arguments
 )]
 
+use crate::alloc_compat::*;
 use crate::character_category::{CharacterCategory, categorise_character};
 use crate::character_set::{
     CharacterSet, SetBase, is_a_digit_in_base, is_a_space_or_tab, is_alpha_numeric, isspacechar,
@@ -679,17 +680,15 @@ impl LexerRaku {
     pub fn new() -> Self {
         let mut regex_ident = WordList::new(false);
         regex_ident.set_str("regex rule token", false);
-        // The reference builds all five sets with `valueAfter` FALSE:
-        // `setWord(CharacterSet::setAlphaNum, "-_", 0x80)` uses the legacy
-        // constructor whose ignored third argument is the table size
-        // (asserted equal to 128), not the `valueAfter` flag — the other
-        // four use the plain two-argument form. `true` here would make
-        // every code point >= 0x80 match every set: a stray invalid-UTF-8
-        // or multi-byte byte then passes the sigil-branch gate, whose
-        // identifier capture advances the StyleContext without styling
-        // (swallowing the byte after the high byte whole-file but not
-        // per-line — the campaign's raku:8 restart divergence).
         Self {
+            // The reference's `CharacterSet(base, set, 0x80)` uses the
+            // deprecated 4-argument constructor whose third parameter is
+            // the ignored (asserted-equal-to-N) `size_`, NOT a membership
+            // flag: `valueAfter` defaults to false in every raku set, so
+            // non-ASCII bytes belong to NONE of them (the port originally
+            // mistranslated the 0x80 as `value_after=true`, which made
+            // every high byte a word/sigil/twigil/operator/special-var
+            // character — campaign raku:8).
             set_word: CharacterSet::new(SetBase::AlphaNum, "-_", false),
             set_sigil: CharacterSet::new(SetBase::None, "$&%@", false),
             set_twigil: CharacterSet::new(SetBase::None, "!*.:<=?^~", false),

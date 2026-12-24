@@ -15,6 +15,7 @@
     clippy::single_match
 )]
 
+use crate::alloc_compat::*;
 use crate::character_category::LexicalClass;
 use crate::character_set::{
     is_a_digit, is_alpha_numeric, is_lower_case, is_upper_case, is_upper_or_lower_case, isoperator,

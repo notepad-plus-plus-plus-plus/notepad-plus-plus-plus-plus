@@ -14,6 +14,7 @@
     clippy::needless_return
 )]
 
+use crate::alloc_compat::*;
 use crate::character_category::LexicalClass;
 use crate::character_set::{equal_case_insensitive, make_lower_case_byte};
 use crate::constants::*;

@@ -10,6 +10,7 @@
 //! and hence syntactically significant. UTF-8 avoids this as all trail bytes
 //! are >= 0x80.
 
+use crate::alloc_compat::*;
 use crate::document::{SciPosition, SciPositionU};
 use crate::lex_accessor::{EncodingType, LexAccessor};
 
