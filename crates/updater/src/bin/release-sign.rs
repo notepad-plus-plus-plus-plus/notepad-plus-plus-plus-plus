@@ -30,8 +30,9 @@ use std::time::Duration;
 
 use ed25519_dalek::Signer;
 use npp_updater::github::{
-    GitHubSource, MANIFEST_ASSET, MANIFEST_SIGNATURE_ASSET, NOTES_ASSET, NOTES_SIGNATURE_ASSET,
-    RELEASE_PAGE, REPOSITORY_SLUG, ReleaseSource,
+    GitHubSource, MANIFEST_ASSET, MANIFEST_SIGNATURE_ASSET, MANIFEST_V2_ASSET,
+    MANIFEST_V2_SIGNATURE_ASSET, NOTES_ASSET, NOTES_SIGNATURE_ASSET, RELEASE_PAGE, REPOSITORY_SLUG,
+    ReleaseSource,
 };
 use npp_updater::keys::{decode_signature, encode_signature};
 use npp_updater::manifest::{ManifestChannel, TARGET_ARCHITECTURE, UpdateManifest};
@@ -132,6 +133,7 @@ fn getrandom_bytes(buffer: &mut [u8]) {
 /// The `sign` command's inputs.
 struct SignInputs {
     package: PathBuf,
+    installer: Option<PathBuf>,
     version: String,
     channel: ManifestChannel,
     date: String,
@@ -141,6 +143,7 @@ struct SignInputs {
 
 fn parse_sign_arguments(rest: &[String]) -> Result<SignInputs, String> {
     let mut package = None;
+    let mut installer = None;
     let mut version = None;
     let mut channel = None;
     let mut date = None;
@@ -156,6 +159,7 @@ fn parse_sign_arguments(rest: &[String]) -> Result<SignInputs, String> {
         };
         match rest[index].as_str() {
             "--package" => package = Some(PathBuf::from(value(&mut index, "--package")?)),
+            "--installer" => installer = Some(PathBuf::from(value(&mut index, "--installer")?)),
             "--version" => version = Some(value(&mut index, "--version")?),
             "--channel" => channel = Some(value(&mut index, "--channel")?),
             "--date" => date = Some(value(&mut index, "--date")?),
@@ -172,6 +176,7 @@ fn parse_sign_arguments(rest: &[String]) -> Result<SignInputs, String> {
     };
     Ok(SignInputs {
         package: package.ok_or("missing --package")?,
+        installer,
         version: version.ok_or("missing --version")?,
         channel,
         date: date.ok_or("missing --date")?,
@@ -197,6 +202,29 @@ fn sign(rest: &[String]) -> Result<(), String> {
         .ok_or("the package needs a file name")?
         .to_string();
     let tag = format!("v{}", inputs.version);
+
+    // The Windows installer entry, when the pipeline built one. The
+    // same release-asset URL rules apply to it.
+    let installer = match &inputs.installer {
+        Some(path) => {
+            let bytes = std::fs::read(path)
+                .map_err(|error| format!("could not read {}: {error}", path.display()))?;
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or("the installer needs a file name")?
+                .to_string();
+            Some(npp_updater::manifest::PackageDescription {
+                package_type: npp_updater::manifest::INSTALLER_PACKAGE_TYPE.to_string(),
+                name: name.clone(),
+                url: format!("https://github.com/{REPOSITORY_SLUG}/releases/download/{tag}/{name}"),
+                size: bytes.len() as u64,
+                sha256: sha256_hex(&bytes),
+            })
+        }
+        None => None,
+    };
+
     let manifest = UpdateManifest {
         schema: 1,
         product: "notepad".to_string(),
@@ -214,6 +242,7 @@ fn sign(rest: &[String]) -> Result<(), String> {
             size: package_bytes.len() as u64,
             sha256: sha256_hex(&package_bytes),
         },
+        installer: None,
         notes: npp_updater::manifest::NotesLocation {
             url: format!(
                 "https://github.com/{REPOSITORY_SLUG}/releases/download/{tag}/release-notes.json"
@@ -232,6 +261,27 @@ fn sign(rest: &[String]) -> Result<(), String> {
         encode_signature(&manifest_signature.to_bytes()),
     )
     .map_err(|error| format!("could not write the manifest signature: {error}"))?;
+
+    // The schema-2 manifest, when an installer was signed: the same
+    // release with the installer entry, published under the v2 asset
+    // names so schema-1 clients never see it.
+    let mut v2: Option<(Vec<u8>, ed25519_dalek::Signature)> = None;
+    if let Some(installer) = &installer {
+        let mut manifest_v2 = manifest.clone();
+        manifest_v2.schema = npp_updater::manifest::SUPPORTED_SCHEMA_V2;
+        manifest_v2.installer = Some(installer.clone());
+        let bytes = serde_json::to_vec_pretty(&manifest_v2)
+            .map_err(|error| format!("could not serialize the v2 manifest: {error}"))?;
+        let signature = signing.sign(&bytes);
+        std::fs::write(inputs.out.join(MANIFEST_V2_ASSET), &bytes)
+            .map_err(|error| format!("could not write the v2 manifest: {error}"))?;
+        std::fs::write(
+            inputs.out.join(MANIFEST_V2_SIGNATURE_ASSET),
+            encode_signature(&signature.to_bytes()),
+        )
+        .map_err(|error| format!("could not write the v2 manifest signature: {error}"))?;
+        v2 = Some((bytes, signature));
+    }
 
     let notes_bytes = std::fs::read(&inputs.notes)
         .map_err(|error| format!("could not read {}: {error}", inputs.notes.display()))?;
@@ -264,10 +314,26 @@ fn sign(rest: &[String]) -> Result<(), String> {
         TARGET_ARCHITECTURE,
     )
     .map_err(|error| format!("the signed manifest failed verification: {error}"))?;
+    if let Some((v2_bytes, v2_signature)) = &v2 {
+        // Re-verify the exact v2 bytes through the real parser, which
+        // also validates the installer entry's own constraints.
+        verify_manifest(
+            v2_bytes,
+            &v2_signature.to_bytes(),
+            &keyset,
+            TARGET_ARCHITECTURE,
+        )
+        .map_err(|error| format!("the signed v2 manifest failed verification: {error}"))?;
+    }
     verify_notes(&notes_bytes, &notes_signature.to_bytes(), &keyset)
         .map_err(|error| format!("the signed notes failed verification: {error}"))?;
     println!(
-        "signed the update manifest and release notes for {tag} into {}",
+        "signed the update manifest{} and release notes for {tag} into {}",
+        if installer.is_some() {
+            " and its v2 installer manifest"
+        } else {
+            ""
+        },
         inputs.out.display()
     );
     Ok(())
@@ -369,16 +435,31 @@ fn verify(rest: &[String]) -> Result<(), String> {
             )
         })?
     };
-    let manifest_bytes = source
-        .fetch_asset(&release, MANIFEST_ASSET)
-        .map_err(|error| format!("could not fetch the manifest of {tag}: {error}"))?;
-    let manifest_signature_text = source
-        .fetch_asset(&release, MANIFEST_SIGNATURE_ASSET)
-        .map_err(|error| format!("could not fetch the manifest signature of {tag}: {error}"))?;
-    let manifest_signature = decode_signature(
-        String::from_utf8_lossy(&manifest_signature_text).trim(),
-    )
-    .map_err(|problem| format!("the manifest signature of {tag} is malformed: {problem:?}"))?;
+    // The application prefers the schema-2 manifest and falls back to
+    // schema 1; the acceptance check does the same, so a broken v2
+    // pair is caught here instead of by the installed base.
+    let (manifest_bytes, manifest_signature) = {
+        let v2 = source.fetch_asset(&release, MANIFEST_V2_ASSET).ok().zip(
+            source
+                .fetch_asset(&release, MANIFEST_V2_SIGNATURE_ASSET)
+                .ok(),
+        );
+        match v2 {
+            Some((bytes, signature_text)) => (bytes, signature_text),
+            None => (
+                source
+                    .fetch_asset(&release, MANIFEST_ASSET)
+                    .map_err(|error| format!("could not fetch the manifest of {tag}: {error}"))?,
+                source
+                    .fetch_asset(&release, MANIFEST_SIGNATURE_ASSET)
+                    .map_err(|error| {
+                        format!("could not fetch the manifest signature of {tag}: {error}")
+                    })?,
+            ),
+        }
+    };
+    let manifest_signature = decode_signature(String::from_utf8_lossy(&manifest_signature).trim())
+        .map_err(|problem| format!("the manifest signature of {tag} is malformed: {problem:?}"))?;
     let keyset = npp_updater::keys::VerificationKeyset::embedded();
     let verified_manifest: VerifiedManifest =
         verify_manifest(&manifest_bytes, &manifest_signature, &keyset, &architecture)

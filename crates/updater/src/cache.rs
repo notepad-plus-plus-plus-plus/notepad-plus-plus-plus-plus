@@ -14,10 +14,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::download::{Cancellation, DownloadError, package_cache_name, promote};
+use crate::download::{
+    Cancellation, DownloadError, installer_cache_name, package_cache_name, promote,
+};
 use crate::github::UpdateCandidate;
 use crate::keys::{VerificationKeyset, decode_signature};
-use crate::manifest::UpdateManifest;
+use crate::manifest::{PackageDescription, UpdateManifest};
+use crate::platform::Edition;
 use crate::verify::{VerifiedManifest, VerifiedNotes, verify_manifest, verify_notes};
 use crate::version::SemVer;
 
@@ -47,8 +50,19 @@ pub struct CachedUpdate {
     pub manifest: VerifiedManifest,
     /// The verified release notes of the range, newest first.
     pub notes: Vec<VerifiedNotes>,
-    /// The verified package file on disk.
+    /// The verified package file on disk, matching the edition.
     pub package: PathBuf,
+    /// Which package the file is.
+    pub package_kind: PackageKind,
+}
+
+/// Which artifact a cached package file is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackageKind {
+    /// The portable zip; the updater process swaps it in.
+    Zip,
+    /// The Windows installer; the application launches it.
+    Installer,
 }
 
 /// The update cache rooted at a directory.
@@ -76,6 +90,22 @@ impl UpdateCache {
     pub fn package_path(&self, version: &str) -> PathBuf {
         self.dir
             .join(package_cache_name(version, &self.architecture))
+    }
+
+    /// The installer's expected cache path for a version.
+    pub fn installer_path(&self, version: &str) -> PathBuf {
+        self.dir
+            .join(installer_cache_name(version, &self.architecture))
+    }
+
+    /// The cache path of `description`'s artifact: the installer for
+    /// an `nsis` package, the zip otherwise.
+    fn artifact_path(&self, description: &PackageDescription, version: &str) -> PathBuf {
+        if description.package_type == crate::manifest::INSTALLER_PACKAGE_TYPE {
+            self.installer_path(version)
+        } else {
+            self.package_path(version)
+        }
     }
 
     /// Stores a verified candidate's manifest, signature, and notes.
@@ -130,24 +160,36 @@ impl UpdateCache {
     }
 
     /// Loads and re-verifies the cached update, when it exists, its
-    /// package is on disk, and it is still newer than `installed`.
+    /// package for `edition` is on disk, and it is still newer than
+    /// `installed`. The package path returned matches the edition:
+    /// the installer for an installed edition when the manifest
+    /// carries one, the zip otherwise.
     pub fn load_verified(
         &self,
         installed: &SemVer,
         keyset: &VerificationKeyset,
+        edition: Edition,
     ) -> Option<CachedUpdate> {
         let candidate = self.load_candidate(keyset)?;
         if candidate.manifest.manifest.parsed_version() <= *installed {
             return None;
         }
-        let package = self.package_path(&candidate.manifest.manifest.version);
-        if !package.exists() {
-            return None;
-        }
+        let manifest = &candidate.manifest.manifest;
+        let description = match edition {
+            Edition::Installed => manifest.installed_edition_package(),
+            Edition::Portable => &manifest.package,
+        };
+        let is_installer = !UpdateManifest::is_portable_package(description);
+        let package = self.verify_cached_artifact(description, &manifest.version)?;
         Some(CachedUpdate {
             manifest: candidate.manifest,
             notes: candidate.notes,
             package,
+            package_kind: if is_installer {
+                PackageKind::Installer
+            } else {
+                PackageKind::Zip
+            },
         })
     }
 
@@ -191,6 +233,62 @@ impl UpdateCache {
         }
     }
 
+    /// Verifies the cached artifact of `description` (the installer
+    /// or the zip) against the manifest-bound hash.
+    fn verify_cached_artifact(
+        &self,
+        description: &PackageDescription,
+        version: &str,
+    ) -> Option<PathBuf> {
+        let path = self.artifact_path(description, version);
+        let bytes = fs::read(&path).ok()?;
+        if crate::verify::sha256_hex(&bytes) == description.sha256 {
+            Some(path)
+        } else {
+            None
+        }
+    }
+
+    /// Downloads and caches the package `edition` prefers, reporting
+    /// progress: the installer for an installed edition when the
+    /// manifest carries one, the portable zip otherwise.
+    pub fn download_edition_package(
+        &self,
+        manifest: &UpdateManifest,
+        edition: Edition,
+        on_progress: &dyn Fn(u64, u64),
+        cancellation: &Cancellation,
+    ) -> Result<(PathBuf, PackageKind), DownloadError> {
+        let description = match edition {
+            Edition::Installed => manifest.installed_edition_package(),
+            Edition::Portable => &manifest.package,
+        };
+        if let Some(existing) = self.verify_cached_artifact(description, &manifest.version) {
+            let kind = if UpdateManifest::is_portable_package(description) {
+                PackageKind::Zip
+            } else {
+                PackageKind::Installer
+            };
+            return Ok((existing, kind));
+        }
+        let temp = crate::download::download_to_cache(
+            &description.url,
+            description.size,
+            &description.sha256,
+            &self.dir,
+            &|progress| on_progress(progress.received, progress.total),
+            cancellation,
+        )?;
+        let final_path = self.artifact_path(description, &manifest.version);
+        promote(&temp, &final_path)?;
+        let kind = if UpdateManifest::is_portable_package(description) {
+            PackageKind::Zip
+        } else {
+            PackageKind::Installer
+        };
+        Ok((final_path, kind))
+    }
+
     /// Downloads and caches a candidate's package, reporting progress.
     pub fn download_package(
         &self,
@@ -221,16 +319,20 @@ impl UpdateCache {
     }
 
     /// Removes every package whose version is not still-eligible;
-    /// called after a check that found nothing newer.
+    /// called after a check that found nothing newer. Both artifact
+    /// shapes are considered (the zip and the installer).
     pub fn purge_ineligible(&self, installed: &SemVer) {
         let Ok(entries) = fs::read_dir(&self.dir) else {
             return;
         };
-        let suffix = format!("-{}.zip", self.architecture);
+        let zip_suffix = format!("-{}.zip", self.architecture);
+        let installer_suffix = format!("-{}-setup.exe", self.architecture);
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if let Some(version) = package_version(&name, &suffix)
+            let version = package_version(&name, &zip_suffix)
+                .or_else(|| package_version(&name, &installer_suffix));
+            if let Some(version) = version
                 && version <= *installed
             {
                 let _ = fs::remove_file(entry.path());
@@ -336,6 +438,7 @@ mod tests {
                 size: 10,
                 sha256: crate::verify::sha256_hex(b"0123456789"),
             },
+            installer: None,
             notes: NotesLocation {
                 url: "https://github.com/notepadrust/notepadrust/releases/download/vX/release-notes.json".into(),
             },
@@ -412,7 +515,11 @@ mod tests {
         assert_eq!(loaded.notes.len(), 1);
         assert!(
             cache
-                .load_verified(&SemVer::parse("0.2.0").expect("parses"), &keyset())
+                .load_verified(
+                    &SemVer::parse("0.2.0").expect("parses"),
+                    &keyset(),
+                    crate::platform::Edition::Portable,
+                )
                 .is_none()
         );
 
@@ -420,7 +527,11 @@ mod tests {
         let package = cache.package_path("0.3.0");
         std::fs::write(&package, b"0123456789").expect("write package");
         let verified = cache
-            .load_verified(&SemVer::parse("0.2.0").expect("parses"), &keyset())
+            .load_verified(
+                &SemVer::parse("0.2.0").expect("parses"),
+                &keyset(),
+                crate::platform::Edition::Portable,
+            )
             .expect("verified update loads");
         assert_eq!(verified.manifest.manifest.version, "0.3.0");
         assert_eq!(verified.package, package);

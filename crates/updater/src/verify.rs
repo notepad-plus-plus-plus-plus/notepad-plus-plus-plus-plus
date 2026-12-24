@@ -176,6 +176,7 @@ mod tests {
                 size: 4,
                 sha256: sha256_hex(b"pkg!"),
             },
+            installer: None,
             notes: crate::manifest::NotesLocation {
                 url: "https://github.com/notepadrust/notepadrust/releases/download/v0.2.0/release-notes.json".to_string(),
             },

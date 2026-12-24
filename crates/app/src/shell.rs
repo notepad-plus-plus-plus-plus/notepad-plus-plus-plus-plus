@@ -11701,6 +11701,52 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Installed editions install through the signed Windows
+        // installer: it runs with its own elevation, updates in
+        // place, and relaunches Notepad. The exit-state capture runs
+        // first, exactly like a normal quit.
+        if update.package_kind == npp_updater::PackageKind::Installer {
+            self.prepare_exit(window, cx);
+            let setup = update.package.clone();
+            cx.spawn_in(window, async move |this, cx| {
+                // The elevation prompt must not hold the UI thread.
+                let outcome = cx
+                    .background_executor()
+                    .spawn(async move { npp_updater::platform::launch_installer(&setup) })
+                    .await;
+                this.update_in(cx, |shell, window, cx| match outcome {
+                    Ok(true) => {
+                        shell.update.send_shutdown();
+                        cx.quit();
+                    }
+                    Ok(false) => {
+                        // The elevation prompt was declined; the
+                        // previous installation stays untouched.
+                        shell.dialog = None;
+                        window.push_notification(
+                            Notification::info(
+                                "The update was cancelled; Notepad stays on the current version.",
+                            ),
+                            cx,
+                        );
+                        cx.notify();
+                    }
+                    Err(problem) => {
+                        shell.dialog = None;
+                        window.push_notification(
+                            Notification::error(format!(
+                                "The update installer could not start: {problem}"
+                            )),
+                            cx,
+                        );
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+            return;
+        }
         let Some(install_dir) = npp_updater::install::InstallRequest::current_install_dir() else {
             window.push_notification(
                 Notification::error(

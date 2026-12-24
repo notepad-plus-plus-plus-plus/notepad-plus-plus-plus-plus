@@ -199,6 +199,166 @@ pub fn restart_as_user_via_explorer(path: &Path) -> Result<(), String> {
         .map_err(|error| format!("could not start Notepad through Explorer: {error}"))
 }
 
+/// The edition this executable belongs to. An installed edition lives
+/// in the directory the uninstall registry key records; a portable
+/// edition is any other copy, wherever it runs from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edition {
+    /// The directory matches the uninstall registration.
+    Installed,
+    /// No matching installation registration: a portable or
+    /// development copy.
+    Portable,
+}
+
+/// Detects the edition by comparing this executable's directory with
+/// the installed edition's registered install location (the
+/// per-machine uninstall key's `InstallLocation`, read from the
+/// 64-bit registry view). Detection never fails: an unreadable
+/// registry means portable.
+pub fn detect_edition() -> Edition {
+    detect_edition_from(
+        current_install_location().as_deref(),
+        current_exe_dir().as_deref(),
+    )
+}
+
+/// The testable core: an installed edition's registry location and
+/// this executable's directory must name the same folder.
+fn detect_edition_from(registered: Option<&str>, running: Option<&str>) -> Edition {
+    let (Some(registered), Some(running)) = (registered, running) else {
+        return Edition::Portable;
+    };
+    // Path equality on Windows is case-insensitive; the registry value
+    // carries a trailing separator sometimes, so both sides normalize.
+    let normalize = |path: &str| {
+        path.trim_end_matches(['\\', '/'])
+            .to_ascii_lowercase()
+            .trim_end_matches(['\\', '/'])
+            .to_string()
+    };
+    if normalize(registered) == normalize(running) && !normalize(registered).is_empty() {
+        Edition::Installed
+    } else {
+        Edition::Portable
+    }
+}
+
+/// This executable's directory.
+fn current_exe_dir() -> Option<String> {
+    std::env::current_exe()
+        .ok()?
+        .parent()
+        .map(|dir| dir.to_string_lossy().into_owned())
+}
+
+/// The installed edition's registered install location, when the
+/// uninstall registry key is present and records one.
+#[cfg(windows)]
+pub fn current_install_location() -> Option<String> {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+
+    const KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Notepad";
+    const VALUE: &str = "InstallLocation";
+    let key: Vec<u16> = KEY.encode_utf16().chain(std::iter::once(0)).collect();
+    let value: Vec<u16> = VALUE.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut buffer = [0u16; 512];
+    let mut size = (buffer.len() * 2) as u32;
+    let mut kind = 0u32;
+    // SAFETY: RegGetValueW with a fixed buffer and its size is the
+    // documented single-value read; the key handle is internal and
+    // needs no close.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            windows::core::PCWSTR(key.as_ptr()),
+            windows::core::PCWSTR(value.as_ptr()),
+            RRF_RT_REG_SZ,
+            Some(&mut kind),
+            Some(buffer.as_mut_ptr() as *mut core::ffi::c_void),
+            Some(&mut size),
+        )
+    };
+    if status.is_err() {
+        return None;
+    }
+    let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+    let text = String::from_utf16_lossy(&buffer[..len]);
+    let text = text.trim().to_string();
+    if text.is_empty() { None } else { Some(text) }
+}
+
+#[cfg(not(windows))]
+pub fn current_install_location() -> Option<String> {
+    None
+}
+
+/// Launches the downloaded and verified Windows installer in its
+/// update mode: passive UI, no downgrade prompts beyond the
+/// installer's own, and a relaunch of Notepad afterwards. The
+/// installer's requested execution level triggers the elevation
+/// prompt; the user declining yields `Ok(false)` with the previous
+/// installation untouched.
+pub fn launch_installer(setup_path: &Path) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        launch_installer_windows(setup_path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = setup_path;
+        Err("the Windows installer only runs on Windows".to_string())
+    }
+}
+
+#[cfg(windows)]
+fn launch_installer_windows(setup_path: &Path) -> Result<bool, String> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::PCWSTR;
+
+    if !setup_path.is_file() {
+        return Err(format!(
+            "the downloaded installer {} is missing",
+            setup_path.display()
+        ));
+    }
+    let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+    let file: Vec<u16> = setup_path
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // The installer's own update switches: passive UI, relaunch after
+    // install, forwarding --updated to the relaunched application.
+    let parameters: Vec<u16> = "/UPDATE /R /ARGS --updated"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: ShellExecuteW with null-terminated verb, file, and
+    // parameters is the documented launch; the result is checked.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            PCWSTR(parameters.as_ptr()),
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    let code = result.0 as isize;
+    if code > 32 {
+        Ok(true)
+    } else if code == 5 {
+        // SE_ERR_ACCESSDENIED: the elevation prompt was declined.
+        Ok(false)
+    } else {
+        Err(format!("the installer could not be launched (code {code})"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,5 +389,33 @@ mod tests {
         let error = restart_application(Path::new("/definitely/not/notepad.exe"))
             .expect_err("missing file");
         assert!(error.contains("could not start"));
+    }
+
+    #[test]
+    fn edition_detection_compares_directories_case_insensitively() {
+        assert_eq!(
+            detect_edition_from(
+                Some("C:\\Program Files\\Notepad"),
+                Some("C:\\Program Files\\Notepad"),
+            ),
+            Edition::Installed
+        );
+        assert_eq!(
+            detect_edition_from(
+                Some("c:\\program files\\notepad\\"),
+                Some("C:\\PROGRAM FILES\\NOTEPAD"),
+            ),
+            Edition::Installed
+        );
+        assert_eq!(
+            detect_edition_from(
+                Some("C:\\Program Files\\Notepad"),
+                Some("C:\\Downloads\\Notepad"),
+            ),
+            Edition::Portable
+        );
+        assert_eq!(detect_edition_from(None, Some("C:\\x")), Edition::Portable);
+        assert_eq!(detect_edition_from(Some("C:\\x"), None), Edition::Portable);
+        assert_eq!(detect_edition_from(Some(""), Some("")), Edition::Portable);
     }
 }

@@ -444,6 +444,7 @@ jobs:
           }
           & target\release\release-sign.exe sign `
             --package notepad-x86_64-pc-windows-msvc.zip `
+            --installer "dist\Notepad_${v}_x64-setup.exe" `
             --version $v `
             --channel beta `
             --date (Get-Date -Format "yyyy-MM-dd") `
@@ -471,6 +472,8 @@ jobs:
             SHA256SUMS.txt `
             update-manifest.json `
             update-manifest.sig `
+            update-manifest-v2.json `
+            update-manifest-v2.sig `
             release-notes.json `
             release-notes.sig
 
@@ -688,6 +691,7 @@ jobs:
           }
           & target\release\release-sign.exe sign `
             --package notepad-x86_64-pc-windows-msvc.zip `
+            --installer "dist\Notepad_${v}_x64-setup.exe" `
             --version $v `
             --channel stable `
             --date (Get-Date -Format "yyyy-MM-dd") `
@@ -715,6 +719,8 @@ jobs:
             SHA256SUMS.txt `
             update-manifest.json `
             update-manifest.sig `
+            update-manifest-v2.json `
+            update-manifest-v2.sig `
             release-notes.json `
             release-notes.sig
 

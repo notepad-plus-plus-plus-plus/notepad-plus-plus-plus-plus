@@ -154,6 +154,9 @@ impl UpdateHost {
             architecture: TARGET_ARCHITECTURE.to_string(),
             keyset: npp_updater::VerificationKeyset::embedded(),
             cache_dir: cache_dir.clone(),
+            // An installed edition downloads the signed Windows
+            // installer; a portable copy keeps the zip swap.
+            edition: npp_updater::platform::detect_edition(),
         };
         let cache = UpdateCache::new(cache_dir, TARGET_ARCHITECTURE);
         let source: Box<dyn ReleaseSource + Send> = Box::new(GitHubSource::public());
@@ -401,6 +404,7 @@ mod tests {
         let ready = ReadyUpdate {
             detail: detail.clone(),
             package: PathBuf::from("/cache/notepad.zip"),
+            package_kind: npp_updater::PackageKind::Zip,
             manifest: test_manifest("1.2.0"),
             manifest_bytes: Vec::new(),
             manifest_signature: [0u8; 64],
@@ -430,6 +434,7 @@ mod tests {
         ReadyUpdate {
             detail,
             package: PathBuf::from("/cache/notepad.zip"),
+            package_kind: npp_updater::PackageKind::Zip,
             manifest: test_manifest("1.2.0"),
             manifest_bytes: Vec::new(),
             manifest_signature: [0u8; 64],
@@ -461,6 +466,7 @@ mod tests {
                     "https://github.com/notepadrust/notepadrust/releases/download/v{version}/release-notes.json"
                 ),
             },
+            installer: None,
             minimum_updater: None,
             mandatory: None,
         }
