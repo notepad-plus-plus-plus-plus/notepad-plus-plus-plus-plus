@@ -1,0 +1,794 @@
+; NotepadRust installer interface (packaging/windows/installer-ui.nsh).
+;
+; The custom installer surface: a theme-aware, DPI-aware page set on
+; NSIS's MUI2 framework with native controls. The primary action and
+; the progress bar drop their comctl theme (SetWindowTheme null) so
+; the product's palette drives them; every other control is painted
+; with SetCtlColors. Geometry is authored in 96-DPI pixels and scaled
+; once per session.
+;
+; Helpers pass parameters through the NotepadP* variables (NSIS has
+; no locals); the generated call-site macros keep the pages readable.
+; The same source generates the installer's and the uninstaller's
+; shared helpers.
+
+!ifndef NOTEPAD_INSTALLER_UI_NSH
+!define NOTEPAD_INSTALLER_UI_NSH
+
+!include nsDialogs.nsh
+!include LogicLib.nsh
+!include FileFunc.nsh
+!include WordFunc.nsh
+!include x64.nsh
+!include WinMessages.nsh
+
+; ---------------------------------------------------------------------------
+; Shared state
+; ---------------------------------------------------------------------------
+
+Var NotepadDpi             ; the window's DPI (>= 96)
+Var NotepadDark            ; 1 when the system's app theme is dark
+Var NotepadInner           ; the content width in 96-DPI units
+
+Var NotepadHFontHero       ; 30pt w600
+Var NotepadHFontTitle      ; 24pt w600
+Var NotepadHFontBody       ; 14pt w400
+Var NotepadHFontSmall      ; 12pt w400
+
+; Helper parameter variables (NSIS has no locals).
+Var NotepadPX
+Var NotepadPY
+Var NotepadPW
+Var NotepadPH
+Var NotepadPSize
+Var NotepadPText
+Var NotepadPFont
+Var NotepadPInk
+Var NotepadPChecked
+
+Var NotepadLogo            ; the logo STATIC handle
+Var NotepadTitle           ; the hero/title STATIC handle
+Var NotepadBody            ; a body-text STATIC handle
+Var NotepadStatus          ; the status-line STATIC handle
+Var NotepadLocation        ; the install-location STATIC handle
+Var NotepadChange          ; the Change... link STATIC handle
+Var NotepadNote            ; the non-Program-Files note STATIC handle
+Var NotepadAction          ; the primary action BUTTON handle
+Var NotepadLink            ; the secondary link STATIC handle
+Var NotepadCheckbox        ; a checkbox handle
+
+Var NotepadPassive         ; /P: progress only, no prompts
+Var NotepadUpdate          ; /UPDATE: the in-app updater launched us
+Var NotepadNoShortcuts     ; /NS: no Start Menu shortcut
+Var NotepadRelaunch        ; /R: relaunch the app after installing
+Var NotepadRelaunchArgs    ; /ARGS value forwarded to the relaunched app
+Var NotepadLaunchApp       ; the finish page's launch choice
+Var NotepadDesktopShortcut ; the finish page's desktop-shortcut choice
+Var NotepadDeleteData      ; the uninstall confirm page's data choice
+Var NotepadOldVersion      ; the installed DisplayVersion, if any
+Var NotepadCompare         ; the installed version's relation to this build
+
+; ---------------------------------------------------------------------------
+; Strings
+; ---------------------------------------------------------------------------
+
+LangString NotepadTagline ${LANG_ENGLISH} "A fast, focused text editor for Windows"
+LangString NotepadStatusFresh ${LANG_ENGLISH} "Notepad ${DISPLAYVERSION} will be installed on this PC."
+LangString NotepadStatusUpgrade ${LANG_ENGLISH} "Notepad ${DISPLAYVERSION} replaces the installed version ($NotepadOldVersion). Your settings and documents are kept."
+LangString NotepadStatusReinstall ${LANG_ENGLISH} "Notepad ${DISPLAYVERSION} is already installed. Reinstalling repairs the program files. Your settings and documents are kept."
+LangString NotepadStatusDowngrade ${LANG_ENGLISH} "Version $NotepadOldVersion is already installed. Downgrading is not supported; uninstall the current version first."
+LangString NotepadInstall ${LANG_ENGLISH} "Install"
+LangString NotepadUpgrade ${LANG_ENGLISH} "Upgrade"
+LangString NotepadReinstall ${LANG_ENGLISH} "Reinstall"
+LangString NotepadChange ${LANG_ENGLISH} "Change..."
+LangString NotepadLocationText ${LANG_ENGLISH} "Install location: "
+LangString NotepadProgramFilesNote ${LANG_ENGLISH} "Installing outside Program Files leaves the folder writable by every process on this PC."
+LangString NotepadInstalling ${LANG_ENGLISH} "Installing Notepad..."
+LangString NotepadUpgrading ${LANG_ENGLISH} "Upgrading Notepad..."
+LangString NotepadInstalledTitle ${LANG_ENGLISH} "Notepad is installed"
+LangString NotepadInstalledBody ${LANG_ENGLISH} "Version ${DISPLAYVERSION} is ready to use."
+LangString NotepadDesktopShortcut ${LANG_ENGLISH} "Create a desktop shortcut"
+LangString NotepadLaunch ${LANG_ENGLISH} "Launch Notepad"
+LangString NotepadClose ${LANG_ENGLISH} "Close"
+LangString NotepadWrongArch ${LANG_ENGLISH} "This installer is for 64-bit Windows. Please download the build that matches your PC."
+LangString NotepadAppRunning ${LANG_ENGLISH} "Notepad is currently running. Click OK to close it and continue, or Cancel to stop."
+LangString NotepadDowngradeSilent ${LANG_ENGLISH} "Downgrading is not supported. To install an older version, uninstall the current version first."
+LangString NotepadFailed ${LANG_ENGLISH} "The installation failed (error code $R9). The existing installation was left untouched."
+LangString NotepadUninstallTitle ${LANG_ENGLISH} "Uninstall Notepad"
+LangString NotepadUninstallBody ${LANG_ENGLISH} "Notepad $NotepadOldVersion will be removed from this PC."
+LangString NotepadUninstallData ${LANG_ENGLISH} "Also delete settings, session history and backups"
+LangString NotepadUninstall ${LANG_ENGLISH} "Uninstall"
+LangString NotepadCancel ${LANG_ENGLISH} "Cancel"
+LangString NotepadUninstalling ${LANG_ENGLISH} "Uninstalling Notepad..."
+LangString NotepadUninstalledTitle ${LANG_ENGLISH} "Notepad is uninstalled"
+LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this PC."
+
+; ---------------------------------------------------------------------------
+; The theme's literal colors (SetCtlColors takes literals).
+; ---------------------------------------------------------------------------
+
+; Light: bg ECEEF3, ink 1B1C22, ink2 5B5F6D, accent 2F6FED, accent
+; pressed 2254AD, track D5D9E2.
+; Dark: bg 1C1D24, ink F1F2F6, ink2 A9ADBB, accent 4CC2FF, accent
+; pressed 3AA5DB, track 33353F.
+!macro NotepadBgColors VAR_INK VAR_INK2 VAR_ACC
+  ${If} $NotepadDark == "1"
+    StrCpy ${VAR_INK} 0x00F1F2F6
+    StrCpy ${VAR_INK2} 0x00A9ADBB
+    StrCpy ${VAR_ACC} 0x004CC2FF
+  ${Else}
+    StrCpy ${VAR_INK} 0x001B1C22
+    StrCpy ${VAR_INK2} 0x005B5F6D
+    StrCpy ${VAR_ACC} 0x002F6FED
+  ${EndIf}
+!macroend
+
+; ---------------------------------------------------------------------------
+; Shared helpers, generated once for the installer and once for the
+; uninstaller (${PREFIX} is "" or "un.").
+; ---------------------------------------------------------------------------
+
+!macro NotepadSharedFunctions PREFIX
+
+  ; Resolves the palette and the fonts from the system's app theme.
+  Function ${PREFIX}NotepadLoadTheme
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" "AppsUseLightTheme"
+    ${If} $0 == "0"
+      StrCpy $NotepadDark 1
+    ${Else}
+      StrCpy $NotepadDark 0
+    ${EndIf}
+
+    ; The session's DPI from the installer window's device context.
+    System::Call "user32::GetDC(i $HWNDPARENT) i .r0"
+    System::Call "gdi32::GetDeviceCaps(i r0, i 88) i .r1" ; LOGPIXELSX
+    System::Call "user32::ReleaseDC(i $HWNDPARENT, i r0) i ."
+    StrCpy $NotepadDpi $1
+
+    StrCpy $NotepadPX 30
+    StrCpy $NotepadPWeight 600
+    Call ${PREFIX}NotepadCreateHeroFont
+    Pop $NotepadHFontHero
+    StrCpy $NotepadPX 24
+    Call ${PREFIX}NotepadCreateTitleFont
+    Pop $NotepadHFontTitle
+    StrCpy $NotepadPX 14
+    StrCpy $NotepadPWeight 400
+    Call ${PREFIX}NotepadCreateBodyFont
+    Pop $NotepadHFontBody
+    StrCpy $NotepadPX 12
+    Call ${PREFIX}NotepadCreateSmallFont
+    Pop $NotepadHFontSmall
+  FunctionEnd
+
+  ; Font constructors: the weight is a literal per constructor, the
+  ; point size rides in $NotepadPX.
+  Function ${PREFIX}NotepadCreateHeroFont
+    StrCpy $NotepadPWeight 600
+    Call ${PREFIX}NotepadCreateFont
+  FunctionEnd
+  Function ${PREFIX}NotepadCreateTitleFont
+    StrCpy $NotepadPWeight 600
+    Call ${PREFIX}NotepadCreateFont
+  FunctionEnd
+  Function ${PREFIX}NotepadCreateBodyFont
+    StrCpy $NotepadPWeight 400
+    Call ${PREFIX}NotepadCreateFont
+  FunctionEnd
+  Function ${PREFIX}NotepadCreateSmallFont
+    StrCpy $NotepadPWeight 400
+    Call ${PREFIX}NotepadCreateFont
+  FunctionEnd
+
+  ; $NotepadPX (point size) and $NotepadPWeight in, HFONT out on the
+  ; stack. The face is Segoe UI with ClearType quality. The result
+  ; rides in $2 so the saved registers survive.
+  Function ${PREFIX}NotepadCreateFont
+    Push $2
+    System::Call "user32::MulDiv(i $NotepadPX, i $NotepadDpi, i 96) i .r0"
+    IntOp $0 $0 * -1
+    System::Call 'gdi32::CreateFontW(i r0, i 0, i 0, i 0, i $NotepadPWeight, i 0, i 0, i 0, i 0, i 0, i 0, i 5, i 0, t "Segoe UI") i .r2'
+    Pop $2
+    Push $2
+  FunctionEnd
+
+  ; Applies the theme to the window frame: an immersive dark caption
+  ; on dark systems (the attribute calls fail harmlessly on older
+  ; Windows versions).
+  Function ${PREFIX}NotepadApplyWindowTheme
+    ${If} $NotepadDark == "1"
+      StrCpy $0 1
+      System::Call "dwmapi::DwmSetWindowAttribute(i $HWNDPARENT, i 20, *i r0, i 4) i ."
+      StrCpy $0 0x001C1D24
+      System::Call "dwmapi::DwmSetWindowAttribute(i $HWNDPARENT, i 35, *i r0, i 4) i ."
+    ${EndIf}
+  FunctionEnd
+
+  ; Hides the MUI2 header, branding and navigation controls. Called on
+  ; every page show, because NSIS re-shows them between pages. Control
+  ; 1 (Next) stays alive as the dialog's default button so Enter runs
+  ; the page's Leave validation; it is invisible.
+  Function ${PREFIX}NotepadHideFramework
+    GetDlgItem $0 $HWNDPARENT 1028
+    ShowWindow $0 ${SW_HIDE}
+    GetDlgItem $0 $HWNDPARENT 1037
+    ShowWindow $0 ${SW_HIDE}
+    GetDlgItem $0 $HWNDPARENT 1038
+    ShowWindow $0 ${SW_HIDE}
+    GetDlgItem $0 $HWNDPARENT 1039
+    ShowWindow $0 ${SW_HIDE}
+    GetDlgItem $0 $HWNDPARENT 1256
+    ShowWindow $0 ${SW_HIDE}
+    GetDlgItem $0 $HWNDPARENT 2 ; Cancel
+    ShowWindow $0 ${SW_HIDE}
+    GetDlgItem $0 $HWNDPARENT 3 ; Back
+    ShowWindow $0 ${SW_HIDE}
+    GetDlgItem $0 $HWNDPARENT 1 ; Next (kept for Enter; hidden)
+    ShowWindow $0 ${SW_HIDE}
+    GetDlgItem $0 $HWNDPARENT 1018
+    ${If} $NotepadDark == "1"
+      SetCtlColors $0 0x00F1F2F6 0x001C1D24
+    ${Else}
+      SetCtlColors $0 0x001B1C22 0x00ECEEF3
+    ${EndIf}
+  FunctionEnd
+
+  ; Sizes the outer window to the authored client geometry, centers it
+  ; on the monitor, and computes the content width.
+  Function ${PREFIX}NotepadSizeWindow
+    Push 500
+    Call ${PREFIX}NotepadScale
+    Pop $0
+    Push 360
+    Call ${PREFIX}NotepadScale
+    Pop $1
+    Push 432
+    Call ${PREFIX}NotepadScale
+    Pop $NotepadInner
+
+    ; The frame's delta between the window rect and the client rect.
+    System::Alloc 16
+    Pop $2
+    System::Call "user32::GetClientRect(i $HWNDPARENT, i r2) i ."
+    System::Call "*$2(i .r3, i .r4, i .r5, i .r6)"
+    IntOp $3 $5 - $3 ; current client width
+    IntOp $4 $6 - $4 ; current client height
+    System::Call "user32::GetWindowRect(i $HWNDPARENT, i r2) i ."
+    System::Call "*$2(i .r7, i .r8, i .r9, i .r1)"
+    System::Free $2
+    IntOp $7 $9 - $7 ; window width
+    IntOp $8 $1 - $8 ; window height
+    IntOp $7 $7 - $3 ; frame x delta
+    IntOp $8 $8 - $4 ; frame y delta
+    IntOp $0 $0 + $7
+    IntOp $1 $1 + $8
+
+    System::Call "user32::GetSystemMetrics(i 0) i .r2" ; SM_CXSCREEN
+    System::Call "user32::GetSystemMetrics(i 1) i .r3" ; SM_CYSCREEN
+    IntOp $2 $2 - $0
+    IntOp $2 $2 / 2
+    IntOp $3 $3 - $1
+    IntOp $3 $3 / 2
+    System::Call "user32::SetWindowPos(i $HWNDPARENT, i 0, i r2, i r3, i r0, i r1, i 0x250) i ."
+  FunctionEnd
+
+  ; Stack: <96-DPI units> → the scaled value.
+  Function ${PREFIX}NotepadScale
+    Exch $0
+    System::Call "user32::MulDiv(i $0, i $NotepadDpi, i 96) i .r0"
+    Pop $0
+    Exch $0
+  FunctionEnd
+
+  ; $NotepadPX/PY/PW/PH in and the control handle on the stack: moves
+  ; the control to the scaled position and size. The handle is consumed
+  ; (nothing pushed back).
+  Function ${PREFIX}NotepadMoveControl
+    Exch $0 ; the control handle
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    Push $NotepadPX
+    Call ${PREFIX}NotepadScale
+    Pop $1
+    Push $NotepadPY
+    Call ${PREFIX}NotepadScale
+    Pop $2
+    Push $NotepadPW
+    Call ${PREFIX}NotepadScale
+    Pop $3
+    Push $NotepadPH
+    Call ${PREFIX}NotepadScale
+    Pop $4
+    System::Call "user32::SetWindowPos(i $0, i 0, i r1, i r2, i r3, i r4, i 0x250) i ."
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+  FunctionEnd
+
+  ; $NotepadPX/PY/PSize in, the logo STATIC handle out on the stack.
+  ; The icon comes from the installer executable's first icon group;
+  ; a miss falls back to the shell's associated icon for this file.
+  Function ${PREFIX}NotepadCreateLogo
+    Push $1
+    Push $2
+    Push $3
+    ${NSD_CreateIcon} $NotepadPX $NotepadPY $NotepadPSize $NotepadPSize ""
+    Pop $NotepadLogo
+    System::Call "kernel32::GetModuleHandleW(i 0) i .r2"
+    System::Call "user32::LoadImageW(i r2, i 1, i 1, i $NotepadPSize, i $NotepadPSize, i 0) i .r3" ; IMAGE_ICON, resource 1
+    IntCmp $3 0 0 _notepad_logo_ready _notepad_logo_ready
+    System::Alloc 352 ; SHFILEINFOW
+    Pop $1
+    System::Call "shell32::SHGetFileInfoW(t '$EXEPATH', i 0, i r1, i 352, i 0x100) i ." ; SHGFI_ICON
+    System::Call "*$1(i .r3)"
+    System::Free $1
+_notepad_logo_ready:
+    SendMessage $NotepadLogo 0x0170 $3 0 ; STM_SETICON
+    Pop $3
+    Pop $2
+    Pop $1
+    Push $NotepadLogo
+  FunctionEnd
+
+  ; $NotepadPX/PY/PW/PH/PText/PFont/PInk in (1 ink, 2 ink2, 3 accent),
+  ; the control handle out on the stack. The result rides in $3 so the
+  ; saved registers survive.
+  Function ${PREFIX}NotepadCreateText
+    Push $0
+    Push $1
+    Push $2
+    ${NSD_CreateLabel} $NotepadPX $NotepadPY $NotepadPW $NotepadPH "$NotepadPText"
+    Pop $3
+    SendMessage $3 ${WM_SETFONT} $NotepadPFont 1
+    !insertmacro NotepadBgColors $0 $1 $2
+    ${If} $NotepadPInk == 3
+      StrCpy $0 $2
+    ${ElseIf} $NotepadPInk == 2
+      StrCpy $0 $1
+    ${EndIf}
+    ${If} $NotepadDark == "1"
+      SetCtlColors $3 "$0" 0x001C1D24
+    ${Else}
+      SetCtlColors $3 "$0" 0x00ECEEF3
+    ${EndIf}
+    Pop $2
+    Pop $1
+    Pop $0
+    Push $3
+  FunctionEnd
+
+  ; $NotepadPX/PY/PW/PH/PText in, the BUTTON handle out on the stack.
+  ; The button drops its comctl theme so the palette drives the face;
+  ; it keeps native click, focus and keyboard behavior.
+  Function ${PREFIX}NotepadCreateActionButton
+    Push $0
+    nsDialogs::CreateControl BUTTON ${BS_PUSHBUTTON}|${WS_TABSTOP}|${WS_CHILD}|${WS_VISIBLE} 0 $NotepadPX $NotepadPY $NotepadPW $NotepadPH "$NotepadPText"
+    Pop $NotepadAction
+    System::Call "uxtheme::SetWindowTheme(i $NotepadAction, w '', w '') i ."
+    ${If} $NotepadDark == "1"
+      SetCtlColors $NotepadAction 0x00001B2B 0x004CC2FF
+    ${Else}
+      SetCtlColors $NotepadAction 0x00FFFFFF 0x002F6FED
+    ${EndIf}
+    SendMessage $NotepadAction ${WM_SETFONT} $NotepadHFontBody 1
+    Pop $0
+    Push $NotepadAction
+  FunctionEnd
+
+  ; $NotepadPX/PY/PW/PText/PChecked in (1 checked), the checkbox
+  ; handle out on the stack. The box drops its theme so the palette
+  ; drives the text; the box itself draws natively.
+  Function ${PREFIX}NotepadCreateCheckbox
+    Push $0
+    ${NSD_CreateCheckbox} $NotepadPX $NotepadPY $NotepadPW 12 "$NotepadPText"
+    Pop $NotepadCheckbox
+    System::Call "uxtheme::SetWindowTheme(i $NotepadCheckbox, w '', w '') i ."
+    ${If} $NotepadDark == "1"
+      SetCtlColors $NotepadCheckbox 0x00F1F2F6 0x001C1D24
+    ${Else}
+      SetCtlColors $NotepadCheckbox 0x001B1C22 0x00ECEEF3
+    ${EndIf}
+    SendMessage $NotepadCheckbox ${WM_SETFONT} $NotepadHFontBody 1
+    ${If} $NotepadPChecked == 1
+      ${NSD_SetState} $NotepadCheckbox 2 ; BST_CHECKED
+    ${EndIf}
+    Pop $0
+    Push $NotepadCheckbox
+  FunctionEnd
+
+!macroend
+
+; The call-site macros: set the parameters, call, pop the handle.
+!macro NotepadLogoAt X Y SIZE
+  StrCpy $NotepadPX ${X}
+  StrCpy $NotepadPY ${Y}
+  StrCpy $NotepadPSize ${SIZE}
+!macroend
+
+!macro NotepadPosAt X Y W H
+  StrCpy $NotepadPX ${X}
+  StrCpy $NotepadPY ${Y}
+  StrCpy $NotepadPW ${W}
+  StrCpy $NotepadPH ${H}
+!macroend
+
+!macro NotepadTextAt X Y W H TEXT FONT INK
+  StrCpy $NotepadPX ${X}
+  StrCpy $NotepadPY ${Y}
+  StrCpy $NotepadPW ${W}
+  StrCpy $NotepadPH ${H}
+  StrCpy $NotepadPText `${TEXT}`
+  StrCpy $NotepadPFont ${FONT}
+  StrCpy $NotepadPInk ${INK}
+!macroend
+
+!macro NotepadButtonAt X Y W H TEXT
+  StrCpy $NotepadPX ${X}
+  StrCpy $NotepadPY ${Y}
+  StrCpy $NotepadPW ${W}
+  StrCpy $NotepadPH ${H}
+  StrCpy $NotepadPText `${TEXT}`
+!macroend
+
+!macro NotepadCheckboxAt X Y W TEXT CHECKED
+  StrCpy $NotepadPX ${X}
+  StrCpy $NotepadPY ${Y}
+  StrCpy $NotepadPW ${W}
+  StrCpy $NotepadPText `${TEXT}`
+  StrCpy $NotepadPChecked ${CHECKED}
+!macroend
+
+!insertmacro NotepadSharedFunctions ""
+!insertmacro NotepadSharedFunctions "un."
+
+; ---------------------------------------------------------------------------
+; Installer page: the main (install-or-upgrade) page.
+; ---------------------------------------------------------------------------
+
+Function NotepadPageMain
+  ${If} ${Silent}
+    Abort
+  ${EndIf}
+  ${If} $NotepadPassive == "1"
+    Abort
+  ${EndIf}
+
+  Call NotepadHideFramework
+  Call NotepadSizeWindow
+  Call NotepadApplyWindowTheme
+
+  !insertmacro NotepadLogoAt 34 34 64
+  Call NotepadCreateLogo
+  Pop $NotepadLogo
+
+  !insertmacro NotepadTextAt 34 108 432 44 "Notepad" $NotepadHFontHero 1
+  Call NotepadCreateText
+  Pop $NotepadTitle
+
+  !insertmacro NotepadTextAt 34 154 432 20 "$(NotepadTagline)" $NotepadHFontBody 2
+  Call NotepadCreateText
+  Pop $NotepadBody
+
+  ; The status line: what this run does to the existing installation.
+  ${If} $NotepadCompare == "1"
+    StrCpy $0 "$(NotepadStatusUpgrade)"
+    StrCpy $1 "$(NotepadUpgrade)"
+  ${ElseIf} $NotepadCompare == "0"
+    StrCpy $0 "$(NotepadStatusReinstall)"
+    StrCpy $1 "$(NotepadReinstall)"
+  ${ElseIf} $NotepadCompare == "-1"
+    StrCpy $0 "$(NotepadStatusDowngrade)"
+    StrCpy $1 ""
+  ${Else}
+    StrCpy $0 "$(NotepadStatusFresh)"
+    StrCpy $1 "$(NotepadInstall)"
+  ${EndIf}
+  !insertmacro NotepadTextAt 34 196 432 36 "$0" $NotepadHFontSmall 2
+  Call NotepadCreateText
+  Pop $NotepadStatus
+
+  !insertmacro NotepadTextAt 34 236 340 18 "$(NotepadLocationText)$INSTDIR" $NotepadHFontSmall 2
+  Call NotepadCreateText
+  Pop $NotepadLocation
+
+  ; A Change link on fresh installs only.
+  ${If} $NotepadCompare == ""
+    !insertmacro NotepadTextAt 384 236 82 18 "$(NotepadChange)" $NotepadHFontSmall 3
+    Call NotepadCreateText
+    Pop $NotepadChange
+    ${NSD_OnClick} $NotepadChange NotepadChangeLocation
+  ${EndIf}
+
+  ; A note when the location sits outside Program Files.
+  ${WordFind} "$INSTDIR" "$PROGRAMFILES64" "E+1" $0
+  ${If} ${Errors}
+    !insertmacro NotepadTextAt 34 262 432 34 "$(NotepadProgramFilesNote)" $NotepadHFontSmall 2
+    Call NotepadCreateText
+    Pop $NotepadNote
+  ${EndIf}
+
+  ; The primary action. A downgrade leaves it disabled; the Leave
+  ; function blocks Enter as well.
+  !insertmacro NotepadButtonAt 162 296 176 40 "$1"
+  Call NotepadCreateActionButton
+  Pop $NotepadAction
+  ${If} $NotepadCompare == "-1"
+    EnableWindow $NotepadAction 0
+  ${Else}
+    ${NSD_OnClick} $NotepadAction NotepadActionClick
+  ${EndIf}
+FunctionEnd
+
+Function NotepadActionClick
+  ; The Next message runs the page's Leave validation first.
+  SendMessage $HWNDPARENT 0x408 1 0
+FunctionEnd
+
+Function NotepadChangeLocation
+  nsDialogs::SelectFolderDialog "Choose the install location" "$INSTDIR"
+  Pop $0
+  ${If} $0 != "error"
+    StrCpy $INSTDIR "$0"
+    StrCpy $1 $INSTDIR 1 -1
+    ${If} $1 != "\"
+      StrCpy $INSTDIR "$INSTDIR\"
+    ${EndIf}
+    ${NSD_SetText} $NotepadLocation "$(NotepadLocationText)$INSTDIR"
+    ; Re-evaluate the Program Files note (the note control exists only
+    ; when the page created it).
+    IntCmp $NotepadNote 0 _notepad_note_end 0 0
+    ${WordFind} "$INSTDIR" "$PROGRAMFILES64" "E+1" $1
+    ${If} ${Errors}
+      ShowWindow $NotepadNote ${SW_SHOW}
+    ${Else}
+      ShowWindow $NotepadNote ${SW_HIDE}
+    ${EndIf}
+_notepad_note_end:
+  ${EndIf}
+FunctionEnd
+
+Function NotepadPageMainLeave
+  ; Enter's last chance: a newer installed version still blocks.
+  ${If} $NotepadCompare == "-1"
+    MessageBox MB_ICONSTOP "$(NotepadStatusDowngrade)"
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+; Installer page: the INSTFILES progress surface.
+; ---------------------------------------------------------------------------
+
+Function NotepadPageProgressShow
+  Call NotepadHideFramework
+  Call NotepadSizeWindow
+  Call NotepadApplyWindowTheme
+
+  !insertmacro NotepadLogoAt 34 120 64
+  Call NotepadCreateLogo
+  Pop $NotepadLogo
+
+  ${If} $NotepadCompare == "1"
+    StrCpy $0 "$(NotepadUpgrading)"
+  ${Else}
+    StrCpy $0 "$(NotepadInstalling)"
+  ${EndIf}
+  !insertmacro NotepadTextAt 34 146 432 30 "$0" $NotepadHFontTitle 1
+  Call NotepadCreateText
+  Pop $NotepadTitle
+
+  ; The progress bar: unthemed, smooth, thin, accent on track.
+  GetDlgItem $0 $HWNDPARENT 1004
+  System::Call "uxtheme::SetWindowTheme(i $0, w '', w '') i ."
+  SendMessage $0 0x0409 0 0x002F6FED ; PBM_SETBARCOLOR
+  SendMessage $0 0x0408 0 0x00D5D9E2 ; PBM_SETBKCOLOR
+  !insertmacro NotepadPosAt 50 200 382 4
+  Push $0
+  Call NotepadMoveControl
+
+  ; The status text under the bar, centered.
+  GetDlgItem $0 $HWNDPARENT 1006
+  ${If} $NotepadDark == "1"
+    SetCtlColors $0 0x00A9ADBB 0x001C1D24
+  ${Else}
+    SetCtlColors $0 0x005B5F6D 0x00ECEEF3
+  ${EndIf}
+  SendMessage $0 ${WM_SETFONT} $NotepadHFontSmall 1
+  !insertmacro NotepadPosAt 50 224 400 20
+  Push $0
+  Call NotepadMoveControl
+
+  ; The details list and its toggle stay hidden on the styled surface.
+  GetDlgItem $0 $HWNDPARENT 1016
+  ShowWindow $0 ${SW_HIDE}
+  GetDlgItem $0 $HWNDPARENT 1027
+  ShowWindow $0 ${SW_HIDE}
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+; Installer page: the finish page.
+; ---------------------------------------------------------------------------
+
+Function NotepadPageFinish
+  ${If} ${Silent}
+    Abort
+  ${EndIf}
+  ${If} $NotepadPassive == "1"
+    Abort
+  ${EndIf}
+
+  Call NotepadHideFramework
+  Call NotepadSizeWindow
+  Call NotepadApplyWindowTheme
+
+  !insertmacro NotepadLogoAt 34 100 64
+  Call NotepadCreateLogo
+  Pop $NotepadLogo
+
+  !insertmacro NotepadTextAt 34 108 432 30 "$(NotepadInstalledTitle)" $NotepadHFontTitle 1
+  Call NotepadCreateText
+  Pop $NotepadTitle
+
+  !insertmacro NotepadTextAt 34 148 432 20 "$(NotepadInstalledBody)" $NotepadHFontBody 2
+  Call NotepadCreateText
+  Pop $NotepadBody
+
+  !insertmacro NotepadCheckboxAt 34 190 432 "$(NotepadDesktopShortcut)" 1
+  Call NotepadCreateCheckbox
+  Pop $NotepadCheckbox
+
+  !insertmacro NotepadButtonAt 162 230 176 40 "$(NotepadLaunch)"
+  Call NotepadCreateActionButton
+  Pop $NotepadAction
+  ${NSD_OnClick} $NotepadAction NotepadLaunchClick
+
+  !insertmacro NotepadTextAt 218 288 64 20 "$(NotepadClose)" $NotepadHFontBody 3
+  Call NotepadCreateText
+  Pop $NotepadLink
+  ${NSD_OnClick} $NotepadLink NotepadCloseClick
+FunctionEnd
+
+Function NotepadLaunchClick
+  StrCpy $NotepadLaunchApp 1
+  SendMessage $HWNDPARENT 0x408 1 0
+FunctionEnd
+
+Function NotepadCloseClick
+  StrCpy $NotepadLaunchApp 0
+  SendMessage $HWNDPARENT 0x408 1 0
+FunctionEnd
+
+Function NotepadPageFinishLeave
+  ${NSD_GetState} $NotepadCheckbox $0
+  ${If} $0 == 2 ; BST_CHECKED
+    StrCpy $NotepadDesktopShortcut 1
+    CreateShortcut "$DESKTOP\Notepad.lnk" "$INSTDIR\notepad.exe"
+  ${EndIf}
+  ${If} $NotepadLaunchApp == "1"
+    Exec "$INSTDIR\notepad.exe"
+  ${EndIf}
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+; Uninstaller pages.
+; ---------------------------------------------------------------------------
+
+Function un.NotepadPageConfirm
+  ${If} ${Silent}
+    Abort
+  ${EndIf}
+
+  Call un.NotepadHideFramework
+  Call un.NotepadSizeWindow
+  Call un.NotepadApplyWindowTheme
+
+  !insertmacro NotepadLogoAt 34 70 64
+  Call un.NotepadCreateLogo
+  Pop $NotepadLogo
+
+  !insertmacro NotepadTextAt 34 120 432 30 "$(NotepadUninstallTitle)" $NotepadHFontTitle 1
+  Call un.NotepadCreateText
+  Pop $NotepadTitle
+
+  !insertmacro NotepadTextAt 34 160 432 20 "$(NotepadUninstallBody)" $NotepadHFontBody 2
+  Call un.NotepadCreateText
+  Pop $NotepadBody
+
+  !insertmacro NotepadCheckboxAt 34 204 432 "$(NotepadUninstallData)" 0
+  Call un.NotepadCreateCheckbox
+  Pop $NotepadCheckbox
+
+  !insertmacro NotepadButtonAt 162 252 176 40 "$(NotepadUninstall)"
+  Call un.NotepadCreateActionButton
+  Pop $NotepadAction
+  ${NSD_OnClick} $NotepadAction un.NotepadUninstallClick
+
+  !insertmacro NotepadTextAt 218 312 64 20 "$(NotepadCancel)" $NotepadHFontBody 3
+  Call un.NotepadCreateText
+  Pop $NotepadLink
+  ${NSD_OnClick} $NotepadLink un.NotepadCancelClick
+FunctionEnd
+
+Function un.NotepadUninstallClick
+  ${NSD_GetState} $NotepadCheckbox $NotepadDeleteData
+  SendMessage $HWNDPARENT 0x408 1 0
+FunctionEnd
+
+Function un.NotepadCancelClick
+  SendMessage $HWNDPARENT 0x408 0 0
+FunctionEnd
+
+Function un.NotepadPageProgressShow
+  Call un.NotepadHideFramework
+  Call un.NotepadSizeWindow
+  Call un.NotepadApplyWindowTheme
+
+  !insertmacro NotepadLogoAt 34 120 64
+  Call un.NotepadCreateLogo
+  Pop $NotepadLogo
+
+  !insertmacro NotepadTextAt 34 146 432 30 "$(NotepadUninstalling)" $NotepadHFontTitle 1
+  Call un.NotepadCreateText
+  Pop $NotepadTitle
+
+  GetDlgItem $0 $HWNDPARENT 1004
+  System::Call "uxtheme::SetWindowTheme(i $0, w '', w '') i ."
+  SendMessage $0 0x0409 0 0x002F6FED ; PBM_SETBARCOLOR
+  SendMessage $0 0x0408 0 0x00D5D9E2 ; PBM_SETBKCOLOR
+  !insertmacro NotepadPosAt 50 200 382 4
+  Push $0
+  Call un.NotepadMoveControl
+
+  GetDlgItem $0 $HWNDPARENT 1006
+  ${If} $NotepadDark == "1"
+    SetCtlColors $0 0x00A9ADBB 0x001C1D24
+  ${Else}
+    SetCtlColors $0 0x005B5F6D 0x00ECEEF3
+  ${EndIf}
+  SendMessage $0 ${WM_SETFONT} $NotepadHFontSmall 1
+  !insertmacro NotepadPosAt 50 224 400 20
+  Push $0
+  Call un.NotepadMoveControl
+
+  GetDlgItem $0 $HWNDPARENT 1016
+  ShowWindow $0 ${SW_HIDE}
+  GetDlgItem $0 $HWNDPARENT 1027
+  ShowWindow $0 ${SW_HIDE}
+FunctionEnd
+
+Function un.NotepadPageDone
+  ${If} ${Silent}
+    Abort
+  ${EndIf}
+
+  Call un.NotepadHideFramework
+  Call un.NotepadSizeWindow
+  Call un.NotepadApplyWindowTheme
+
+  !insertmacro NotepadLogoAt 34 110 64
+  Call un.NotepadCreateLogo
+  Pop $NotepadLogo
+
+  !insertmacro NotepadTextAt 34 118 432 30 "$(NotepadUninstalledTitle)" $NotepadHFontTitle 1
+  Call un.NotepadCreateText
+  Pop $NotepadTitle
+
+  !insertmacro NotepadTextAt 34 158 432 20 "$(NotepadUninstalledBody)" $NotepadHFontBody 2
+  Call un.NotepadCreateText
+  Pop $NotepadBody
+
+  !insertmacro NotepadButtonAt 162 220 176 40 "$(NotepadClose)"
+  Call un.NotepadCreateActionButton
+  Pop $NotepadAction
+  ${NSD_OnClick} $NotepadAction un.NotepadCloseClick
+FunctionEnd
+
+Function un.NotepadCloseClick
+  SendMessage $HWNDPARENT 0x408 1 0
+FunctionEnd
+
+!endif ; NOTEPAD_INSTALLER_UI_NSH

@@ -40,6 +40,12 @@ sum_tree = { version = "=0.3.0", package = "gpui_sum_tree" }
 # subclasses) through gpui's own window-handle type.
 raw-window-handle = "0.6"
 
+[build-dependencies]
+# The Windows version resource and icon (crates/app/build.rs): a
+# pure-Rust PE resource compiler, so branding works on Windows CI and
+# in cross builds without external tooling.
+winresource = "0.1"
+
 [dev-dependencies]
 # The file-watcher tests create temporary files to watch.
 tempfile = "3"
