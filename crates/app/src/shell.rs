@@ -4517,7 +4517,7 @@ impl AppShell {
                 .text_color(if active {
                     theme.accent_foreground
                 } else {
-                    theme.muted
+                    theme.muted_foreground
                 })
                 .bg(if active {
                     theme.accent
@@ -4627,7 +4627,7 @@ impl AppShell {
                         .child(
                             div()
                                 .text_size(px(12.))
-                                .text_color(theme.muted)
+                                .text_color(theme.muted_foreground)
                                 .child("Folder as Workspace"),
                         )
                         .child(
@@ -4667,7 +4667,7 @@ impl AppShell {
                 .child(
                     div()
                         .text_size(px(12.))
-                        .text_color(theme.muted)
+                        .text_color(theme.muted_foreground)
                         .text_center()
                         .line_height(px(18.))
                         .child(
@@ -4709,7 +4709,7 @@ impl AppShell {
                     .text_color(if active {
                         theme.foreground
                     } else {
-                        theme.muted
+                        theme.muted_foreground
                     });
                 let row = if active { row.bg(theme.secondary) } else { row };
                 row.hover(|row| {
@@ -4741,7 +4741,7 @@ impl AppShell {
                 .child(
                     div()
                         .text_size(px(10.5))
-                        .text_color(theme.muted)
+                        .text_color(theme.muted_foreground)
                         .child(language),
                 )
                 .on_click(move |_: &ClickEvent, window: &mut Window, app: &mut App| {
@@ -4837,7 +4837,7 @@ impl AppShell {
                 .child(
                     div()
                         .text_size(px(12.))
-                        .text_color(theme.muted)
+                        .text_color(theme.muted_foreground)
                         .text_center()
                         .line_height(px(18.))
                         .child("No bookmarks.\nCtrl+F2 toggles one on the caret's line."),
@@ -4968,7 +4968,7 @@ impl AppShell {
                             .pl_2()
                             .py_1()
                             .text_size(px(12.))
-                            .text_color(theme.muted)
+                            .text_color(theme.muted_foreground)
                             .child(note)
                             .into_any_element(),
                     );
@@ -4987,7 +4987,7 @@ impl AppShell {
                         .pl_2()
                         .py_1()
                         .text_size(px(12.))
-                        .text_color(theme.muted)
+                        .text_color(theme.muted_foreground)
                         .child(note)
                         .into_any_element(),
                 );
@@ -8775,7 +8775,7 @@ impl AppShell {
             .unwrap_or([
                 cx.theme().link,
                 cx.theme().foreground.opacity(0.55),
-                cx.theme().muted,
+                cx.theme().muted_foreground,
             ]);
         let card = div()
             .id(name.to_string())
@@ -8862,7 +8862,7 @@ impl AppShell {
                     .child(
                         div()
                             .text_size(px(10.5))
-                            .text_color(cx.theme().muted)
+                            .text_color(cx.theme().muted_foreground)
                             .child(description.to_string()),
                     ),
             )
@@ -11838,9 +11838,17 @@ impl AppShell {
     fn status_bar(&self, cx: &Context<Self>) -> impl IntoElement {
         let cursor = self.editor().read(cx).cursor_position();
         let position = format!("Ln {}, Col {}", cursor.line + 1, cursor.character + 1);
+        // The selection's extent, the reference's "Sel" fact.
+        let selection = self.editor().read(cx).selected_range();
+        let sel = format!("Sel {}", selection.end - selection.start);
         let tab = self.tab();
 
-        let mut left = div().flex().gap_4().text_size(px(12.)).child(position);
+        let mut left = div()
+            .flex()
+            .gap_4()
+            .text_size(px(12.))
+            .child(position)
+            .child(sel);
         if tab.modified {
             left = left.child("Modified");
         }
@@ -11869,7 +11877,7 @@ impl AppShell {
         let version = npp_updater::current_build_identity().version.to_string();
         let indicator = indicator_label(&self.update.phase, &version);
         let accented = indicator_accented(&self.update.phase);
-        let mut color = cx.theme().muted;
+        let mut color = cx.theme().muted_foreground;
         if accented {
             color = cx.theme().accent;
         }
@@ -12297,7 +12305,7 @@ impl AppShell {
         expanded: std::collections::BTreeSet<String>,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted;
+        let muted = cx.theme().muted_foreground;
         let mut rows: Vec<AnyElement> = Vec::new();
         for (release_index, release) in notes.iter().enumerate() {
             let version = release.version.clone();
@@ -12866,7 +12874,7 @@ impl AppShell {
                         .child(
                             div()
                                 .text_size(px(12.))
-                                .text_color(cx.theme().muted)
+                                .text_color(cx.theme().muted_foreground)
                                 .child(format!(
                                     "Installed: {} · x64",
                                     update::installed_version_description(),
@@ -13360,7 +13368,7 @@ section("Backup"),
                     "Project home: {}",
                     env!("CARGO_PKG_REPOSITORY")
                 )))
-                .child(div().text_color(cx.theme().muted).child(
+                .child(div().text_color(cx.theme().muted_foreground).child(
                     "A Rust-native text editor from the notepadrust project; see the repository's README for the feature checklist.",
                 ))
                 .into_any_element()],
@@ -13557,7 +13565,7 @@ section("Backup"),
                             .child(label)
                             .child(
                                 div()
-                                    .text_color(cx.theme().muted)
+                                    .text_color(cx.theme().muted_foreground)
                                     .child(
                                         chord
                                             .as_deref()
