@@ -4507,7 +4507,7 @@ dependencies = [
 [[package]]
 name = "notepadrust-edit"
 version = "0.2.0"
-source = "git+https://github.com/notepadrust/Edit?rev=0643ed21af099c5ce5e5f5b3f3f0374ddad5c5d8#0643ed21af099c5ce5e5f5b3f3f0374ddad5c5d8"
+source = "git+https://github.com/notepadrust/Edit?rev=3751371d5af6eb4b6be7eb9c198e1ea620df7671#3751371d5af6eb4b6be7eb9c198e1ea620df7671"
 dependencies = [
  "fancy-regex 0.22.0",
  "thiserror 2.0.21",
@@ -4516,7 +4516,7 @@ dependencies = [
 [[package]]
 name = "notepadrust-syntax"
 version = "0.3.0"
-source = "git+https://github.com/notepadrust/Syntax?rev=d6242f897ded69c5a0cdb0ccefc316f7ab3aba04#d6242f897ded69c5a0cdb0ccefc316f7ab3aba04"
+source = "git+https://github.com/notepadrust/Syntax?rev=0dd11d602f02f7e0e202b15b3e389f65b0969201#0dd11d602f02f7e0e202b15b3e389f65b0969201"
 dependencies = [
  "notepadrust-edit",
 ]

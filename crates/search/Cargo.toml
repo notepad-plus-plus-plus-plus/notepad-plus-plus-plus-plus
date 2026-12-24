@@ -13,7 +13,7 @@ grep-searcher = "0.1"
 ignore = "0.4"
 # The first-party editing engine: in-buffer search operates on the engine's
 # document and drives the engine's own search primitives.
-notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "0643ed21af099c5ce5e5f5b3f3f0374ddad5c5d8" }
+notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "3751371d5af6eb4b6be7eb9c198e1ea620df7671" }
 # Atomic rewrites for Replace in Files: temporary files in the destination
 # directory, flushed and renamed over the original.
 tempfile = "3"
