@@ -12,7 +12,7 @@ tracks the implementation state.
 
 Everything asserted here is either verified against source (linked or
 named) or measured by a committed harness (`docs/benchmarks.md`,
-`docs/accuracy.md` when it lands). Where a claim is still a target rather
+`docs/accuracy.md`). Where a claim is still a target rather
 than a fact, it is marked *target*.
 
 ---
@@ -229,10 +229,12 @@ lines, `src/data.rs`, `src/tld.rs`).
 
 chardetng publishes no throughput or accuracy benchmarks in-repo; its
 tuning is validated through Firefox/WPT behaviour. Our Phase 5 harness
-therefore measures it ourselves (as a dev-tool dependency of the
-benchmark crate only, never of the engine) on our shared corpus, with the
-method and results published in `docs/accuracy.md`. Until that lands, no
-chardetng performance claim is made here.
+therefore measures it ourselves (as a dev-time oracle of the bake-off,
+never of the engine) on our shared corpus, with the method and results
+published in `docs/accuracy.md` — measured since v0.6.0: chardetng
+answers 55.3% of the manifest (88.3% within its own coverage), at
+5–10× the speed of our modern mode (the speed/accuracy frontier
+Phase 6 attacks).
 
 ---
 
@@ -312,7 +314,7 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable (role).
 | Drop-in uchardet replacement | ● (ABI-verified) | — | ○ | ○ |
 | Differential oracle verification | ● (383,182 lines, zero diff) | — | ○ | — |
 | Fuzzing | ● | ○ | ○ (via Gecko) | ● (dedicated fuzz targets) |
-| Corpus-based accuracy suite | ● (158 files + independent samples) | ◐ (per-language smoke files) | ○ (external WPT) | ● (WHATWG matrix, conversion) |
+| Corpus-based accuracy suite | ● (474-file versioned bake-off manifest + accuracy suite; `docs/accuracy.md`) | ◐ (per-language smoke files) | ○ (external WPT) | ● (WHATWG matrix, conversion) |
 | Performance documented | ● (`docs/benchmarks.md`) | ○ | ○ | ◐ (claims in README) |
 | Licences | (MIT OR Apache-2.0) engine + MPL-1.1 data | MPL-1.1/GPL/LGPL | Apache-2.0 OR MIT | (Apache-2.0 OR MIT) AND BSD-3-Clause |
 | Maintenance (observed) | active (this project) | slow (last 2025-08) | passive | active (2026-11) |
@@ -365,8 +367,11 @@ in Modern mode.
    and eight languages ship as first-party models with the union now
    covered (54 reportable encodings, 46 language models in Modern
    mode).
-5. **No shared-corpus bake-off** vs chardetng/uchardet on one benchmark
-   with published results. → Phase 5.
+5. ~~**No shared-corpus bake-off** vs chardetng/uchardet on one
+   benchmark with published results.~~ → **closed by Phase 5
+   (v0.6.0)**: `tools/detect-bench/` runs the four-engine bake-off on
+   the versioned 474-file manifest and `docs/accuracy.md` publishes
+   the results with the CI-enforced baseline.
 6. **SBCS throughput** is 1–5 MB/s, pinned by the bit-exact contract;
    chardetng's single-pass model is faster on Web-class data. → Phase 6
    (modern fast path).
@@ -568,7 +573,27 @@ the .ru prior flipping the genuinely ambiguous short Cyrillic
 sample's language, honest-silence cases, the no-laundering UTF-32 BOM
 rule); CLI gained `--tld`/`--allow`/`--deny`; compat mode still
 takes no hints and the differential ABI oracle was re-run green
-(383,182 lines, zero differences). Phases 4–9 remain ahead.
+(383,182 lines, zero differences). **Phase 4 landed in the 0.5.0
+change: breadth is live** — the first-party model pipeline
+(`tools/fetch-corpus.py` → `tools/gen-lang-model.py`, licence-clean
+Wikipedia text, provenance recorded) ships four new charsets (KOI8-U,
+mac-roman, windows-874, ISO-8859-14; the registry at 54 values) and
+eight new language models (46 in Modern mode), gated by measured
+accuracy runs and pinned in `tests/breadth.rs`; compat stays bit-exact
+on the default build (the differential oracle re-run green on the
+grown 172-file corpus) with the additions available behind the opt-in
+`full-breadth` feature. **Phase 5 landed in the 0.6.0 change: the
+accuracy bake-off is live** — `tools/detect-bench/` (the versioned
+474-file manifest with size buckets, wrappers, mojibake and adversarial
+classes; the satellite driver; the two pinned out-of-tree oracles;
+`bench.py` scoring top-1/top-3 per family and bucket with confusions
+and latency) publishes `docs/accuracy.md` and the CI gate enforces the
+committed baseline (compat answers identical, no aggregate regression,
+manifest hash pinned); measured: compat == uchardet answer-for-answer
+(85.2% each), modern 89.7% top-1 / 94.3% top-3 — best on every family
+and bucket — and on chardetng's coverage subset 92.8% vs 88.3%
+(chardetng overall 55.3%: 184 of 474 files beyond what it can name).
+Phases 6–9 remain ahead.
 
 ### Phase 0 — hygiene and baselines (immediate; landed 2026-12)
 
@@ -618,7 +643,7 @@ takes no hints and the differential ABI oracle was re-run green
 | Compat freeze rule | New models ship Modern-mode-only by default: compat mode stays bit-exact vs the pinned reference; a documented opt-in flag (`full-breadth`) can add them to compat for users who accept the difference |
 | Acceptance | every new model: corpus file(s) + tests + accuracy delta recorded; compat differential suite unchanged and green |
 
-### Phase 5 — the accuracy bake-off (closes #5; the claim engine for "strongest")
+### Phase 5 — the accuracy bake-off (closes #5; landed 2026-12, v0.6.0)
 
 | Task | Detail |
 | --- | --- |

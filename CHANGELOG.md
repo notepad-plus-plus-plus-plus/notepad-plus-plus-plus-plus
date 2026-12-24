@@ -5,6 +5,65 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 project is pre-1.0, so minor-version bumps may carry breaking Rust API
 changes (the C ABI never breaks additively-see below).
 
+## [0.6.0] — 2026-12-24
+
+Phase 5 of the mastery roadmap
+([`docs/roadmap-strongest.md`](docs/roadmap-strongest.md)): **the
+accuracy bake-off** — the measured claim engine for "the strongest
+encoding-detection library".
+
+### Added
+
+- **`tools/detect-bench/`** — the versioned bake-off harness
+  (roadmap §9): the manifest, the drivers, the scoring, the CI gate.
+  - `make-samples.py` expands the 172-file labelled corpus with 265
+    safe size-bucket truncations (64 B / 512 B / 4 KiB / 64 KiB cuts
+    at encoding-aware boundaries), 24 markup wrappers (HTML / XML /
+    markdown / plain text, no encoding declarations in the markup), 3
+    authored mixed-script documents, 2 mojibake artefacts and 8
+    adversarial inputs; `make-manifest.py` freezes everything in
+    `manifest-v1.json` (474 files, per-file SHA-256, expected label,
+    documented accept sets, origin).
+  - `driver/` — the satellite Rust driver (compat / modern /
+    modern+bomless per file, ranked top-3 plus median timings;
+    zero dependencies beyond the engine itself). The pinned reference
+    oracles build out-of-tree: `tools/build-oracle.sh` (uchardet at
+    the differential-suite revision) and
+    `tools/build-chardetng-oracle.sh` (chardetng 1.0.0 with the
+    committed wrapper source) — comparison harnesses stay dev-time
+    tooling, never engine dependencies.
+  - `bench.py` — one harness, four engines: EncodeDetect compat and
+    modern, uchardet (driven through its public C API, 64 KiB feeds
+    exactly like its CLI) and chardetng (the matching unsupervised
+    posture: ISO-2022-JP allowed, UTF-8 allowed, no TLD prior).
+    Top-1 and top-3 accuracy overall, per family and per bucket;
+    confusion counts; median latency per bucket; chardetng's
+    out-of-coverage files reported as a measured property, not a
+    scoring gift.
+- **`docs/accuracy.md`** — the published bake-off: methodology,
+  results tables, the lead/tie/trail analysis and every residual loss
+  individually documented with its cause. Headline (baseline v1,
+  474 files): compat 85.2% and uchardet 85.2% with *identical*
+  answers — the bit-exact contract visible at the accuracy level;
+  **modern 89.7% top-1 / 94.3% top-3**, the best on every family and
+  every size bucket; on chardetng's own coverage subset modern scores
+  92.8% vs chardetng's 88.3%, while chardetng's overall 55.3%
+  reflects the 184 manifest files it cannot name at all. The opt-in
+  BOM-less UTF-16/32 heuristic is measured as the recovery path for
+  the six universal-miss BOM-less UTF-16 entries.
+- **CI regression gate** (`.github/workflows/accuracy.yml`): builds
+  both pinned oracles and runs the bake-off against the committed
+  `tools/detect-bench/baseline-v1.json` — compat answers must be
+  identical (the bit-exact contract), no compat/modern accuracy
+  aggregate may regress, and a manifest change fails the run
+  (re-baselining is a deliberate, reviewed act).
+
+### Notes
+
+- No engine changes in this release — Phase 5 is the measurement
+  programme; every engine improvement it measures shipped in
+  0.2.0–0.5.0. Zero new dependencies in every shipped crate.
+
 ## [0.5.0] — 2026-12-23
 
 Phase 4 of the mastery roadmap

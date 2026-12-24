@@ -177,6 +177,23 @@ answer, pinned in `tests/modern.rs`). The honest residuals:
   punctuation stay TIS-620 (the family tie), and Armenian UTF-8
   answers BIG5 in compat (a reference-family quirk Modern mode's
   validation fixes).
+- ~~The accuracy bake-off (Phase 5 of the strategic roadmap: the
+  shared-corpus bake-off vs uchardet and chardetng)~~ — **done
+  (2026-12-24, v0.6.0)**: `tools/detect-bench/` (the versioned
+  474-file `manifest-v1.json` — the corpus plus 265 safe
+  size-bucket truncations, 24 markup wrappers, 13 authored samples,
+  per-file SHA-256 and documented accept sets; the satellite driver;
+  the pinned out-of-tree oracles; `bench.py` scoring top-1/top-3 per
+  family and bucket with confusions and latency). Results published
+  in `docs/accuracy.md`: compat == uchardet answer-for-answer
+  (85.2% each — the bit-exact contract at the accuracy level),
+  modern 89.7% / 94.3% top-1 / top-3, best on every family and
+  bucket; on chardetng's coverage subset 92.8% vs 88.3% (chardetng
+  overall 55.3%: 184 of 474 files beyond what it can name). The CI
+  gate (`.github/workflows/accuracy.yml`) enforces the committed
+  `baseline-v1.json`: compat answers identical, no accuracy
+  aggregate regression, manifest hash pinned (re-baselining is a
+  deliberate reviewed act).
 - More language models / encodings as independently generated data
   (the data-table pipeline is generator-driven; new tables must come
   with provenance and licence review) — the Phase-4 set is done; the

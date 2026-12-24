@@ -58,6 +58,14 @@ any input, and the same bytes always produce the same answer.
   the language (38 reference models, plus CJK classification — and
   eight first-party models in Modern mode: Armenian, Kazakh,
   Azerbaijani, Mongolian, Basque, Galician, Indonesian, Welsh).
+- **Measured accuracy, published.** The bake-off harness
+  (`tools/detect-bench/`) runs EncodeDetect against uchardet and
+  chardetng on a versioned 474-file manifest; the results — and every
+  residual loss with its cause — are documented in
+  [docs/accuracy.md](docs/accuracy.md): compat is answer-for-answer
+  identical to uchardet (85.2%), modern leads every family and size
+  bucket (89.7% top-1 / 94.3% top-3 vs 85.2% for both references on
+  the same files), and the recorded baseline is enforced in CI.
 - **Language weighting.** Know the text is probably Russian? Weight the
   language and the ranking follows.
 - **Reusable detectors.** Reset and feed again — no reallocation.
@@ -180,6 +188,9 @@ bash ci/abi-linux.sh        # C/C++ consumers, differential suite, install check
   static and shared linking.
 - [docs/compatibility.md](docs/compatibility.md) — the `uchardet_*`
   compatibility interface and how it is verified.
+- [docs/accuracy.md](docs/accuracy.md) — the measured accuracy
+  bake-off vs uchardet and chardetng (methodology, results, the
+  documented residuals, the CI baseline).
 
 ## License
 

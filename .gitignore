@@ -12,3 +12,7 @@ examples/rust/target/
 
 # Rust example build output
 examples/alloc-bench/target/
+
+# Phase-5 bake-off oracle binaries (built out-of-tree, never shipped)
+tools/detect-bench/oracle/
+tools/detect-bench/driver/target/

@@ -180,6 +180,29 @@ collected through the Wikimedia API by the committed
   published in the charset registries; consumed through Python's
   standard codecs) — the same factual-data category as §5.
 
+### 8. Dev-time comparison oracles — uchardet and chardetng
+
+The Phase-5 accuracy bake-off (`tools/detect-bench/`, results in
+`docs/accuracy.md`) compares EncodeDetect against the two reference
+detectors. Both oracles are build-time comparison tools only —
+never compiled into, linked with, or distributed as part of any
+EncodeDetect artifact:
+
+* **uchardet** at the pinned revision
+  `06029ec3340cdf6bf9a6a537dafb3f39eda0560e` (MPL-1.1/GPL/LGPL as
+  upstream) is cloned and compiled by `tools/build-oracle.sh` into a
+  gitignored `tools/detect-bench/oracle/libuchardet.so`, driven
+  through its public C API by `tools/detect-bench/bench.py` (the
+  same pin the differential ABI suite uses).
+* **chardetng** v1.0.0 (Apache-2.0 OR MIT) is fetched from crates.io
+  by `tools/build-chardetng-oracle.sh` into a temporary out-of-tree
+  project using the committed wrapper source
+  `tools/detect-bench/chardetng-oracle-src/`. It never becomes a
+  dependency of any crate in this repository.
+
+The roadmap §11 invariant holds: comparison harnesses are dev-time
+tooling, never engine dependencies.
+
 ## About the engine
 
 The detection engine (`crates/encode-detect/src/**` except `src/data/`)
