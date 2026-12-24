@@ -9,7 +9,10 @@
 //
 // Usage: reference_dump <lexer> <kw0> <kw1> <kw2> <kw3> <props> <text-file>
 // A word list or the property string may be "-" to leave it unset; the
-// property string uses `key=value` pairs separated by `;`.
+// property string uses `key=value` pairs separated by `;`. A word list
+// (or the props string) may also be '@<path>' to load a file's contents —
+// the campaign keyword lists are longer than some shells will pass as
+// one argument.
 
 #include <cstdio>
 #include <cstring>
@@ -23,6 +26,18 @@
 #include "TestDocument.h"
 
 #include <stdexcept>
+
+// Resolve a configuration argument: '@<path>' loads the file, anything
+// else is the literal value (mirrors `probe_per_line`).
+static std::string resolve_arg(const char *arg) {
+        if (arg[0] == '@') {
+                std::ifstream f(arg + 1, std::ios::binary);
+                std::ostringstream buffer;
+                buffer << f.rdbuf();
+                return buffer.str();
+        }
+        return arg;
+}
 
 // Out-of-range fold-level accesses fall back to the base fold level, the
 // same value `TestDocument::SetLevel` returns for its own out-of-range
@@ -65,11 +80,11 @@ int main(int argc, char *argv[]) {
 
         for (int wl = 0; wl < wordLists; wl++) {
                 if (strcmp(argv[2 + wl], "-") != 0) {
-                        plexer->WordListSet(wl, argv[2 + wl]);
+                        plexer->WordListSet(wl, resolve_arg(argv[2 + wl]).c_str());
                 }
         }
 
-        const std::string props = argv[2 + wordLists];
+        const std::string props = resolve_arg(argv[2 + wordLists]);
         if (props != "-") {
                 std::istringstream stream(props);
                 std::string pair;

@@ -72,8 +72,16 @@ fn run_fixture(entry: &FixtureEntry) {
 
     for (n, kw) in entry.keywords.iter().take(8).enumerate() {
         if kw != "-" {
+            // 0 means the list changed, -1 means it was already that
+            // value (mirrors the reference `WordListSet`; first-party
+            // lexers ship non-empty defaults, so an identical manifest
+            // list is legitimately unchanged).
             let result = lexer.word_list_set(n as i32, kw.as_bytes());
-            assert_eq!(result, 0, "word list {} rejected for {}", n, entry.name);
+            assert!(
+                result == 0 || result == -1,
+                "word list {n} rejected for {}",
+                entry.name
+            );
         }
     }
     if entry.props != "-" {
@@ -143,7 +151,19 @@ fn differential_fixtures() {
     let manifest_text = fs::read_to_string(fixtures_dir().join("manifest.json")).expect("manifest");
     let manifest: Vec<FixtureEntry> = serde_json::from_str(&manifest_text).expect("manifest json");
     assert!(manifest.len() >= 158, "expected a full fixture battery");
+    // First-party `extended` fixtures (roadmap Phase 5): without the
+    // feature the lexers are deliberately absent from the default
+    // catalogue, so their fixtures cannot run. With the feature ON the
+    // list is EMPTY and every manifest entry must run — a broken
+    // `dockerfile` creation fails hard, it is never skipped.
+    #[cfg(not(feature = "extended"))]
+    const EXTENDED_ONLY_FIXTURES: &[&str] = &["dockerfile"];
+    #[cfg(feature = "extended")]
+    const EXTENDED_ONLY_FIXTURES: &[&str] = &[];
     for entry in &manifest {
+        if EXTENDED_ONLY_FIXTURES.contains(&entry.lexer.as_str()) {
+            continue;
+        }
         run_fixture(entry);
     }
 }

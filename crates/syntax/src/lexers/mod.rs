@@ -56,8 +56,12 @@ pub mod d;
 pub mod dart;
 pub mod dataflex;
 pub mod diff;
+
 pub mod dmap;
 pub mod dmis;
+/// First-party lexers beyond the reference catalogue (Phase 5).
+#[cfg(feature = "extended")]
+pub mod dockerfile;
 pub mod ecl;
 pub mod edifact;
 pub mod eiffel;

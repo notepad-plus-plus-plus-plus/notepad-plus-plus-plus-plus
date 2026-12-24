@@ -7674,5 +7674,59 @@
   "props": "fold=1",
   "text_file": "raku_folding.txt",
   "expected_file": "raku_folding.expected"
+ },
+ {
+  "lexer": "dockerfile",
+  "name": "stages",
+  "keywords": [
+   "add arg cmd copy entrypoint env expose from healthcheck label maintainer onbuild run shell stopsignal user volume workdir",
+   "as",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-"
+  ],
+  "props": "fold=1",
+  "text_file": "dockerfile_stages.txt",
+  "expected_file": "dockerfile_stages.expected"
+ },
+ {
+  "lexer": "dockerfile",
+  "name": "heredocs",
+  "keywords": [
+   "add arg cmd copy entrypoint env expose from healthcheck label maintainer onbuild run shell stopsignal user volume workdir",
+   "as",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-"
+  ],
+  "props": "fold=1",
+  "text_file": "dockerfile_heredocs.txt",
+  "expected_file": "dockerfile_heredocs.expected"
+ },
+ {
+  "lexer": "dockerfile",
+  "name": "edges",
+  "keywords": [
+   "add arg cmd copy entrypoint env expose from healthcheck label maintainer onbuild run shell stopsignal user volume workdir",
+   "as",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-"
+  ],
+  "props": "fold=1",
+  "text_file": "dockerfile_edges.txt",
+  "expected_file": "dockerfile_edges.expected"
  }
 ]

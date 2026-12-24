@@ -11,6 +11,9 @@ repository.workspace = true
 # Drive the Syntax lexers through Edit's `LexerInstance` contract
 # (`Editor::set_lexer`). Adds the one-way notepadrust-edit dependency.
 edit = ["dep:notepadrust-edit"]
+# First-party lexers beyond the reference catalogue (roadmap Phase 5).
+# The default build keeps the exact reference catalogue.
+extended = []
 
 [dependencies]
 notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "0643ed21af099c5ce5e5f5b3f3f0374ddad5c5d8", optional = true }

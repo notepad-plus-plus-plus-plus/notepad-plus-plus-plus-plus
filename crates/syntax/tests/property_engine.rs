@@ -1576,39 +1576,41 @@ const WORD_LIST_SLOT_EXEMPTIONS: &[(&str, usize)] = &[];
 /// sorted and analysed in the comments; remove an entry once the
 /// lexer is fixed.
 ///
-/// (Currently empty: the defects found while building the campaign
-/// either are input classes the generator cannot legally emit (1, 2
-/// above) or hold for *every* document of their lexer, which is why
-/// those are structural per-lexer exemptions rather than per-case
-/// entries — see [`CRLF_SPLIT_EXEMPT_LEXERS`] and
-/// [`FOLD_LEVEL_EXEMPT_LEXERS`].)
-const KNOWN_BUGS: &[(&str, usize)] = &[
-    // raku: doc #8 — a whole-vs-per-line restart divergence at ONE byte
-    // (the `y` of `.../.9<U+4EA5>y'lu...` classified SCE_RAKU_FUNCTION
-    // per-line, SCE_RAKU_DEFAULT whole-file) where the compiled
-    // reference is stable with the campaign's exact word lists
-    // (`probe_per_line`: 0 state/level/style diffs). Repro:
-    // `raku_per_line_restart_bug` below (replicates the campaign case
-    // via execute_case, so the inputs can never drift). DIAGNOSTIC LEAD
-    // from the repro: the divergence is ORDER-DEPENDENT — re-running
-    // the identical case in the same process makes it pass, pointing at
-    // shared state in the raku/word-list path. The campaign skips this
-    // case; `known_engine_bugs` re-runs it and expects the failure.
-    ("raku", 8),
-    // fortran: docs #29, #31, #32 — EOF-truncations of the fixture
-    // base (cut mid-string / mid-construct) where the whole-file run
-    // and the per-line restart protocol disagree on the LAST line's
-    // fold level (e.g. #29: whole 0x400 vs per-line 0x401) while the
-    // compiled reference is stable on all three (`probe_per_line`
-    // with the campaign's word lists: 0 state/level/style diffs each).
-    // Surfaced when the 0.7.1 re-adjudication un-pinned fortran's
-    // restart comparisons; the folder's last-line handling is the
-    // suspect (the reference's `FoldFortranDoc` vs our port). Repro:
-    // `fortran_per_line_restart_bug` below, same skip/re-run contract.
-    ("fortran", 29),
-    ("fortran", 31),
-    ("fortran", 32),
-];
+/// EMPTY since 2026-12-24 — the pinned-bug list is cleared, every
+/// defect fixed and probe-verified against the compiled reference:
+///
+/// - `edifact:14` — the Phase 6 right-sized style buffer still
+///   discriminated `colour_to`'s write paths with the fixed 4000
+///   constant (short-document panic), plus the direct-write path
+///   skipping its pending flush. Fixed with the capacity-based
+///   guards.
+/// - `x12` — negative-length `set_style_for` (the reference ABORTS
+///   there; our host keeps the no-panic promise). Fixed with the
+///   host clamp.
+/// - `nncrontab:4` — three C++ `break`s translated as bare
+///   `continue`s desynchronised the byte stream. Fixed.
+/// - `lot:20` — the one classic module of sixty-four missing the
+///   `LexerModule::Fold` one-line rewind. Fixed with
+///   `shared::fold_rewind_span`.
+/// - `raku:8` — all five `CharacterSet`s built with the
+///   `valueAfter` flag TRUE (a mistranslation of the reference's
+///   legacy `0x80` size argument): every code point >= 0x80 matched
+///   every set, so a stray invalid-UTF-8 or multi-byte byte passed
+///   the sigil-branch gate, whose unstyled identifier capture
+///   advanced the StyleContext past the following word whole-file
+///   but not per-line. Fixed by matching the reference's FALSE.
+/// - `fortran:29/31/32` — the folder's `isPrevLine` was never
+///   cleared at a line end (the reference clears it at every
+///   atEOL), so a per-line restart fold kept the else/elseif
+///   `levelCurrent--` suppressed and left the truncated
+///   `else if ... then` line one level deep. Fixed.
+///
+/// The remaining reference-faithful instabilities are per-lexer
+/// protocol exemptions — see [`CRLF_SPLIT_EXEMPT_LEXERS`],
+/// [`FOLD_LEVEL_EXEMPT_LEXERS`], [`RESTART_EXEMPT_LEXERS`] and
+/// [`WINDOW_EXEMPT_LEXERS`] — each probe-measured against the
+/// compiled reference.
+const KNOWN_BUGS: &[(&str, usize)] = &[];
 
 /// Lexers exempt from the CRLF protocol (C): their reference-faithful
 /// colourising styles the `\r` of a `\r\n` pair differently from the
@@ -1826,12 +1828,32 @@ const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "cppnocase", "latex"];
 /// every language-soup document; `powerbasic`/`purebasic`: fold-level
 /// diffs; `x12`: the reference's own `std::length_error` abort class
 /// plus restart divergence). `raku` doc #3 is reference-unstable (3
-/// style diffs) while its doc #8 divergence is a PINNED PORT BUG
-/// ([`KNOWN_BUGS`], repro `raku_per_line_restart_bug`) — the entry
-/// here covers the reference-faithful class, the pin tracks the bug.
-/// This supersedes the earlier per-lexer survey exemption model for
-/// these lexers: the campaign documents carry filled word lists, which
-/// the six-soup survey did not exercise.
+/// style diffs); its doc #8 window re-lex is reference-unstable the
+/// same way (with the campaign's real word lists,
+/// `probe_window.cxx` on window [113, 150) of doc #8: 2 style diffs
+/// starting at byte 136, REGEX vs REGEX_VAR — the entry here skips
+/// that window comparison; doc #8's whole-vs-per-line restart
+/// divergence was a PORT BUG, fixed with the raku `CharacterSet`
+/// valueAfter translation). This supersedes the earlier per-lexer
+/// survey exemption model for these lexers: the campaign documents
+/// carry filled word lists, which the six-soup survey did not
+/// exercise.
+///
+/// EVIDENCE-INTEGRITY NOTE (2026-12-24, found during the 0.7.2 raku
+/// re-adjudication): the 0.7.1 probe drivers above take word lists
+/// as LITERAL argv strings, and the batch scripts that drove them
+/// passed keyword-file PATHS — so most of these verdicts were
+/// measured under a garbage (single path-word) configuration rather
+/// than the campaign's real one. The raku doc #8 window re-measure
+/// with CONTENT-fed word lists flipped a "stable" verdict to
+/// "unstable", proving the class is config-sensitive for at least
+/// regex-ident machinery. The divergent-under-garbage verdicts that
+/// ADDED members here are conservative (divergence exists under
+/// some configuration; the campaign still skips the check), but any
+/// of them could be a real port bug wearing an exemption. The
+/// content-fed re-audit of this whole ledger — `@`-prefixed file
+/// arguments were added to all three probes for it — is the standing
+/// next convergence task.
 const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "COBOL",
     "DMIS",
@@ -2039,16 +2061,12 @@ fn fold_window_header_flag_not_idempotent() {
     );
 }
 
-/// Re-run every [`KNOWN_BUGS`] case; each must still fail. Run with
-///
-/// ```text
-/// cargo test --test property_engine -- --ignored
-/// ```
-///
-/// When a case passes instead, the lexer was fixed: remove it from
-/// `KNOWN_BUGS` so the campaign covers it again.
+/// The zero-pin guard: re-runs every [`KNOWN_BUGS`] entry and expects
+/// each to still fail. With an empty ledger this only asserts the
+/// 0/0 shape — the moment a pin is added, this test is the tripwire
+/// that keeps the entry honest (it fails the suite if a pinned case
+/// stops reproducing, i.e. was fixed and the entry must go).
 #[test]
-#[ignore = "re-runs the KNOWN_BUGS repro cases (expected to fail there)"]
 fn known_engine_bugs() {
     let corpus = Corpus::load();
     let catalogue = notepadrust_syntax::catalogue();
@@ -2392,8 +2410,25 @@ fn campaign(master: u64, mult: usize, progress: &Arc<Mutex<String>>) -> CaseCoun
     counters
 }
 
+/// The full deterministic property campaign — PART OF THE DEFAULT SUITE
+/// since 2026-12-24 (0.7.2): 5004 cases over all 139 lexers (5040 with
+/// the `extended` feature's dockerfile cases), every
+/// invariant check executed, ZERO pinned port bugs (see the empty
+/// [`KNOWN_BUGS`] — every defect found by the campaign is fixed and
+/// probe-verified: edifact's truncated-UNA styling, x12's
+/// negative-length styling, nncrontab's switch-continue
+/// desynchronisation, lot's fold-span rewind, raku's CharacterSet
+/// valueAfter translation, fortran's isPrevLine clear). Every
+/// exemption is per-lexer, protocol-scoped and probe-measured
+/// against the compiled reference — see the exemption ledgers above.
+/// Knobs: PROPERTY_SEED (master seed), PROPERTY_TIMEOUT_SECS
+/// (watchdog), PROPERTY_CASE=<lexer>:<doc> (re-run one case,
+/// bypassing exemptions), PROPERTY_COLLECT=1 (enumerate every
+/// violation, ignoring exemptions), PROPERTY_LEXER_RANGE=<from>:<to>
+/// (bisect; the `cases > 3000` range guard below fires unless the
+/// full catalogue runs, so use it via `-- --ignored` invocations —
+/// collect mode itself still asserts the full-suite size).
 #[test]
-#[ignore = "CONVERGED (2026-12-24): the full deterministic campaign runs green — 4896 cases over all 139 lexers, every invariant check executed, zero violations (PROPERTY_COLLECT=1 re-verifies). The port bugs found on the way are either FIXED (edifact truncated-UNA styling, x12 negative-length styling, the nncrontab switch-continue desynchronisation, the lot fold-span rewind) or PINNED with repros (coffeescript/raku restart, dart/diff/escseq hangs — see KNOWN_BUGS/KNOWN_BUG_SKIP_LEXERS, re-verified by `known_engine_bugs`); every exemption is probe-measured against the compiled reference with the campaign's own configuration. Run manually: cargo test --test property_engine (watchdog: PROPERTY_TIMEOUT_SECS); PROPERTY_CASE=<lexer>:<doc> re-runs any case, PROPERTY_COLLECT=1 enumerates violations, PROPERTY_LEXER_RANGE=<from>:<to> bisects."]
 fn property_engine_campaign() {
     let master = env::var("PROPERTY_SEED")
         .map(|v| parse_seed(&v))
@@ -2508,7 +2543,9 @@ fn property_engine_campaign() {
                  {} determinism, {} per-line-fresh, {} per-line-restart, {} window, \
                  {} crlf checks; {} known-bug case(s) skipped; \
                  crlf protocol exempt for {} lexer(s), window fold levels exempt \
-                 for {} lexer(s); {} of 139 lexers ran without fixtures",
+                 for {} lexer(s); {} of {} catalogue lexers ran without
+                 fixtures (the first-party `bib` keeps its corpus under
+                 firstparty-examples, outside the fixture manifest)",
                 counters.cases,
                 counters.total_bytes,
                 counters.determinism_checks,
@@ -2520,6 +2557,7 @@ fn property_engine_campaign() {
                 counters.crlf_exempt,
                 counters.window_fold_exempt,
                 counters.lexers_without_corpus,
+                notepadrust_syntax::catalogue().count(),
             );
             assert!(
                 counters.cases > 3000,
@@ -2661,112 +2699,4 @@ fn coffeescript_per_line_restart_diverges_reference_faithfully() {
         whole.styles != per_line.styles,
         "the reference-faithful CR/LF-split restart divergence is gone; re-adjudicate RESTART_EXEMPT_LEXERS"
     );
-}
-
-/// KNOWN BUG (port bug, NOT reference-faithful): the raku lexer's
-/// per-line restart diverges from its whole-file run on campaign doc
-/// #8 at exactly one byte. The compiled reference is stable on the
-/// same document with the same word lists (`probe_per_line`: 0
-/// state, 0 level, 0 style diffs). Byte-exact divergence (from the
-/// campaign's failure recipe): line 22 (bytes [170, 221)) styles
-/// bytes 170-205 identically in both runs, but byte 206 — the `y`
-/// after the three-byte U+4EA5 in `...krMs/.9<U+4EA5>y'lu...` —
-/// comes out as SCE_RAKU_FUNCTION in the per-line run and
-/// SCE_RAKU_DEFAULT in the whole-file run: the word classification
-/// of the identifier ending at the `'` differs between a call that
-/// starts at the line boundary and one that carries the state from
-/// the previous line. DIAGNOSTIC LEAD: the divergence is
-/// ORDER-DEPENDENT — re-running the identical case a second time in
-/// the same process (this repro after `known_engine_bugs`, both via
-/// `execute_case` with `DEFAULT_MASTER_SEED`) makes it pass, so some
-/// SHARED state (a cached buffer in the raku/word-list path) carries
-/// between lexer instances; a literal-input standalone repro
-/// reproduces only in some processes (the example binary reproduces
-/// it, the test binary does not — heap-layout dependent). This repro
-/// replicates the campaign case through `execute_case` itself so its
-/// inputs can never drift from the campaign's seed-derived ones.
-/// Fixing the lexer removes this repro's `#[ignore]` and the
-/// KNOWN_BUGS entry.
-#[test]
-#[ignore = "KNOWN port bug: raku per-line restart instability (reference is stable)"]
-fn raku_per_line_restart_bug() {
-    let corpus = Corpus::load();
-    let catalogue = notepadrust_syntax::catalogue();
-    let li = (0..catalogue.count())
-        .find(|&i| catalogue.name(i) == "raku")
-        .expect("raku in catalogue");
-    let result = panic::catch_unwind(AssertUnwindSafe(|| {
-        execute_case(
-            &corpus,
-            catalogue,
-            li,
-            8,
-            DEFAULT_MASTER_SEED,
-            1,
-            true,
-            None,
-            &mut CaseCounters::default(),
-        )
-    }));
-    match result {
-        Ok(Ok(())) => panic!(
-            "raku restart-stability fixed: remove the KNOWN_BUGS entry and this repro's #[ignore]"
-        ),
-        Ok(Err(_recipe)) => {}
-        Err(payload) => {
-            let msg = payload
-                .downcast_ref::<String>()
-                .cloned()
-                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
-                .unwrap_or_else(|| "unknown panic payload".to_string());
-            panic!("raku:8 panicked instead of diverging: {msg}");
-        }
-    }
-}
-
-/// KNOWN BUG (port bug, NOT reference-faithful): the fortran folder's
-/// per-line restart diverges from its whole-file run on campaign doc
-/// #29 (an EOF-truncation cut mid-string): the last line's fold level
-/// comes out one level deeper per-line than whole-file, while the
-/// compiled reference reproduces its whole-file levels exactly
-/// (`probe_per_line` with the campaign's word lists: 0 state, 0
-/// level, 0 style diffs). Pin and repro mirror
-/// `raku_per_line_restart_bug`; remove both when the folder is fixed.
-#[test]
-#[ignore = "KNOWN port bug: fortran per-line restart instability (reference is stable)"]
-fn fortran_per_line_restart_bug() {
-    let corpus = Corpus::load();
-    let catalogue = notepadrust_syntax::catalogue();
-    let li = (0..catalogue.count())
-        .find(|&i| catalogue.name(i) == "fortran")
-        .expect("fortran in catalogue");
-    for doc_index in [29, 31, 32] {
-        let result = panic::catch_unwind(AssertUnwindSafe(|| {
-            execute_case(
-                &corpus,
-                catalogue,
-                li,
-                doc_index,
-                DEFAULT_MASTER_SEED,
-                1,
-                true,
-                None,
-                &mut CaseCounters::default(),
-            )
-        }));
-        match result {
-            Ok(Ok(())) => panic!(
-                "fortran restart-stability fixed: remove the KNOWN_BUGS entries and this repro's #[ignore]"
-            ),
-            Ok(Err(_recipe)) => {}
-            Err(payload) => {
-                let msg = payload
-                    .downcast_ref::<String>()
-                    .cloned()
-                    .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
-                    .unwrap_or_else(|| "unknown panic payload".to_string());
-                panic!("fortran:{doc_index} panicked instead of diverging: {msg}");
-            }
-        }
-    }
 }

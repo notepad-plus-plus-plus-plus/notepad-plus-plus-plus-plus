@@ -63,6 +63,15 @@ fn metadata_path() -> PathBuf {
         .join("lexerMetadata.txt")
 }
 
+/// The first-party metadata file (Phase 5, `extended`): same format,
+/// one block per first-party lexer. Only read when the feature is on.
+fn firstparty_metadata_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("metadata")
+        .join("lexerMetadata-firstparty.txt")
+}
+
 fn parse_metadata(path: &PathBuf) -> (Vec<String>, BTreeMap<String, LexerDef>) {
     let text = fs::read_to_string(path).expect("lexerMetadata.txt");
     let mut lines = text.lines();
@@ -217,8 +226,17 @@ fn type_number(type_name: &str) -> i32 {
 
 #[test]
 fn metadata_conformance() {
-    let (names, lexers) = parse_metadata(&metadata_path());
+    let (mut names, mut lexers) = parse_metadata(&metadata_path());
     assert_eq!(names.len(), 139, "expected the full metadata catalogue");
+    #[cfg(feature = "extended")]
+    {
+        let (fp_names, fp_lexers) = parse_metadata(&firstparty_metadata_path());
+        assert_eq!(fp_names.len(), 1, "expected the first-party metadata");
+        for (name, def) in fp_lexers {
+            names.push(name.clone());
+            lexers.insert(name, def);
+        }
+    }
 
     // Catalogue parity: the full reference order, `bib` included.
     let expected_catalogue: Vec<&str> = names.iter().map(String::as_str).collect();

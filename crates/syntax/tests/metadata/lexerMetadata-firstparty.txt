@@ -1,0 +1,21 @@
+There are 1 first-party lexers (Phase 5, `extended` feature only).
+    dockerfile
+
+Lexer dockerfile
+    Properties:
+        bool   fold
+               Set this property to 0 to disable stage folding.
+        bool   fold.compact
+               Set this property to 1 to mark blank lines as fold points.
+    Word Lists:
+        Instructions
+        Parameters
+    Styles:
+          0 SCE_DOCKERFILE_DEFAULT [default] White space
+          1 SCE_DOCKERFILE_COMMENT [comment] Comment
+          2 SCE_DOCKERFILE_INSTRUCTION [keyword] Build instruction
+          3 SCE_DOCKERFILE_PARAMETER [parameter] Parameter: AS stage alias, --flag or heredoc opener
+          4 SCE_DOCKERFILE_VARIABLE [variable] Variable substitution
+          5 SCE_DOCKERFILE_STRING [string] Quoted string
+          6 SCE_DOCKERFILE_NUMBER [number] Number
+          7 SCE_DOCKERFILE_HEREDOC [string heredoc] Heredoc content

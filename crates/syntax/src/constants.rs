@@ -5024,3 +5024,39 @@ pub const SCE_HA_RESERVED_OPERATOR: i32 = 20;
 pub const SCE_HA_LITERATE_COMMENT: i32 = 21;
 /// Literate code delimiter.
 pub const SCE_HA_LITERATE_CODEDELIM: i32 = 22;
+
+// ---------------------------------------------------------------------------
+// First-party styles beyond the reference catalogue (Phase 5, `extended`)
+// ---------------------------------------------------------------------------
+//
+// ID allocation policy (roadmap Phase 5): the reference's highest
+// `SCLEX_*` value is 142; first-party lexers are allocated from 200
+// upward, each documented here and owned by its own style byte space.
+
+/// `SCLEX_DOCKERFILE` — Dockerfile (first-party, Phase 5; not in the
+/// reference catalogue — the observable C ABI catalogue stays frozen
+/// at the reference's 139).
+pub const SCLEX_DOCKERFILE: i32 = 200;
+
+/// `SCE_DOCKERFILE_DEFAULT` — Dockerfile white space.
+pub const SCE_DOCKERFILE_DEFAULT: i32 = 0;
+/// `SCE_DOCKERFILE_COMMENT` — Dockerfile comment (`# ...` at a logical
+/// line start; mid-line `#` is literal, matching Docker's own parser).
+pub const SCE_DOCKERFILE_COMMENT: i32 = 1;
+/// `SCE_DOCKERFILE_INSTRUCTION` — Dockerfile build instruction
+/// (`FROM`, `RUN`, `COPY`, ...; case-insensitive).
+pub const SCE_DOCKERFILE_INSTRUCTION: i32 = 2;
+/// `SCE_DOCKERFILE_PARAMETER` — Dockerfile parameter (`AS` stage alias
+/// in `FROM ... AS ...`, and `--flags` on `RUN --mount=...`).
+pub const SCE_DOCKERFILE_PARAMETER: i32 = 3;
+/// `SCE_DOCKERFILE_VARIABLE` — Dockerfile variable substitution
+/// (`$name`, `${name}`, `${name:-default}`, `${name:+alt}`).
+pub const SCE_DOCKERFILE_VARIABLE: i32 = 4;
+/// `SCE_DOCKERFILE_STRING` — Dockerfile quoted string (`"..."` with
+/// `\` escapes, `'...'` literal).
+pub const SCE_DOCKERFILE_STRING: i32 = 5;
+/// `SCE_DOCKERFILE_NUMBER` — Dockerfile numeric value.
+pub const SCE_DOCKERFILE_NUMBER: i32 = 6;
+/// `SCE_DOCKERFILE_HEREDOC` — Dockerfile heredoc content
+/// (`RUN <<EOF ... EOF`, including the terminator line).
+pub const SCE_DOCKERFILE_HEREDOC: i32 = 7;

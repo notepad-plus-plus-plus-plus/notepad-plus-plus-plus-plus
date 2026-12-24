@@ -245,6 +245,15 @@ pub fn catalogue() -> &'static lexer_module::Catalogue {
         catalogue.add(&lexers::html::LM_XML);
         catalogue.add(&lexers::yaml::LM_YAML);
         catalogue.add(&lexers::zig::LM_ZIG);
+
+        // First-party lexers beyond the reference catalogue (roadmap
+        // Phase 5): shipped behind the opt-in `extended` feature.
+        // The DEFAULT build keeps the exact reference catalogue (the
+        // observable C ABI contract: 139 modules, this order); the
+        // Rust API grows only when the feature is enabled. The C ABI
+        // catalogue is frozen — first-party IDs allocate from 200.
+        #[cfg(feature = "extended")]
+        catalogue.add(&lexers::dockerfile::LM_DOCKERFILE);
         catalogue
     })
 }
@@ -325,6 +334,11 @@ mod tests {
     #[test]
     fn catalogue_registration_and_ids() {
         let cat = catalogue();
+        // The default build keeps the exact reference catalogue; the
+        // `extended` feature appends the first-party lexers after it.
+        #[cfg(feature = "extended")]
+        assert_eq!(cat.count(), 140);
+        #[cfg(not(feature = "extended"))]
         assert_eq!(cat.count(), 139);
         assert_eq!(cat.name(0), "a68k");
         assert_eq!(cat.name(1), "abaqus");
@@ -465,6 +479,8 @@ mod tests {
         assert_eq!(cat.name(136), "xml");
         assert_eq!(cat.name(137), "yaml");
         assert_eq!(cat.name(138), "zig");
+        #[cfg(feature = "extended")]
+        assert_eq!(cat.name(139), "dockerfile");
         assert_eq!(
             cat.find_by_id(constants::SCLEX_BASH)
                 .map(|lm| lm.language_name),

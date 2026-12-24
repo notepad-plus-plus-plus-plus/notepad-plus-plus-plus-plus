@@ -4,6 +4,73 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] — 2026-12-24
+
+Phase 4 closed at ZERO pinned bugs, the campaign promoted into the
+default test suite, and Phase 5 opened with the first first-party
+lexer beyond the reference catalogue.
+
+### Fixed — the last four pins, all root-caused and probe-verified
+
+- `raku:8` (whole-vs-per-line restart divergence): all five raku
+  `CharacterSet`s were built with the `valueAfter` flag TRUE — a
+  mistranslation of the reference's legacy constructor, whose third
+  argument is the (ignored) table size `0x80`, not `valueAfter`. Every
+  code point >= 0x80 therefore matched every set, so a stray
+  invalid-UTF-8 or multi-byte byte passed the sigil-branch gate, whose
+  unstyled identifier capture advanced the StyleContext past the
+  following word in whole-file runs (swallowing `nz`, `4` and the `y`
+  of `.9<U+4EA5>y'lu` whole-file but not per-line). Fixed to the
+  reference's FALSE; the remaining window re-lex divergence on doc #8
+  was re-measured against the compiled reference with CONTENT-fed word
+  lists and is reference-faithful (2 style diffs at byte 136).
+- `fortran:29/31/32` (EOF-truncation fold levels one step deeper
+  per-line than whole-file): the port never cleared `isPrevLine` at a
+  line end — the reference clears it at every `atEOL`, which is what
+  lets a per-line restart apply the else/elseif `levelCurrent--` the
+  whole-file fold applies. One line added; both lexers (fortran, f77)
+  share the folder.
+
+### Added — Phase 5 instalment 1: the `extended` feature
+
+- `dockerfile` (SCLEX_DOCKERFILE, id 200 — first-party, beyond the
+  reference catalogue): instructions case-insensitive at the first
+  token of a logical line (overridable word list 0), `#` comments only
+  at line start as Docker parses them, odd-trailing-backslash line
+  continuations, single-line strings, `$name`/`${name:-default}`
+  variables, `--flag[=value]` parameters and the `AS` stage alias
+  (word list 1), `<<[-]DELIM` heredocs styled through the terminator
+  line — restart-safe by back-scan reconstruction — and `FROM` stage
+  folding with `fold.compact`. The default build keeps the exact
+  reference catalogue (139, unchanged); the feature is Rust-API only,
+  the C ABI catalogue stays frozen.
+- Evidence bar met: three hand-verified fixtures in the differential
+  manifest (byte-verified per style class), six unit tests including
+  per-line restart convergence and a ~95 MB/s release throughput
+  floor, first-party metadata (`lexerMetadata-firstparty.txt`)
+  conformance-tested under the feature, a README per-lexer row, and
+  full property-campaign coverage (5040 cases green: the dockerfile
+  documents pass every protocol check — determinism, per-line restart
+  x2, sliding windows, CRLF — with campaign-generated configurations).
+
+### Changed
+
+- The property campaign is now PART OF THE DEFAULT SUITE (3.97 s
+  debug): 5004 cases, zero skips, zero pins. `KNOWN_BUGS` is empty and
+  the `known_engine_bugs` test is its zero-pin tripwire (any future
+  pin must keep reproducing or the suite fails).
+- All three reference probes (`probe_per_line`, `probe_window`,
+  `reference_dump`) accept `@<path>` arguments loading word lists /
+  props from files, and `probe_per_line.cxx` regained its missing
+  `props_has_fold` (the previously shipped binary had been built from
+  an uncommitted tree).
+- Evidence-integrity annotation recorded in the campaign's exemption
+  ledger: the 0.7.1 adjudication batch fed keyword file PATHS to the
+  probes (a harness-script defect) — the content-fed re-audit of the
+  ledger is the standing next convergence task; raku:8's window
+  verdict was already corrected by it.
+
+## [0.7.1] — 2026-12-24
 ## [0.7.1] — 2026-12-24
 
 Roadmap Phase 4 convergence (merged from two parallel batches): the

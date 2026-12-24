@@ -9,6 +9,9 @@
 // instability — the classification oracle for the property engine.
 //
 // Usage: probe_per_line <lexer> <kw0> <kw1> <kw2> <kw3> <props> <text-file>
+// A word list (or the props string) may be '-' to leave it unset, a
+// literal string, or '@<path>' to load a file's contents — the campaign
+// keyword lists are longer than some shells will pass as one argument.
 
 #include <cstdio>
 #include <cstring>
@@ -21,15 +24,28 @@
 #include "Lexilla.h"
 #include "TestDocument.h"
 
+// Resolve a configuration argument: '@<path>' loads the file, anything
+// else is the literal value. The caller passes argv[i][0] == '@' only for
+// word lists and props; the text-file path is always literal.
+static std::string resolve_arg(const char *arg) {
+        if (arg[0] == '@') {
+                std::ifstream f(arg + 1, std::ios::binary);
+                std::stringstream ss;
+                ss << f.rdbuf();
+                return ss.str();
+        }
+        return arg;
+}
+
 static void apply_config(ILexer5 *plexer, char **argv, int &i, int nwl) {
         for (int wl = 0; wl < nwl; wl++) {
                 if (strcmp(argv[i], "-") != 0) {
-                        plexer->WordListSet(wl, argv[i]);
+                        plexer->WordListSet(wl, resolve_arg(argv[i]).c_str());
                 }
                 i++;
         }
         if (strcmp(argv[i], "-") != 0) {
-                std::string props = argv[i];
+                std::string props = resolve_arg(argv[i]);
                 size_t pos = 0;
                 while (pos < props.size()) {
                         size_t semi = props.find(';', pos);
@@ -42,6 +58,13 @@ static void apply_config(ILexer5 *plexer, char **argv, int &i, int nwl) {
                 }
         }
         i++;
+}
+
+// Whether the props argument carries a `fold=` assignment (the probe
+// defaults the `fold` property to on when absent, so a document's fold
+// machinery is exercised unless the caller opts out explicitly).
+static bool props_has_fold(const char *arg) {
+        return arg && strstr(arg, "fold=");
 }
 
 int main(int argc, char *argv[]) {

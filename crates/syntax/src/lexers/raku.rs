@@ -679,12 +679,22 @@ impl LexerRaku {
     pub fn new() -> Self {
         let mut regex_ident = WordList::new(false);
         regex_ident.set_str("regex rule token", false);
+        // The reference builds all five sets with `valueAfter` FALSE:
+        // `setWord(CharacterSet::setAlphaNum, "-_", 0x80)` uses the legacy
+        // constructor whose ignored third argument is the table size
+        // (asserted equal to 128), not the `valueAfter` flag — the other
+        // four use the plain two-argument form. `true` here would make
+        // every code point >= 0x80 match every set: a stray invalid-UTF-8
+        // or multi-byte byte then passes the sigil-branch gate, whose
+        // identifier capture advances the StyleContext without styling
+        // (swallowing the byte after the high byte whole-file but not
+        // per-line — the campaign's raku:8 restart divergence).
         Self {
-            set_word: CharacterSet::new(SetBase::AlphaNum, "-_", true),
-            set_sigil: CharacterSet::new(SetBase::None, "$&%@", true),
-            set_twigil: CharacterSet::new(SetBase::None, "!*.:<=?^~", true),
-            set_operator: CharacterSet::new(SetBase::None, "^&\\()-+=|{}[]:;<>,?!.~", true),
-            set_special_var: CharacterSet::new(SetBase::None, "_/!", true),
+            set_word: CharacterSet::new(SetBase::AlphaNum, "-_", false),
+            set_sigil: CharacterSet::new(SetBase::None, "$&%@", false),
+            set_twigil: CharacterSet::new(SetBase::None, "!*.:<=?^~", false),
+            set_operator: CharacterSet::new(SetBase::None, "^&\\()-+=|{}[]:;<>,?!.~", false),
+            set_special_var: CharacterSet::new(SetBase::None, "_/!", false),
             regex_ident,
             options: OptionsRaku::default(),
             option_set: make_option_set(),
