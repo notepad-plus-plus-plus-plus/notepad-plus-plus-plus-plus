@@ -4,17 +4,30 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
-## [0.7.0] — 2026-12-24
+## [0.7.1] — 2026-12-24
 
-Roadmap Phase 4 convergence: the property campaign runs GREEN over all
-139 lexers — 4896 deterministic cases, every invariant check executed
-(no-panic, determinism, per-line restart x2, sliding window, CRLF),
-zero violations (`PROPERTY_COLLECT=1` re-verification), ~4 s in a
-debug build. Four genuine port bugs fixed on the way (all
-probe-verified against the compiled reference, all differentially
-byte-unchanged), one new port bug pinned with a repro, two campaign
-harness bugs fixed, and the exemption ledger rebuilt from the
-campaign's own configured cases.
+Roadmap Phase 4 convergence (merged from two parallel batches): the
+property campaign runs GREEN over all 139 lexers — 4896 deterministic
+cases, every invariant check executed (no-panic, determinism,
+per-line restart x2, sliding window, CRLF), zero violations
+(`PROPERTY_COLLECT=1` re-verification), ~4 s in a debug build. Four
+genuine port bugs fixed on the way (all probe-verified against the
+compiled reference, all byte-unchanged on the differential battery),
+one new port bug pinned with a repro, two campaign harness bugs
+fixed, and the exemption ledger rebuilt from the campaign's own
+configured cases. The dart/diff window livelocks pinned since 0.6.0
+dissolved with the accessor repair (the skip list is empty); the
+coffeescript/DMIS/ecl/eiffelkw/escript/f77 restart pins were
+re-adjudicated as reference-faithful with the keyword CONTENTS fed to
+the probes (the original adjudications had fed file paths) and moved
+to the measured exemption sets. Un-pinning fortran surfaced a
+previously-masked port bug — its EOF-truncation documents (#29, #31,
+#32) leave the last line's fold level one step deeper per-line than
+whole-file where the compiled reference is stable — now pinned with a
+campaign-replication repro (`fortran_per_line_restart_bug`) alongside
+the raku:8 pin (a one-byte word-classification divergence, also
+probe-verified against a stable reference, with its order-dependence
+diagnostic recorded).
 
 Engine fixes (each verified against the compiled Lexilla 5.6.0):
 
@@ -107,6 +120,32 @@ and properties. 406 of the 438 originally-collected violations were
 measured reference-faithful instabilities; 22 were port bugs (4 fixed
 in this release, 1 pinned, the rest dissolved once the accessor
 flush defect was repaired); 10 were the reference's own abort class.
+## [0.7.0] — 2026-12-24
+
+Roadmap Phase 6, step 8 AND the Phase 6 closure
+(`docs/benchmarks.md`, "Phase 6, step 8"). Behaviour-preserving (the
+table is generated from the range table itself and a test asserts
+every entry matches the binary search) and re-verified byte-exact by
+the differential suite.
+
+- The per-byte Unicode lookup. `categorise_character` ran a binary
+  search over the whole Unicode range table (~12 comparisons) per
+  byte, exactly like the reference's `CategoriseCharacter` with
+  `std::lower_bound`. A 128-entry ASCII table makes it one load for
+  ASCII; the reference still pays its search. Callers in word walks:
+  visualprolog, julia, haskell, raku.
+- Interleaved head-to-head: aggregate **0.982x -> 1.016x**
+  (same-code re-run 0.995x), ours 91.0 -> 93.3-94.4 MB/s, wins
+  19 -> 21-23, visualprolog **0.847x -> 2.003-2.019x**
+  (`word_buffer_boundary` 49 -> 167 MB/s on the micro bench).
+- **Phase 6 closed at parity.** The full-tree aggregate reads
+  0.995-1.016x across same-code runs, from 0.75x when the phase
+  began. Eight steps: read-path inlining, per-call costs, memcmp word
+  lookups, two word-allocation sweeps, the per-byte multi-byte call,
+  per-word kilobyte memsets, and the ASCII category table. The
+  remaining sub-0.9 tail (the small-document fixed-cost class, the
+  bouncy errorlist, haskell/julia/raku at 0.86-0.89x) is documented
+  in `docs/benchmarks.md`, not chased.
 
 ## [0.6.6] — 2026-12-24
 

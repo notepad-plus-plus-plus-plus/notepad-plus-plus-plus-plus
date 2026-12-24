@@ -21,13 +21,8 @@
 #include "Lexilla.h"
 #include "TestDocument.h"
 
-
-static bool props_has_fold(const char *arg) {
-	return arg && strstr(arg, "fold=");
-}
-
-static void apply_config(ILexer5 *plexer, char **argv, int &i, int word_lists) {
-        for (int wl = 0; wl < word_lists; wl++) {
+static void apply_config(ILexer5 *plexer, char **argv, int &i, int nwl) {
+        for (int wl = 0; wl < nwl; wl++) {
                 if (strcmp(argv[i], "-") != 0) {
                         plexer->WordListSet(wl, argv[i]);
                 }
@@ -50,13 +45,13 @@ static void apply_config(ILexer5 *plexer, char **argv, int &i, int word_lists) {
 }
 
 int main(int argc, char *argv[]) {
-        const int word_lists = (argc == 13) ? 9 : 4;
-        if (argc != 8 && argc != 13) {
-                fprintf(stderr, "usage: %s <lexer> <kw0> <kw1> <kw2> <kw3> <props> <text-file>\n", argv[0]);
-                fprintf(stderr, "   or: %s <lexer> <kw0> ... <kw8> <props> <text-file>\n", argv[0]);
+        // <lexer> <kw0>..<kwN> (or '-') <props> <text-file>
+        if (argc < 5) {
+                fprintf(stderr, "usage: %s <lexer> <kw0>..<kwN|-> <props> <text-file>\n", argv[0]);
                 return 1;
         }
-        std::ifstream f(argv[word_lists == 9 ? 12 : 7], std::ios::binary);
+        const int nwl = argc - 4;
+        std::ifstream f(argv[argc - 1], std::ios::binary);
         std::stringstream ss;
         ss << f.rdbuf();
         const std::string text = ss.str();
@@ -65,7 +60,7 @@ int main(int argc, char *argv[]) {
         ILexer5 *whole = CreateLexer(argv[1]);
         {
                 int i = 2;
-                apply_config(whole, argv, i, word_lists);
+                apply_config(whole, argv, i, nwl);
         }
         TestDocument docWhole;
         docWhole.Set(text);
@@ -77,7 +72,7 @@ int main(int argc, char *argv[]) {
         ILexer5 *perLine = CreateLexer(argv[1]);
         {
                 int i = 2;
-                apply_config(perLine, argv, i, word_lists);
+                apply_config(perLine, argv, i, nwl);
         }
         if (!props_has_fold(argv[argc - 2])) { perLine->PropertySet("fold", "1"); }
         TestDocument docLines;

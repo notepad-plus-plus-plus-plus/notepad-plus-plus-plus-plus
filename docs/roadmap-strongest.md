@@ -755,7 +755,7 @@ complete at 139/139 (`bib` first-party), the hygiene batch, the
 SHA-256 byte-integrity canary, the PropertyNames parity layer, the
 `cppnocase` fixture, the prose truth-pass, and the measured
 head-to-head against the compiled reference (`docs/benchmarks.md`,
-CI-gated: aggregate **~1.0×, 589 cases** (0.75× before Phase 6)
+CI-gated: aggregate **~1.0×, 589 cases** (0.75× before Phase 6; Phase 6 closed)
 first target). **Phase 3 is complete** (0.4.0–0.5.0: `create_lexer_refined` + the
 `go` alias, the capacity-clamp audit over all 71 fixed-buffer sites —
 the observable clamps (tcmd's 16,384 line, the tex/metapost interface
@@ -1259,7 +1259,7 @@ runner-variance band (−7%…+49%, median +33%) · **measured head-to-head
 vs the compiled reference (Phase 2)**: all committed documents through both
 engines, one machine, one methodology; CI job gates the subset shape
 against the committed baseline and attaches artifacts
-(`docs/benchmarks.md`: aggregate ~1.0×, per-lexer table) ·
+(`docs/benchmarks.md`: aggregate 0.995-1.016×, per-lexer table) ·
 **refined-mode dual suite (Phase 3)**: `tests/refined.rs` — classic
 halves equal the pinned oracle bytes, refined halves assert the
 documented improvements (the tcmd line growth, the Go alias default,
@@ -1274,11 +1274,11 @@ proving which clamps are observable · the third reference-bug record
 | --- | --- | --- |
 | 0 — Hygiene and baselines | **Complete** (2026-12-23, 0.2.0) | All items landed except the Edit-side property gap (coordinated separately). The `PropertyNames` item resolved by evidence — see §8 Phase 0 |
 | 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (559 total, including the erlang word-buffer boundary fixture) |
-| 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate ~1.0× after steps 1-7 (0.75× before); `docs/benchmarks.md` + CI gate + pinned reference asset |
+| 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate 0.995-1.016× after Phase 6's eight steps (0.75× before); `docs/benchmarks.md` + CI gate + pinned reference asset |
 | 3 — Refined mode | **Complete** (2026-12-23, 0.4.0 + 0.5.0) | surface + aliases + diagnostics; the 71-site capacity audit: observable clamps grow (tcmd line, tex/metapost interface lines, clarion numeric), word classes pinned non-observable; cpp names + Go default live; the audit fixed the metapost `interface=none` port panic (L10); the erlang `cur[100]` truncation re-classified as observable and ported (L4) |
 | 4 — Property/fuzz engine | **Converged** (2026-12-24, 0.7.0) | the deterministic campaign runs GREEN over all 139 lexers — 4896 cases, every invariant check executed, zero violations (~4 s debug, `PROPERTY_COLLECT=1` re-verifies); 4 port bugs FIXED (edifact truncated-UNA panic, x12 negative-length abort, nncrontab continue-desync, lot fold rewind) and probe-verified against the compiled reference; the remaining pins carry repros (coffeescript/raku restart, dart/diff/escseq hangs); two campaign harness bugs fixed (the one-property config hang, the collect-mode enumeration); the full exemption ledger re-measured with the campaign's own word-list configuration — the next convergence target is the pinned bug list itself |
 | 5 — Beyond the reference catalogue | Not started | `extended` feature; see also Phase 13 |
-| 6 — Performance programme | **Steps 1-4 landed** (2026-12-23, 0.5.1/0.6.1/0.6.2/0.6.3) | step 1: allocation, re-read and per-call-zeroing removal (0.753x -> 0.817x); step 2: right-sized accessor buffers + reused line buffers (0.817x -> 0.841x); step 3: read-path inlining, `memcmp` word lookups, real substring search (0.839x -> **0.887x**); steps 4-6: the word paths stop allocating, and the per-byte read stops calling — 38 lexers' per-word `String`/`Vec` dropped for byte lookups (steps 4-5: 0.883x -> 0.899x, then **0.894x -> 0.936x**); steps 6-7: the per-byte read stops calling (an ASCII fast path in `get_next_char` — the UTF-8 harness made every byte pay a dynamic multi-byte query; only non-ASCII lead bytes pay it now) — interleaved A/B **0.901x -> 0.987x**, ours 82.5 -> 91.1 MB/s (+10.5%), median 0.861 -> 0.923, W 14 -> 20, ihex 0.96 -> 1.72x, fsharp 0.92 -> 1.32x, cpp 0.81 -> 1.17x; step 7: per-word kilobyte memsets dropped via length-returning `get_current_len` (9 sites; sas 1.06 -> 1.23x) and the CI gate gained an absolute 0.75x floor after tcmd's 2x cross-machine swing false-failed it; byte-exactness re-verified per change |
+| 6 — Performance programme | **Steps 1-4 landed** (2026-12-23, 0.5.1/0.6.1/0.6.2/0.6.3) | step 1: allocation, re-read and per-call-zeroing removal (0.753x -> 0.817x); step 2: right-sized accessor buffers + reused line buffers (0.817x -> 0.841x); step 3: read-path inlining, `memcmp` word lookups, real substring search (0.839x -> **0.887x**); steps 4-6: the word paths stop allocating, and the per-byte read stops calling — 38 lexers' per-word `String`/`Vec` dropped for byte lookups (steps 4-5: 0.883x -> 0.899x, then **0.894x -> 0.936x**); steps 6-8, **closing Phase 6 at parity**: step 6 (the per-byte read stops calling — an ASCII fast path in `get_next_char`; A/B **0.901x -> 0.987x**, ours +10.5%), step 7 (per-word kilobyte memsets dropped via length-returning `get_current_len`; the CI gate gained an absolute 0.75x floor after tcmd's 2x cross-machine swing false-failed it), step 8 (a 128-entry ASCII category table replaces the per-byte `std::lower_bound` the reference still pays — A/B **0.982x -> 1.016x/0.995x**, visualprolog 0.85 -> **2.0x**, `word_buffer_boundary` 49 -> 167 MB/s). Full-tree aggregate now reads **0.995-1.016x on same-code runs, from 0.75x when Phase 6 began**; the sub-0.9 tail (small-doc fixed-cost class, bouncy errorlist, haskell/julia/raku 0.86-0.89x) is documented, not chased; byte-exactness re-verified per change |
 | 7 — Portability (no_std/WASM/macOS) | Not started | |
 | 8 — Docs and host ergonomics | Not started | |
 | 9 — Syntax 1.0 | Not started | |

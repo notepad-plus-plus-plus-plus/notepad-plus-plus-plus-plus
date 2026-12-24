@@ -483,30 +483,23 @@ impl<'a> LexAccessor<'a> {
         // contract, so the assert is deliberately not reproduced. The
         // buffer logic below is bounds-guarded either way (the
         // out-of-order case takes the `pos > start_seg == false` no-op,
-        // the over-length case takes the capacity-checked branch below
-        // and the direct write, whose bytes the host clamps at the
-        // document end exactly like the reference's growable
-        // `std::string` styles backing).
+        // the over-length case flows into the clamped direct writes),
+        // because the guards test the buffer's ACTUAL capacity:
+        // `style_buf` is allocated `min(len_doc, BUFFER_SIZE)` (the
+        // per-call cost trim), and a segment crossing a short
+        // document's end (the same NDEBUG virtual-end styling) either
+        // flushes early or takes the direct `set_style_for` path —
+        // exactly the writes the reference's fixed
+        // `char[BUFFER_SIZE]` plus clamped host performs.
         if pos > self.start_seg {
             let len = pos - self.start_seg;
-            if self.valid_len + (len as SciPosition) >= BUFFER_SIZE {
+            let cap = self.style_buf.len() as SciPosition;
+            if self.valid_len + (len as SciPosition) >= cap {
                 self.flush();
             }
             let attr = (ch_attr & 0xff) as u8;
             self.start_seg += len;
-            // The reference's style buffer is a fixed 4000-byte stack
-            // array, so any run below `BUFFER_SIZE` fits it — including
-            // runs that run past the end of a short document (edifact
-            // colours its 9-byte UNA segment even when a truncation
-            // left fewer bytes; valid NDEBUG reference behaviour, the
-            // assert that would reject it ships compiled out). Ours is
-            // right-sized to the document (Phase 6 step 2), so such a
-            // run takes the direct-write path here. Both paths write
-            // the same single-style bytes at the same positions and
-            // the host clamps at the document end, so they are
-            // observably identical — and for documents of 4000+ bytes
-            // the condition reduces to the reference's exactly.
-            if (self.valid_len + (len as SciPosition)) as usize <= self.style_buf.len() {
+            if self.valid_len + (len as SciPosition) < cap {
                 // Same bytes as the reference's per-byte write loop,
                 // vectorised.
                 let valid = self.valid_len as usize;
