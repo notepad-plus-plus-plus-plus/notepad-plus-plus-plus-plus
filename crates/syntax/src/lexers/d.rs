@@ -413,8 +413,7 @@ impl LexerD {
                 SCE_D_IDENTIFIER => {
                     if !is_word_d(sc.ch) {
                         let mut s = [0u8; 1000];
-                        sc.get_current(&mut s);
-                        let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
+                        let len = sc.get_current_len(&mut s);
                         if self.keywords[0].in_list(&s[..len]) {
                             sc.change_state(SCE_D_WORD);
                         } else if self.keywords[1].in_list(&s[..len]) {

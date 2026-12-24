@@ -95,8 +95,7 @@ impl LexerSas {
                 SCE_SAS_MACRO => {
                     if !is_word(sc.ch) || sc.ch == i32::from(b'.') {
                         let mut s = [0u8; 1000];
-                        sc.get_current_lowered(&mut s);
-                        let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
+                        let len = sc.get_current_lowered_len(&mut s);
                         if self.keywords[0].in_list(&s[..len]) {
                             sc.change_state(SCE_SAS_MACRO_KEYWORD);
                         } else if self.keywords[1].in_list(&s[..len]) {
@@ -110,8 +109,7 @@ impl LexerSas {
                 SCE_SAS_IDENTIFIER => {
                     if !is_word(sc.ch) || sc.ch == i32::from(b'.') {
                         let mut s = [0u8; 1000];
-                        sc.get_current_lowered(&mut s);
-                        let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
+                        let len = sc.get_current_lowered_len(&mut s);
                         if self.keywords[3].in_list(&s[..len]) {
                             sc.change_state(SCE_SAS_STATEMENT);
                         } else if self.keywords[1].in_list(&s[..len]) {

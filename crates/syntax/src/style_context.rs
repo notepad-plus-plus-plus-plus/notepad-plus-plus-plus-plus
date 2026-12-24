@@ -404,6 +404,22 @@ impl<'a> StyleContext<'a> {
             .get_range_into(start, self.current_pos as SciPosition, s);
     }
 
+    /// The current segment into `s`, NUL-terminated, returning its
+    /// length (`GetCurrent` without the full zero fill).
+    pub fn get_current_len(&self, s: &mut [u8]) -> usize {
+        let start = self.styler.get_start_segment() as SciPosition;
+        self.styler
+            .get_range_into_len(start, self.current_pos as SciPosition, s)
+    }
+
+    /// Lower-cased current segment, NUL-terminated, returning its length
+    /// (`GetCurrentLowered` without the full zero fill).
+    pub fn get_current_lowered_len(&self, s: &mut [u8]) -> usize {
+        let start = self.styler.get_start_segment() as SciPosition;
+        self.styler
+            .get_range_into_lowered_len(start, self.current_pos as SciPosition, s)
+    }
+
     /// Lower-cased current segment (`GetCurrentLowered`).
     pub fn get_current_lowered(&self, s: &mut [u8]) {
         let start = self.styler.get_start_segment() as SciPosition;

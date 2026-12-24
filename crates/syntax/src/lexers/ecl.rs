@@ -205,8 +205,7 @@ impl LexerEcl {
                 SCE_ECL_IDENTIFIER => {
                     if !set_word.contains(sc.ch) || (sc.ch == i32::from(b'.')) {
                         let mut s = [0u8; 1000];
-                        sc.get_current_lowered(&mut s);
-                        let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
+                        let len = sc.get_current_lowered_len(&mut s);
                         let word = &s[..len];
                         if self.keywords[0].in_list(word) {
                             last_word_was_uuid = word == b"uuid";
@@ -294,8 +293,7 @@ impl LexerEcl {
                         sc.forward_set_state(SCE_ECL_DEFAULT);
                     } else if !set_doxygen.contains(sc.ch) {
                         let mut s = [0u8; 1000];
-                        sc.get_current_lowered(&mut s);
-                        let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
+                        let len = sc.get_current_lowered_len(&mut s);
                         let word = &s[..len];
                         // `s+1` skips the leading marker character.
                         if !is_a_space(sc.ch) || !self.keywords[6].in_list(&word[1..]) {

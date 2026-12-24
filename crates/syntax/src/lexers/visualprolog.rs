@@ -532,8 +532,7 @@ impl LexerVisualProlog {
                         // short-string optimised; these stack buffers give
                         // the same zero-allocation word path.
                         let mut buf = [0u8; 1000];
-                        sc.get_current(&mut buf);
-                        let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+                        let len = sc.get_current_len(&mut buf);
                         let mut s: &[u8] = &buf[..len];
                         let mut end_buf = [0u8; 100];
                         if s == b"end" {
@@ -560,8 +559,7 @@ impl LexerVisualProlog {
                 SCE_VISUALPROLOG_KEY_DIRECTIVE => {
                     if !is_lower_letter(sc.ch) {
                         let mut buf = [0u8; 1000];
-                        sc.get_current(&mut buf);
-                        let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+                        let len = sc.get_current_len(&mut buf);
                         let s = &buf[..len];
                         let body = if s.len() > 1 { &s[1..] } else { &[][..] };
                         if !self.directive_keywords.in_list(body) {
@@ -599,8 +597,7 @@ impl LexerVisualProlog {
                 SCE_VISUALPROLOG_COMMENT_KEY_ERROR => {
                     if !set_doxygen.contains(sc.ch) || sc.match_line_end() {
                         let mut buf = [0u8; 1000];
-                        sc.get_current(&mut buf);
-                        let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+                        let len = sc.get_current_len(&mut buf);
                         let s = &buf[..len];
                         let body = if s.len() > 1 { &s[1..] } else { &[][..] };
                         if self.doc_keywords.in_list(body) {

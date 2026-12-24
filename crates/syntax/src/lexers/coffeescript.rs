@@ -219,8 +219,7 @@ impl LexerCoffeescript {
                         || (sc.ch == i32::from(b'$'))
                     {
                         let mut s = [0u8; 1000];
-                        sc.get_current(&mut s);
-                        let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
+                        let len = sc.get_current_len(&mut s);
                         let word = &s[..len];
 
                         if self.keywords[0].in_list(word) {

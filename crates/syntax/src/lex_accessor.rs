@@ -213,6 +213,52 @@ impl<'a> LexAccessor<'a> {
     /// Get first `s.len() - 1` characters in range `[start_pos_, end_pos_)`
     /// into `s` (`GetRange` with a destination buffer; the destination is
     /// zero filled and the reference NUL terminates it).
+    /// `GetRange` without the full zero fill: copies the range (clamped
+    /// like `get_range_into`), NUL-terminates it and returns the length.
+    /// The bytes past the NUL are stale; the returned length is
+    /// authoritative. The reference `memset`s the whole destination -
+    /// callers that stop at the NUL see identical behaviour.
+    /// `GetRangeLowered` without the full zero fill: copies the range
+    /// (clamped like `get_range_into`), ASCII-lowercases it in place,
+    /// NUL-terminates it and returns the length. Callers must not read
+    /// past the returned length: the bytes there are stale, where the
+    /// reference's zero-filled destination reads NUL.
+    pub fn get_range_into_lowered_len(
+        &self,
+        start_pos_: SciPosition,
+        end_pos_: SciPosition,
+        s: &mut [u8],
+    ) -> usize {
+        let len = self.get_range_into_len(start_pos_, end_pos_, s);
+        for b in s[..len].iter_mut() {
+            *b = (*b).to_ascii_lowercase();
+        }
+        len
+    }
+
+    pub fn get_range_into_len(
+        &self,
+        start_pos_: SciPosition,
+        end_pos_: SciPosition,
+        s: &mut [u8],
+    ) -> usize {
+        assert!(!s.is_empty(), "GetRange requires a non-empty destination");
+        assert!(start_pos_ <= end_pos_);
+        let mut end = end_pos_.min(start_pos_ + s.len() as SciPosition - 1);
+        end = end.min(self.len_doc);
+        let len = (end - start_pos_) as usize;
+        if len > 0 {
+            if start_pos_ >= self.start_pos && end <= self.end_pos {
+                let source_start = (start_pos_ - self.start_pos) as usize;
+                s[..len].copy_from_slice(&self.buf[source_start..source_start + len]);
+            } else {
+                self.p_access.get_char_range(&mut s[..len], start_pos_);
+            }
+        }
+        s[len] = 0;
+        len
+    }
+
     pub fn get_range_into(&self, start_pos_: SciPosition, end_pos_: SciPosition, s: &mut [u8]) {
         assert!(!s.is_empty(), "GetRange requires a non-empty destination");
         assert!(start_pos_ <= end_pos_);

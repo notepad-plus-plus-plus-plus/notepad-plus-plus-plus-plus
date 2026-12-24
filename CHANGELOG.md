@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.6.6] — 2026-12-24
+
+Roadmap Phase 6, step 7 (`docs/benchmarks.md`, "Phase 6, step 7").
+Behaviour-preserving (callers stop at the returned length) and
+re-verified byte-exact by the differential suite.
+
+- Per-word kilobyte memsets. `GetCurrent` zero-fills its whole
+  destination before copying the word (parity with the reference's
+  `GetRange` memset) and callers scan for the NUL. New
+  `get_current_len` / `get_current_lowered_len` copy the word,
+  NUL-terminate it and return the length; nine 1000-byte-buffer sites
+  converted (visualprolog, d, ecl x2, sas x2, coffeescript).
+  progress keeps the zero-filled form deliberately: its fold reads
+  bytes past the word length and the reference's zeroed tail is what
+  those reads compare against.
+- The CI gate gained an absolute floor (0.75x): a lexer measuring at
+  or above 0.75x on the runner is never a confident regression,
+  whatever the baseline read. tcmd's 33KB subset case reads
+  0.74-0.86 on the runner against 0.9-2.0 locally; a 1.96x local
+  baseline made the 0.55 relative threshold mathematically
+  unreachable (the step-6 CI failed on it twice while its aggregate
+  read a healthy 0.992-1.049). Real slides still fail both checks and
+  the aggregate gate covers collective drift.
+- The A/B pair's baseline run caught the reference 4.4% slow
+  (1.049x inflated); ours stayed flat (92.2 -> 91.5 MB/s). Converted
+  lexers: sas 1.06x -> 1.23x, ecl 0.97x -> 1.04x. The aggregate
+  sits in the 0.99-1.05 band across steps 6-7 measurements.
+
 ## [0.6.5] — 2026-12-24
 
 Roadmap Phase 6, step 6 (`docs/benchmarks.md`, "Phase 6, step 6").
