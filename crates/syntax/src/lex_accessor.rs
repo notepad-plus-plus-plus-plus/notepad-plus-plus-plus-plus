@@ -483,15 +483,23 @@ impl<'a> LexAccessor<'a> {
         // contract, so the assert is deliberately not reproduced. The
         // buffer logic below is bounds-guarded either way (the
         // out-of-order case takes the `pos > start_seg == false` no-op,
-        // the over-length case flows into the guarded buffer writes).
+        // the over-length case flows into the clamped direct writes),
+        // because the guards test the buffer's ACTUAL capacity:
+        // `style_buf` is allocated `min(len_doc, BUFFER_SIZE)` (the
+        // per-call cost trim), and a segment crossing a short
+        // document's end (the same NDEBUG virtual-end styling) either
+        // flushes early or takes the direct `set_style_for` path —
+        // exactly the writes the reference's fixed
+        // `char[BUFFER_SIZE]` plus clamped host performs.
         if pos > self.start_seg {
             let len = pos - self.start_seg;
-            if self.valid_len + (len as SciPosition) >= BUFFER_SIZE {
+            let cap = self.style_buf.len() as SciPosition;
+            if self.valid_len + (len as SciPosition) >= cap {
                 self.flush();
             }
             let attr = (ch_attr & 0xff) as u8;
             self.start_seg += len;
-            if self.valid_len + (len as SciPosition) < BUFFER_SIZE {
+            if self.valid_len + (len as SciPosition) < cap {
                 // Same bytes as the reference's per-byte write loop,
                 // vectorised.
                 let valid = self.valid_len as usize;

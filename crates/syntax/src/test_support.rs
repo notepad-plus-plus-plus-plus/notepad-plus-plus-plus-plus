@@ -274,17 +274,28 @@ impl Document for TestDocument {
     }
 
     fn set_style_for(&mut self, length: SciPosition, style: u8) -> bool {
+        // Writes clamp to the document end: the engine's NDEBUG
+        // colour_to path can style the one-past-end "virtual" byte on
+        // truncated documents (the reference's own TestDocument grows a
+        // std::string past the document instead — unobservable through
+        // every comparison, which only reads positions below the
+        // document length).
         let start = self.end_styled as usize;
-        let end = start + length as usize;
-        self.text_styles[start..end].fill(style);
+        let end = (start + length as usize).min(self.text_styles.len());
+        if start < self.text_styles.len() {
+            self.text_styles[start..end].fill(style);
+        }
         self.end_styled += length;
         true
     }
 
     fn set_styles(&mut self, length: SciPosition, styles: &[u8]) -> bool {
+        // Same clamped-write contract as `set_style_for`.
         let start = self.end_styled as usize;
-        self.text_styles[start..start + length as usize]
-            .copy_from_slice(&styles[..length as usize]);
+        let end = (start + length as usize).min(self.text_styles.len());
+        if start < self.text_styles.len() {
+            self.text_styles[start..end].copy_from_slice(&styles[..(end - start)]);
+        }
         self.end_styled += length;
         true
     }

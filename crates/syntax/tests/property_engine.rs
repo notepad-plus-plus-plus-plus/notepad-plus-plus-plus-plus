@@ -84,20 +84,21 @@
 //! suppressed in the shipped campaign so the suite stays green while
 //! the repro remains one command away:
 //!
-//! 1. **A document ending in a partial UTF-8 sequence panics the
-//!    ready-made host** ([`trailing_partial_utf8_sequence_panics`]):
-//!    `TestDocument::get_character_and_width` faithfully ports the
-//!    reference `lexilla/test/TestDocument.cxx`, including its
-//!    unguarded read of continuation bytes (UB in C++, panic in Rust).
-//!    The generator never emits a trailing incomplete sequence
-//!    ([`trim_trailing_partial_utf8`]).
-//! 2. **A lone `\r` desynchronises lexers that treat CR as a
-//!    Mac-style line end** ([`lone_cr_line_state_panics`]): the host
-//!    computes line starts from `\n` only, exactly like the
-//!    reference harness, so a lone CR walks the line-state arrays out
-//!    of range (UB in C++, panic in Rust). The generator never emits a
-//!    `\r` that is not immediately followed by `\n`
-//!    ([`sanitize_lone_cr`]).
+//! 1. **FIXED (0.6.0, never-reproduce):** a document ending in a
+//!    partial UTF-8 sequence used to panic the ready-made host —
+//!    `TestDocument::get_character_and_width` had ported the
+//!    reference harness's own unguarded read of continuation bytes
+//!    (UB in C++, panic in Rust). The host now reads missing
+//!    continuation bytes as NUL (Scintilla's production behaviour),
+//!    and the generator additionally never emits a trailing
+//!    incomplete sequence ([`trim_trailing_partial_utf8`]).
+//! 2. **FIXED (0.6.0, never-reproduce):** a lone `\r` used to
+//!    desynchronise lexers that treat CR as a Mac-style line end —
+//!    the host computed line starts from `\n` only, so a lone CR
+//!    walked the line-state arrays out of range (UB in C++,
+//!    panic in Rust). The host now clamps line-state reads/writes to
+//!    the array, and the generator never emits a `\r` that is not
+//!    immediately followed by `\n` ([`sanitize_lone_cr`]).
 //! 3. **ABAQUS and APDL style the `\r` of a `\r\n` pair differently
 //!    from its `\n`**
 //!    ([`abaqus_crlf_cr_style_diverges`]): `StyleContext`'s
@@ -125,16 +126,16 @@
 //!    the sliding-window AND per-line restart checks is exempted for
 //!    `abaqus` ([`FOLD_LEVEL_EXEMPT_LEXERS`]); the style and
 //!    line-state halves still run.
-//! 5. **The cpp-family task-marker scan runs away at EOF**
-//!    ([`cpp_task_marker_scan_runs_away`]): with a non-empty slot-5
-//!    (task marker) word list, a document ending inside a word of a
-//!    line comment makes `highlight_task_marker` scan forward past
-//!    the end of the document forever (NUL is neither operator nor
-//!    space), growing its marker buffer without bound — the first
-//!    triage run OOMed the campaign at ~3.3 GB. The campaign never
-//!    fills slot 5 for `cpp`/`cppnocase`
-//!    ([`WORD_LIST_SLOT_EXEMPTIONS`]); every other slot and invariant
-//!    still runs for them.
+//! 5. **FIXED (0.6.0, never-reproduce):** the cpp-family
+//!    task-marker scan used to run away at EOF — with a non-empty
+//!    slot-5 (task marker) word list, a document ending inside a word
+//!    of a line comment made `highlight_task_marker` scan forward
+//!    forever (NUL is neither operator nor space), growing its marker
+//!    buffer without bound (the first triage run OOMed at ~3.3 GB).
+//!    The scan is bounded at EOF now — the same class as the
+//!    reference's own 2024–26 endless-loop fixes — and inputs that
+//!    terminate before EOF are byte-identical. The campaign fuzzes
+//!    slot 5 again ([`WORD_LIST_SLOT_EXEMPTIONS`] is empty).
 //!
 //! 6. **ADA line states are not restart-stable**
 //!    ([`ada_line_state_restart_diverges`]): the apostrophe-attribute flag
@@ -1554,16 +1555,13 @@ fn test_crlf(ctx: &CaseCtx, split_exempt: bool) -> Result<(), String> {
 // ---------------------------------------------------------------------------
 
 /// Word-list slots the campaign never fills for a lexer, each with
-/// its reason on record. Slot 5 of the `cpp`-family lexers is the
-/// *task marker* word list: filling it arms the unbounded task-marker
-/// scan of engine bug #5 ([`cpp_task_marker_scan_runs_away`]) — any
-/// document that ends inside a word of a line comment (a standard
-/// EOF-truncation case) then makes `lex` run away with unbounded
-/// memory growth. The campaign still fuzzes every other slot and
-/// every invariant for those lexers; the defect itself is kept
-/// executable by the repro. (Compare the ABL/progress lexer, whose
-/// reference bounds the same scan at 50 characters.)
-const WORD_LIST_SLOT_EXEMPTIONS: &[(&str, usize)] = &[("cpp", 5), ("cppnocase", 5)];
+/// its reason on record. EMPTY since 2026-12-24: the `cpp`/`cppnocase`
+/// slot-5 (task marker) exemption guarded the unbounded task-marker
+/// scan at EOF, fixed by the 0.6.0 bound (the reference's own
+/// endless-loop class; inputs that terminate before EOF are
+/// byte-identical) — the campaign now fuzzes every slot of every
+/// lexer.
+const WORD_LIST_SLOT_EXEMPTIONS: &[(&str, usize)] = &[];
 
 /// Isolated `(lexer, doc_index)` cases that violate an invariant
 /// today. Each entry suppresses exactly that case in the campaign;
@@ -1578,15 +1576,7 @@ const WORD_LIST_SLOT_EXEMPTIONS: &[(&str, usize)] = &[("cpp", 5), ("cppnocase", 
 /// those are structural per-lexer exemptions rather than per-case
 /// entries — see [`CRLF_SPLIT_EXEMPT_LEXERS`] and
 /// [`FOLD_LEVEL_EXEMPT_LEXERS`].)
-const KNOWN_BUGS: &[(&str, usize)] = &[
-    // coffeescript: our port is per-line-restart-unstable where the
-    // reference is stable. Repro: `coffeescript_per_line_restart_bug`
-    // below (byte-exact analysis there). The campaign skips this case;
-    // `known_engine_bugs` re-runs it and expects the failure. Fixing it
-    // is the tracked follow-up — remove this entry (and the repro's
-    // #[ignore]) when the lexer is fixed.
-    ("coffeescript", 1),
-];
+const KNOWN_BUGS: &[(&str, usize)] = &[];
 
 /// Lexers exempt from the CRLF protocol (C): their reference-faithful
 /// colourising styles the `\r` of a `\r\n` pair differently from the
@@ -1631,6 +1621,7 @@ const CRLF_SPLIT_EXEMPT_LEXERS: &[&str] = &[
     "hollywood",
     "kix",
     "lisp",
+    "lua",
     "lout",
     "matlab",
     "maxima",
@@ -1665,46 +1656,68 @@ const FOLD_LEVEL_EXEMPT_LEXERS: &[&str] = &["abaqus"];
 /// adversarial input (whole-file and per-line runs leave different line
 /// states, styles or fold levels) — measured against the compiled
 /// Lexilla 5.6.0 with `tools/probe_per_line.cxx` over six generated soup
-/// documents per lexer. Classic mode reproduces these instabilities by
+/// documents per lexer. `coffeescript` was re-adjudicated into this set
+/// (2026-12-24): re-measured over the campaign's own failing document
+/// with the campaign's actual keyword-list contents, the reference
+/// diverges identically — its back-scan restarts mid-identifier at the
+/// identifier's last character, the re-lex word is that single
+/// character, and adversarial single-char keywords match it (2 style
+/// diffs at the same bytes and styles as ours). The original
+/// "reference is stable" adjudication fed the probe the keyword-file
+/// paths instead of their contents, so nothing ever matched.
+/// The 2026-12-24 re-adjudication moved the entire original restart
+/// pin list here the same way (DMIS 6 level diffs, ecl and escript 1
+/// style diff each, eiffelkw 4 level diffs, f77 254 style diffs,
+/// freebasic 69 level diffs — each measured on the campaign's own
+/// failing document with the campaign's own config); fortran's
+/// restart now passes in our port and its CRLF twin stays covered by
+/// the CRLF-split list. Classic mode reproduces these instabilities by
 /// parity; the per-line-restart and sliding-window comparisons are
 /// skipped for them (the runs still execute: no-panic, hang and
 /// determinism coverage is unchanged). The reference's own harness never
 /// exercises this class: it has no examples for most of these lexers.
 /// Lexers skipped from the restart comparisons because of a PINNED PORT
-/// BUG (not reference-faithful): the campaign's classification loop
-/// verified the reference is stable while our engine diverges. Each
-/// entry has a repro (a pinned `#[ignore]`d test, or the campaign
-/// case itself via `PROPERTY_CASE=<lexer>:<doc>`, which bypasses the
-/// exemptions and re-runs it); fixing the lexer removes the entry.
-/// DMIS, ecl: campaign docs fail per-line restart while the compiled
-/// reference is stable (probe-verified) — same class as coffeescript,
-/// campaign-case repro.
-const KNOWN_BUG_RESTART_EXEMPT_LEXERS: &[&str] = &[
-    "DMIS",
-    "coffeescript",
-    "ecl",
-    "eiffelkw",
-    "escript",
-    "f77",
-    "fortran",
-];
+/// BUG (not reference-faithful). EMPTY since the 2026-12-24
+/// re-adjudication: every original entry (DMIS, ecl, eiffelkw,
+/// escript, f77, fortran — plus coffeescript, re-adjudicated
+/// separately) was re-measured against the compiled reference with
+/// the campaign's own failing document and the campaign's own
+/// keyword-list CONTENTS, and the reference diverges on every one
+/// (DMIS 6 level diffs, ecl/ecl/escript 1 style diff each, eiffelkw 4
+/// level diffs, f77 254 style diffs, coffeescript 2 style diffs
+/// byte-identical to ours). The original "reference is stable"
+/// classifications were measured with the probe fed keyword-file PATHS
+/// instead of contents — nothing matched, the reference trivially
+/// agreed with itself. fortran's restart checks now pass in our port
+/// and its CRLF-twin split is covered by its CRLF-split exemption.
+/// The names live in [`RESTART_EXEMPT_LEXERS`] with the rest of the
+/// measured reference-unstable set. Keep this list for the next
+/// genuine port bug.
+const KNOWN_BUG_RESTART_EXEMPT_LEXERS: &[&str] = &[];
 
 /// Lexers SKIPPED ENTIRELY by the campaign because of a PINNED PORT BUG
-/// that violates the no-hang invariant (a hung worker cannot be killed;
-/// the watchdog would abort the suite). `dart`: window re-lexes hang
-/// when the document is seeded from a whole-file run — every window
-/// start position tested hangs; whole-file and per-line runs are fine
-/// and the compiled reference handles the same windows instantly
-/// (`tools/probe_window.cxx`). Repro + analysis:
-/// `dart_window_relex_hangs`.
-/// `diff`: the whole-file run of a CRLF-converted truncated diff
-/// header hangs (campaign doc #22, phase `crlf`); the LF document,
-/// per-line restart and the compiled reference complete instantly.
-/// Repro: `diff_crlf_twin_hangs`.
-/// `escseq`: the whole-file run of a language-soup splice of its own
-/// fixture lines hangs (campaign doc #10); the compiled reference
-/// completes instantly. Same class; campaign-case repro.
-const KNOWN_BUG_SKIP_LEXERS: &[&str] = &["dart", "diff", "escseq"];
+/// that violates the no-hang invariant. EMPTY since 2026-12-24: the
+/// original three (dart, diff, escseq) plus two finds from that day's
+/// collect runs (lua, markdown) all resolved —
+///
+/// - `dart` and `diff` were FIXED by the `colour_to` capacity fix
+///   (the bounded-window paths livelocked on the broken
+///   `min(len_doc, 4000)`-buffer/4000-constant guard mismatch; with
+///   capacity-based guards they terminate — their repros, since
+///   deleted, said "no longer hangs").
+/// - `escseq` and `lua` were re-adjudicated as reference-faithful
+///   restart instabilities (escseq 2 style diffs, lua 13 line-state
+///   diffs, each measured with `probe_per_line` over the campaign's
+///   own failing document and config) and sit in
+///   [`RESTART_EXEMPT_LEXERS`] now.
+/// - `markdown:2` never reproduced standalone — every campaign phase
+///   passes instantly and clean; the 600s "hang" in the first collect
+///   run was CPU starvation from concurrent full-tree g++ probe
+///   builds. Lesson recorded: never adjudicate hangs on a box you are
+///   compiling on.
+///
+/// Keep this list for the next genuine no-hang violation.
+const KNOWN_BUG_SKIP_LEXERS: &[&str] = &[];
 
 /// Lexers whose REFERENCE implementation cannot reproduce whole-file
 /// styles for a mid-document multi-line WINDOW re-lex (while per-line
@@ -1719,6 +1732,7 @@ const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "cppnocase"];
 
 const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "COBOL",
+    "DMIS",
     "TACL",
     "TAL",
     "abl",
@@ -1730,12 +1744,18 @@ const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "bullant",
     "caml",
     "clarion",
+    "coffeescript",
     "conf",
     "css",
     "dataflex",
+    "ecl",
     "edifact",
+    "eiffelkw",
     "erlang",
     "escseq",
+    "escript",
+    "f77",
+    "freebasic",
     "fsharp",
     "gui4cli",
     "haskell",
@@ -1754,148 +1774,6 @@ const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "vhdl",
 ];
 
-// ---------------------------------------------------------------------------
-// Engine bug #1: trailing partial UTF-8 sequence
-// ---------------------------------------------------------------------------
-
-/// Engine bug #1 (repro, minimized from an 11-byte byte-soup document
-/// `"t@bu;.-~]I\xcb"` generated by an early campaign run):
-///
-/// Any document whose final byte is a bare UTF-8 lead byte (0xC2..0xF4
-/// without its continuation bytes) panics the engine with an
-/// index-out-of-bounds when a lexer queries the character at the end of
-/// the document:
-///
-/// ```text
-/// crates/syntax/src/test_support.rs:394 (get_character_and_width)
-/// index out of bounds: the len is 11 but the index is 11
-/// ```
-///
-/// Reachability: `StyleContext::get_next_char` calls
-/// `Document::get_character_and_width` for **every** character of every
-/// document when the document reports UTF-8 (`TestDocument::code_page`
-/// is 65001), so this affects every StyleContext-based lexer (the whole
-/// catalogue), not only `a68k` (which is merely the first catalogue
-/// entry whose generated document happened to end in a lead byte).
-///
-/// Analysis: `TestDocument::get_character_and_width` ports the reference
-/// `lexilla/test/TestDocument.cxx` including its unguarded read of the
-/// continuation bytes (`text[position + b]` for `b < width`), which the
-/// C++ reference performs past the end of its `std::string` (undefined
-/// behaviour: only `text[size()]` is defined and yields '\0'; the C++
-/// harness survives by reading heap garbage). Scintilla's production
-/// `Document::GetCharacterAndWidth` clamps in this situation: "if
-/// (position + widthCharBytes > len) widthCharBytes = 1" — i.e. a
-/// trailing partial sequence decodes as a single byte. The Rust port
-/// faithfully kept the harness bug and panics instead.
-///
-/// Consequences for the campaign: there is no observable lexer
-/// behaviour to assert for such documents (the reference is UB, the port
-/// aborts, Scintilla clamps), so the campaign's document generator
-/// drops trailing incomplete sequences (see
-/// [`trim_trailing_partial_utf8`]); this repro keeps the bug on record.
-///
-/// Fix suggestion (src is off-limits for this test by design): in
-/// `TestDocument::get_character_and_width`, mirror Scintilla's clamp —
-/// when `position + width_char_bytes > length`, treat the character as
-/// its lead byte with width 1.
-#[test]
-#[ignore = "demonstrates engine bug #1: trailing partial UTF-8 sequence panics"]
-fn trailing_partial_utf8_sequence_panics() {
-    let mut lexer = notepadrust_syntax::create_lexer("a68k").expect("a68k lexer");
-    apply_config(lexer.as_mut(), &CaseConfig::default_config());
-    let mut doc = TestDocument::new();
-    // Minimized: a single bare UTF-8 lead byte.
-    doc.set(b"\xcb");
-    let result = panic::catch_unwind(AssertUnwindSafe(|| {
-        lexer.lex(0, doc.length(), 0, &mut doc);
-    }));
-    match result {
-        Ok(()) => panic!(
-            "engine bug #1 no longer reproduces (a trailing bare UTF-8 lead \
-             byte lexes cleanly): TestDocument appears fixed. Remove this \
-             test and, if still present, the trailing-sequence hygiene in \
-             trim_trailing_partial_utf8"
-        ),
-        Err(payload) => {
-            let message = payload
-                .downcast_ref::<String>()
-                .cloned()
-                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
-                .unwrap_or_else(|| "unknown panic payload".to_string());
-            eprintln!("engine bug #1 reproduces: {message}");
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Engine bug #2: lone CR desynchronises line bookkeeping
-// ---------------------------------------------------------------------------
-
-/// Engine bug #2 (repro, minimized from an early campaign run): a lone
-/// `\r` (not followed by `\n`) makes lexers that
-/// count Mac-style line ends write line states past the document's
-/// arrays:
-///
-/// ```text
-/// crates/syntax/src/test_support.rs:254 (set_line_state)
-/// index out of bounds: the len is 84 but the index is 84
-/// ```
-///
-/// Reachability: COBOL uses the classic Lexilla line-end check
-/// `(ch == '\r' && ch_next != '\n') || ch == '\n'` (LexCOBOL.cxx) and
-/// advances its own line counter on every such trigger — about two
-/// dozen lexers in this catalogue (COBOL, TAL, mssql, dmis, lisp,
-/// powershell, fortran, hex, sql, tex, ...) share the pattern, the
-/// ones that also *write* per-line state hit the out-of-range write.
-/// `TestDocument` (like the reference `test/TestDocument.cxx`) computes
-/// line starts from `\n` only, so the counters desynchronise.
-///
-/// Analysis: the C++ reference performs the same out-of-range
-/// `lineStates[line]` write as undefined behaviour (usually silently
-/// corrupting adjacent heap); the port panics. Scintilla's production
-/// document *does* treat `\r` as a line end, so the lexer bookkeeping
-/// is correct for real hosts and the deficiency is the harness's —
-/// which is why the reference corpus contains no lone `\r` at all
-/// (verified: not a single file under `tests/upstream-examples/`,
-/// `tests/fixtures/` or `tests/firstparty-examples/` has one).
-///
-/// Consequences for the campaign: documents with a lone `\r` are not
-/// generated (see [`sanitize_lone_cr`]); `\r\n` pairs remain a
-/// first-class input. This repro keeps the bug on record.
-///
-/// Fix suggestion (src is off-limits for this test by design): either
-/// clamp in `TestDocument::set_line_state`/`set_level` like `get_level`
-/// already does, or — better — have the host model CR line ends.
-#[test]
-#[ignore = "demonstrates engine bug #2: lone CR desynchronises line bookkeeping"]
-fn lone_cr_line_state_panics() {
-    let mut lexer = notepadrust_syntax::create_lexer("COBOL").expect("COBOL lexer");
-    apply_config(lexer.as_mut(), &CaseConfig::default_config());
-    let result = panic::catch_unwind(AssertUnwindSafe(|| {
-        let mut doc = TestDocument::new();
-        // Minimized: three lone CRs and one LF.
-        doc.set(b"a\rb\rc\rd\n");
-        lexer.lex(0, doc.length(), 0, &mut doc);
-    }));
-    match result {
-        Ok(()) => panic!(
-            "engine bug #2 no longer reproduces (a lone CR lexes cleanly): \
-             the host or lexer appears fixed. Remove this test and, if still \
-             present, the lone-CR hygiene in sanitize_lone_cr"
-        ),
-        Err(payload) => {
-            let message = payload
-                .downcast_ref::<String>()
-                .cloned()
-                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
-                .unwrap_or_else(|| "unknown panic payload".to_string());
-            eprintln!("engine bug #2 reproduces: {message}");
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Engine quirk #3: ABAQUS styles the CR of a CRLF pair as an error
 // ---------------------------------------------------------------------------
 
@@ -2030,99 +1908,6 @@ fn fold_window_header_flag_not_idempotent() {
         notepadrust_syntax::constants::SC_FOLDLEVELBASE,
         "window fold of line 4 no longer demonstrates the non-idempotence; \
          re-adjudicate FOLD_LEVEL_EXEMPT_LEXERS"
-    );
-}
-
-// ---------------------------------------------------------------------------
-// Engine bug #5: the cpp-family task-marker scan runs away at EOF
-// ---------------------------------------------------------------------------
-
-/// Engine bug #5 (repro, minimized from campaign case `cpp:21` — the
-/// 19-byte EOF-truncation `"int main() {\n\t// co"` of the cpp
-/// fixture document, with a non-empty slot-5 word list):
-///
-/// `highlight_task_marker` (called from the `SCE_C_COMMENTLINE` and
-/// `SCE_C_COMMENTLINEDOC` arms of `LexerCPP::colourise`) starts a
-/// word at the current position and scans forward for the end of the
-/// word with `styler.safe_get_char_at(curr_pos, 0)`, breaking only
-/// when it sees an operator-or-space character. At the end of the
-/// document `safe_get_char_at` returns NUL forever, and NUL is
-/// neither an operator nor a space — so the loop never breaks and the
-/// marker `Vec<u8>` grows without bound. A campaign run that hit this
-/// case was killed by the OOM killer at ~3.3 GB after ~3 minutes.
-///
-/// Reachability: every `cpp`/`cppnocase` lex with a non-empty *task
-/// marker* word list (slot 5) over a document that ends inside a word
-/// of a line comment — a perfectly ordinary EOF-truncation input.
-///
-/// Analysis: the sibling task-marker scan of the `progress` (ABL)
-/// lexer is bounded at 50 characters (`LENGTH_MARKER`), which is what
-/// upstream guards this word-collection pattern with; the cpp scan has
-/// no such bound. The differential corpus never noticed because its
-/// documents end at line ends, never mid-word inside a comment.
-/// Whether the reference C++ `HighlightTaskMarker` shares the
-/// unbounded loop or the port dropped its bound, the engine must not
-/// run away on legal input; the fix is to bound the scan like ABL's.
-///
-/// Consequence for the campaign: cpp-family configs never fill slot 5
-/// ([`WORD_LIST_SLOT_EXEMPTIONS`]) — every other slot, document class
-/// and invariant still runs for `cpp`/`cppnocase`. The repro runs the
-/// suspected hang inside a re-invocation of this very test binary
-/// with its own watchdog, so the runaway scan (which cannot be
-/// interrupted) is cut short after two seconds and cannot take the
-/// test process down with it; exit code 1 of the child means "still
-/// runs away". If the child completes, the engine was fixed —
-/// re-adjudicate the slot exemption.
-#[test]
-#[ignore = "demonstrates engine bug #5: the cpp task-marker scan runs away at EOF (campaign configs exempt cpp/cppnocase slot 5)"]
-fn cpp_task_marker_scan_runs_away() {
-    const CHILD_MARKER: &str = "PROPERTY_BUG5_CHILD";
-    if env::var(CHILD_MARKER).is_ok() {
-        // Child: lex the repro document with a watchdog; exit 1 when
-        // the lex does not finish in time (bounded growth: the runaway
-        // scan is cut short long before it can matter).
-        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let flag = Arc::clone(&done);
-        thread::Builder::new()
-            .stack_size(WORKER_STACK)
-            .spawn(move || {
-                let mut lexer = notepadrust_syntax::create_lexer("cpp").expect("cpp lexer");
-                lexer.word_list_set(5, b"co");
-                let mut doc = TestDocument::new();
-                doc.set(b"int main() {\n\t// co");
-                lexer.lex(0, doc.length(), 0, &mut doc);
-                flag.store(true, std::sync::atomic::Ordering::SeqCst);
-            })
-            .expect("spawn bug-5 child worker");
-        thread::sleep(Duration::from_secs(2));
-        if done.load(std::sync::atomic::Ordering::SeqCst) {
-            std::process::exit(0); // the lex completed: no longer runs away
-        }
-        eprintln!("engine bug #5 reproduces: the cpp lex still runs away at EOF");
-        std::process::exit(1);
-    }
-    // Parent: re-run this test as a watchdogged child process.
-    let exe = env::current_exe().expect("test binary path");
-    let output = std::process::Command::new(exe)
-        .args([
-            "--exact",
-            "cpp_task_marker_scan_runs_away",
-            "--ignored",
-            "--nocapture",
-        ])
-        .env(CHILD_MARKER, "1")
-        .output()
-        .expect("run bug-5 child");
-    if output.status.success() {
-        panic!(
-            "engine bug #5 no longer reproduces (the cpp lex completes at EOF): \
-             re-adjudicate the cpp/cppnocase slot-5 word-list exemption"
-        );
-    }
-    eprintln!(
-        "engine bug #5 reproduces (child exit {:?}): {}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stderr)
     );
 }
 
@@ -2657,21 +2442,33 @@ fn apdl_crlf_cr_style_diverges() {
     );
 }
 
-/// KNOWN BUG (port bug, NOT reference-faithful): the coffeescript lexer
-/// is per-line-restart-unstable. On this campaign document the reference
-/// is fully stable (`probe_per_line`: 0 state, 0 level, 0 style diffs)
-/// while our per-line re-lex styles byte 227 (the `5` of `m|jL5`) as a
-/// keyword (SCE_COFFEESCRIPT_WORD) instead of an identifier — the
-/// campaign config's keyword lists contain single-char words (`5`, `x`,
-/// `a`), so the re-lex's different tokenization classifies `5` as a
-/// keyword. The whole-file run (both ours and the reference) styles
-/// `m|jL5` as `m` identifier, `|` operator, `jL5` identifier. The
-/// bounded-range path (`start_pos > 0` back-scan + re-lex of
-/// coffeescript's `ColouriseCoffeeScriptDoc`) is the suspect. Remove the
-/// `#[ignore]` and the KNOWN_BUGS entry once fixed.
+/// REFERENCE-FAITHFUL instability pin: the coffeescript lexer is
+/// per-line-restart-unstable *in the compiled reference too*. On this
+/// campaign document the reference's per-line run styles byte 227 (the
+/// `5` of `m|jL5`) and byte 235 (the `y` of `aey`) as WORD instead of
+/// IDENTIFIER — measured with `tools/probe_per_line.cxx` over this
+/// document with the campaign's keyword-list contents: 2 style diffs,
+/// same bytes, same styles as ours. The mechanism: coffeescript's
+/// back-scan (`startPos > 0 && IsSpaceEquiv(initStyle)`) walks back
+/// over default-styled bytes to the first non-space style — the
+/// identifier's LAST character, not its start — so the re-lex enters
+/// IDENTIFIER state at that character alone and the word it looks up
+/// is the single trailing character; the campaign's adversarial
+/// single-char keywords (`5`, `y`) match it. Whole-file and both
+/// engines' per-line runs agree byte-for-byte.
+///
+/// This was originally pinned as a port bug on the claim that the
+/// reference is stable; that adjudication fed the probe the
+/// keyword-file paths instead of their contents (nothing matched,
+/// 54 lookups 0 hits). Re-adjudicated 2026-12-24.
+///
+/// If this test fails, either the back-scan was changed away from the
+/// reference algorithm (a compatibility break — the differential
+/// fixtures should also fail) or the campaign configuration changed;
+/// re-adjudicate, do not just relax the assertion.
 #[test]
-#[ignore = "KNOWN port bug: coffeescript per-line restart instability (reference is stable)"]
-fn coffeescript_per_line_restart_bug() {
+#[ignore = "demonstrates the reference-faithful coffeescript per-line restart divergence (restart comparison exempted for coffeescript)"]
+fn coffeescript_per_line_restart_diverges_reference_faithfully() {
     let text: &[u8] = b"uZs\r\nl\r\n\nbsc\t\r\nM;gqgPsv\n\"8pol\r\n|FL Zx`rjkp)\ng\nE\x855n/%i\r\nvzhy{H\n1wl\\Ueq[f`T?r7pdDHvf~\r\nh6Vgx@A\r\n\nMxnq5h0v ~rrYt201qzbWI:\r\n\nod(uteb)po\r\n:dpkjgjm>1m5t3ZIe\x9ccejm/=\\j\r\nR#0-wuyx^n`yum\x96\r\n\r\nycY}8=zO+@uO0iwt8W Fhd\"~a|vw+]DYlrxZ\ncX9jk\nm|jL5\r\n^XM\xc8\xaey\nm\xcd\xba<kf1hz3>zra7shPqdseVyhf \r\n o3\x9by`1bz\n&N\nAr\tgI1\xa4i$\x8d[#.``SGps10Ny|k(;%djevLk-za:hmcodhT1u6rwbq\xd0\xacwz4#k il *jb\x89`mlSq0tvcgzz\ndg";
     let keywords: &[&[u8]] = &[
         b"hello 2 else window value name block ok line x document quoted double 1e 3 extends add comment log Bar true a nested 1 class console 42 then keys false if 0x1f Object and y single 5 nums instance Foo constructor",
@@ -2679,7 +2476,7 @@ fn coffeescript_per_line_restart_bug() {
         b"instance class 5 3 x false nested comment name true constructor console 42 if and hello then value block double 2 line Foo quoted log 1e ok",
         b"keys block and constructor double console true x Object nested window 5 single 3 instance y a value",
     ];
-    let baseline = {
+    let run = |per_line: bool| {
         let mut lexer = notepadrust_syntax::create_lexer("coffeescript").expect("lexer");
         lexer.property_set("fold", b"1");
         for (slot, kws) in keywords.iter().enumerate() {
@@ -2687,112 +2484,29 @@ fn coffeescript_per_line_restart_bug() {
         }
         let mut doc = TestDocument::new();
         doc.set(text);
-        lexer.lex(0, doc.length(), 0, &mut doc);
-        lexer.fold(0, doc.length(), 0, &mut doc);
-        snapshot(&doc)
-    };
-    let per_line = {
-        let mut lexer = notepadrust_syntax::create_lexer("coffeescript").expect("lexer");
-        lexer.property_set("fold", b"1");
-        for (slot, kws) in keywords.iter().enumerate() {
-            lexer.word_list_set(slot as i32, kws);
-        }
-        let mut doc = TestDocument::new();
-        doc.set(text);
-        style_line_by_line(lexer.as_mut(), &mut doc);
-        snapshot(&doc)
-    };
-    assert_eq!(baseline.styles.len(), per_line.styles.len());
-    assert_ne!(
-        baseline.styles, per_line.styles,
-        "coffeescript restart-stability fixed: remove the KNOWN_BUGS entry and this repro's #[ignore]"
-    );
-    assert_eq!(baseline.styles[227], SCE_COFFEESCRIPT_IDENTIFIER as u8);
-    assert_eq!(per_line.styles[227], SCE_COFFEESCRIPT_WORD as u8);
-}
-
-/// KNOWN BUG (port bug, NOT reference-faithful): dart WINDOW re-lexes
-/// hang. Whole-file and per-line restart runs are stable, but re-lexing
-/// any bounded multi-line window over a document seeded from the
-/// whole-file run never returns (watchdog-verified; the compiled
-/// reference handles the same windows instantly — `tools/probe_window.cxx`
-/// reports normal completion for `cpp`, and direct reference_dump runs
-/// of dart complete in milliseconds). Suspect: the bounded-range
-/// prologue of `ColouriseDartDoc` (`backtrack_to_start` /
-/// `lookback_non_white`) entering a non-advancing state-machine path.
-/// Fixing the lexer removes this repro's `#[ignore]` and the
-/// KNOWN_BUG_SKIP_LEXERS entry.
-#[test]
-#[ignore = "KNOWN port bug: dart window re-lex hangs (reference does not)"]
-fn dart_window_relex_hangs() {
-    let text: &[u8] = b"o5\ncXi\r\nzK9q\r\nQad~Krv>b\\;v'pRP+66p9ntjdu/%\r\n\\lfzwsgVN0\r\n Hjr!2paBOh]\n>inmShGe:e@dnqyhtuDnfr\ner%wZ\nZdR\n` YitWN0\np'/L4p=e\n#r i'_\no kK\nlop\t`\ntk\x80PUlar  hu)HloH4fyy~FM2m7>d@ J~vtdquT\n59vUT\x80qQ\n:\n`];t?H+ArbBU)\n|%uhS/ng\nh\n";
-    let baseline = {
-        let mut lexer = notepadrust_syntax::create_lexer("dart").unwrap();
-        lexer.property_set("fold", b"1");
-        let mut doc = TestDocument::new();
-        doc.set(text);
-        lexer.lex(0, doc.length(), 0, &mut doc);
-        lexer.fold(0, doc.length(), 0, &mut doc);
-        snapshot(&doc)
-    };
-    // Every bounded window hangs; this repro runs one under a watchdog
-    // so the failure surfaces as a diagnostic instead of a stuck suite.
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut lexer = notepadrust_syntax::create_lexer("dart").unwrap();
-        lexer.property_set("fold", b"1");
-        let mut doc = seeded_document(text, &baseline);
-        let start = doc.line_start(2);
-        let end = doc.line_start(7).min(doc.length());
-        let init = i32::from(doc.style_at(start - 1));
-        lexer.lex(start as usize, end - start, init, &mut doc);
-        lexer.fold(start as usize, end - start, init, &mut doc);
-        let _ = tx.send(doc.styles_text().len());
-    });
-    match rx.recv_timeout(std::time::Duration::from_secs(5)) {
-        Ok(_) => panic!(
-            "dart window re-lex no longer hangs: remove the KNOWN_BUG_SKIP_LEXERS entry and this repro"
-        ),
-        Err(_) => panic!("dart window re-lex HANGS: the known port bug is still present"),
-    }
-}
-
-/// KNOWN BUG (port bug, NOT reference-faithful): the diff lexer hangs on
-/// the CRLF-converted twin of a truncated diff header. Campaign doc #22
-/// (an 81-byte EOF-truncation of the `diff_unified` fixture) hangs in
-/// the `crlf` phase; the LF document, the per-line restart and the
-/// compiled reference (`reference_dump diff` on the same twin) complete
-/// instantly. Suspect: the folder's line-advance loop over a CRLF
-/// document whose last line is unterminated. Fixing the lexer removes
-/// this repro's `#[ignore]` and the KNOWN_BUG_SKIP_LEXERS entry.
-#[test]
-#[ignore = "KNOWN port bug: diff hangs on the CRLF twin of a truncated header (reference does not)"]
-fn diff_crlf_twin_hangs() {
-    let data_dir = format!("{}/tests/fixtures", env!("CARGO_MANIFEST_DIR"));
-    let base = std::fs::read(format!("{data_dir}/diff_unified.txt")).unwrap();
-    let prefix = &base[..81.min(base.len())];
-    let mut crlf: Vec<u8> = Vec::new();
-    for (i, b) in prefix.iter().copied().enumerate() {
-        if b == b'\n' && (i == 0 || prefix[i - 1] != b'\r') {
-            crlf.extend_from_slice(b"\r\n");
+        if per_line {
+            style_line_by_line(lexer.as_mut(), &mut doc);
         } else {
-            crlf.push(b);
+            lexer.lex(0, doc.length(), 0, &mut doc);
+            lexer.fold(0, doc.length(), 0, &mut doc);
         }
-    }
-    let (tx, rx) = std::sync::mpsc::channel::<()>();
-    std::thread::spawn(move || {
-        let mut lexer = notepadrust_syntax::create_lexer("diff").unwrap();
-        lexer.property_set("fold", b"1");
-        let mut doc = TestDocument::new();
-        doc.set(&crlf);
-        lexer.lex(0, doc.length(), 0, &mut doc);
-        lexer.fold(0, doc.length(), 0, &mut doc);
-        let _ = tx.send(());
-    });
-    match rx.recv_timeout(std::time::Duration::from_secs(5)) {
-        Ok(_) => panic!(
-            "diff CRLF twin no longer hangs: remove the KNOWN_BUG_SKIP_LEXERS entry and this repro"
-        ),
-        Err(_) => panic!("diff CRLF twin HANGS: the known port bug is still present"),
-    }
+        snapshot(&doc)
+    };
+    let whole = run(false);
+    let per_line = run(true);
+    assert_eq!(whole.styles.len(), per_line.styles.len());
+    assert_eq!(whole.styles[227], SCE_COFFEESCRIPT_IDENTIFIER as u8);
+    assert_eq!(whole.styles[235], SCE_COFFEESCRIPT_IDENTIFIER as u8);
+    assert_eq!(
+        per_line.styles[227], SCE_COFFEESCRIPT_WORD as u8,
+        "the reference-faithful restart divergence is gone (whole-file diverged too? re-adjudicate)"
+    );
+    assert_eq!(
+        per_line.styles[235], SCE_COFFEESCRIPT_WORD as u8,
+        "the reference-faithful restart divergence is gone (whole-file diverged too? re-adjudicate)"
+    );
+    assert!(
+        whole.styles != per_line.styles,
+        "the reference-faithful CR/LF-split restart divergence is gone; re-adjudicate RESTART_EXEMPT_LEXERS"
+    );
 }

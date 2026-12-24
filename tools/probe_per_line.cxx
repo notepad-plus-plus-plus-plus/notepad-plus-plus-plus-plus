@@ -21,8 +21,8 @@
 #include "Lexilla.h"
 #include "TestDocument.h"
 
-static void apply_config(ILexer5 *plexer, char **argv, int &i) {
-        for (int wl = 0; wl < 4; wl++) {
+static void apply_config(ILexer5 *plexer, char **argv, int &i, int nwl) {
+        for (int wl = 0; wl < nwl; wl++) {
                 if (strcmp(argv[i], "-") != 0) {
                         plexer->WordListSet(wl, argv[i]);
                 }
@@ -45,11 +45,13 @@ static void apply_config(ILexer5 *plexer, char **argv, int &i) {
 }
 
 int main(int argc, char *argv[]) {
-        if (argc != 8) {
-                fprintf(stderr, "usage: %s <lexer> <kw0> <kw1> <kw2> <kw3> <props> <text-file>\n", argv[0]);
+        // <lexer> <kw0>..<kwN> (or '-') <props> <text-file>
+        if (argc < 5) {
+                fprintf(stderr, "usage: %s <lexer> <kw0>..<kwN|-> <props> <text-file>\n", argv[0]);
                 return 1;
         }
-        std::ifstream f(argv[7], std::ios::binary);
+        const int nwl = argc - 4;
+        std::ifstream f(argv[argc - 1], std::ios::binary);
         std::stringstream ss;
         ss << f.rdbuf();
         const std::string text = ss.str();
@@ -58,7 +60,7 @@ int main(int argc, char *argv[]) {
         ILexer5 *whole = CreateLexer(argv[1]);
         {
                 int i = 2;
-                apply_config(whole, argv, i);
+                apply_config(whole, argv, i, nwl);
         }
         TestDocument docWhole;
         docWhole.Set(text);
@@ -70,7 +72,7 @@ int main(int argc, char *argv[]) {
         ILexer5 *perLine = CreateLexer(argv[1]);
         {
                 int i = 2;
-                apply_config(perLine, argv, i);
+                apply_config(perLine, argv, i, nwl);
         }
         perLine->PropertySet("fold", "1");
         TestDocument docLines;

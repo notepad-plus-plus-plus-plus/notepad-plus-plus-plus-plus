@@ -286,23 +286,45 @@ Lexilla 5.6.0; probe tools committed under `tools/`):
   window comparisons are skipped for exactly the measured set; the
   runs themselves (no-panic, no-hang, determinism) still execute.
 
-The campaign's convergence state — the port bugs it found and pinned
-with repros (the tracked follow-ups; each entry names its repro in
-`tests/property_engine.rs`):
+The campaign's convergence state (2026-12-24, after the first
+collect run and the re-adjudication):
 
-- Restart-unstable where the reference is stable (7): `coffeescript`
-  (identifier-vs-keyword at a restart boundary; per-case repro),
-  `DMIS`, `ecl`, `eiffelkw`, `escript`, `f77`, `fortran`
-  (campaign-case repros).
-- Bounded-range hangs where the reference is instant (3): `dart`
-  (every window re-lex seeded from a whole-file run), `diff` (the
-  CRLF twin of a truncated diff header), `escseq` (a soup splice of
-  its own fixture lines).
+- **Restart pins: none.** The entire original restart list
+  (`coffeescript`, `DMIS`, `ecl`, `eiffelkw`, `escript`, `f77`,
+  `fortran`) plus `freebasic` (a find that surfaced once the earlier
+  failures were fixed) were re-adjudicated as reference-faithful:
+  re-measured with `probe_per_line` over each campaign case's own
+  failing document and the campaign's own keyword-list contents, the
+  compiled reference diverges on every one (2/6/1/4/1/254/69 diffs
+  respectively; coffeescript's two style diffs are byte-identical to
+  ours). The original "reference is stable" classifications had fed
+  the probe keyword-file PATHS instead of contents — nothing matched,
+  the reference trivially agreed with itself. All of them now sit in
+  the measured reference-unstable sets; fortran's restart checks pass
+  in our port and its CRLF twin stays covered by the CRLF-split list.
+- **Engine fix:** `LexAccessor::colour_to` panicked on documents
+  shorter than its buffer (the buffer is allocated
+  `min(len_doc, 4000)` but the guards tested the 4000 constant) when
+  a styled segment crossed the document end — the reference's NDEBUG
+  virtual-end styling (repro: `edifact:14`, an 8-byte truncated `UNA`
+  header). The guards now test the buffer's actual capacity and the
+  test host clamps `set_style_for`/`set_styles` to the document end.
+- **Hangs: none.** The original three (`dart`'s window re-lexes, the
+  `diff` CRLF twin, `escseq`'s soup splice) were all FIXED by the
+  `colour_to` capacity fix above — the bounded-window paths had
+  livelocked on the same buffer/guard mismatch that panicked. `escseq`
+  and `lua` (a find from the 2026-12-24 collect run) were re-adjudicated
+  as reference-faithful restart instabilities (2 style / 13 line-state
+  diffs against the reference) and joined the measured exemption sets.
+  `markdown:2` never reproduced standalone — every campaign phase
+  passes instantly and clean; its 600-second "hang" in the first
+  collect run was CPU starvation from concurrent full-tree g++ probe
+  builds (lesson: never adjudicate hangs on a box you are compiling
+  on).
 
-These ten are the campaign's open convergence targets: the campaign
-test is `#[ignore]`d while they exist (CONVERGENCE IN PROGRESS), and
-each fix removes its list entry until the campaign runs unignored and
-green over all 139 lexers.
+Every original convergence target is resolved: zero pinned port bugs
+remain. The campaign's open state is now only what the unignored run
+itself reports.
 
 ## Test-pair discipline
 
