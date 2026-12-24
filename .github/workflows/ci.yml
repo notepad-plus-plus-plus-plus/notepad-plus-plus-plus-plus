@@ -348,7 +348,11 @@ jobs:
           choco install nsis -y --no-progress
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "PATH=C:\Program Files (x86)\NSIS" | Add-Content -Path $env:GITHUB_ENV
-          makensis /VERSION
+          # The bare makensis call races the Chocolatey shim when both
+          # the nsis and nsis.install packages claim the executable;
+          # the install directory itself is stable, and GITHUB_ENV
+          # carries it into the packaging steps that follow.
+          & "C:\Program Files (x86)\NSIS\makensis.exe" /VERSION
 
       - name: Build the Windows installer
         shell: pwsh
@@ -633,7 +637,11 @@ jobs:
           choco install nsis -y --no-progress
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "PATH=C:\Program Files (x86)\NSIS" | Add-Content -Path $env:GITHUB_ENV
-          makensis /VERSION
+          # The bare makensis call races the Chocolatey shim when both
+          # the nsis and nsis.install packages claim the executable;
+          # the install directory itself is stable, and GITHUB_ENV
+          # carries it into the packaging steps that follow.
+          & "C:\Program Files (x86)\NSIS\makensis.exe" /VERSION
 
       - name: Build the Windows installer
         shell: pwsh
