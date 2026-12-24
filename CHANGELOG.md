@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.7.2] — 2026-12-24
+
+- **fortran fold stability fix (campaign pins 29/31/32).** The
+  `FoldFortranDoc` port reset `prev_word` at every line end but not
+  `is_prev_line` — the reference resets both (`strcpy(prevWord, "");
+  isPrevLine = false;`). A per-line restart's fold walks from the
+  rewound line with the flag set; without the reset it stays set, so
+  the `else if` / `else where` / `case` / `default` constructs'
+  `levelCurrent--` (guarded by `!isPrevLine`) never fired and the
+  line kept its pre-adjustment level (repro: EOF-truncations ending
+  on `else if` — whole 0x400 vs per-line 0x401 while the compiled
+  reference is stable). Whole-file walks start with the flag clear,
+  so the differential battery is byte-unchanged; the three KNOWN_BUGS
+  entries and their repro are removed.
+- Probe repair: `tools/probe_per_line.cxx` lost its `props_has_fold`
+  helper in the 0.7.1 merge union — the file did not compile; restored
+  verbatim from the pre-merge lineage.
+
 ## [0.7.1] — 2026-12-24
 
 Roadmap Phase 4 convergence (merged from two parallel batches): the

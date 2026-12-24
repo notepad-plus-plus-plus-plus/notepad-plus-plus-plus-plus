@@ -21,6 +21,10 @@
 #include "Lexilla.h"
 #include "TestDocument.h"
 
+static bool props_has_fold(const char *arg) {
+	return arg && strstr(arg, "fold=");
+}
+
 static void apply_config(ILexer5 *plexer, char **argv, int &i, int nwl) {
         for (int wl = 0; wl < nwl; wl++) {
                 if (strcmp(argv[i], "-") != 0) {

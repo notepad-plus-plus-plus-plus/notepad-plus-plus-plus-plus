@@ -386,6 +386,17 @@ Every original convergence target is resolved: zero pinned port bugs
 remain. The campaign's open state is now only what the unignored run
 itself reports.
 
+**0.7.2 (2026-12-24): the surfaced fortran fold pin is FIXED.**
+`FoldFortranDoc`'s port reset `prev_word` at each line end but not
+`is_prev_line` (the reference resets both), so a per-line restart's
+rewound walk never re-armed the `else if`/`else where`/`case`/
+`default` level adjustment (campaign fortran:29/31/32 — EOF
+truncations ending on such a construct; whole 0x400 vs per-line
+0x401, reference stable). One-line fix; whole-file walks were
+correct all along, so the differential battery is unchanged. The
+dart/diff/escseq-era `KNOWN_BUGS` entries are gone; raku:8 remains
+the single pinned port bug (order-dependent, shared-state lead).
+
 ## Test-pair discipline
 
 Every row that activates refined-mode behaviour ships with:

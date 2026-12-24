@@ -1595,19 +1595,6 @@ const KNOWN_BUGS: &[(&str, usize)] = &[
     // shared state in the raku/word-list path. The campaign skips this
     // case; `known_engine_bugs` re-runs it and expects the failure.
     ("raku", 8),
-    // fortran: docs #29, #31, #32 — EOF-truncations of the fixture
-    // base (cut mid-string / mid-construct) where the whole-file run
-    // and the per-line restart protocol disagree on the LAST line's
-    // fold level (e.g. #29: whole 0x400 vs per-line 0x401) while the
-    // compiled reference is stable on all three (`probe_per_line`
-    // with the campaign's word lists: 0 state/level/style diffs each).
-    // Surfaced when the 0.7.1 re-adjudication un-pinned fortran's
-    // restart comparisons; the folder's last-line handling is the
-    // suspect (the reference's `FoldFortranDoc` vs our port). Repro:
-    // `fortran_per_line_restart_bug` below, same skip/re-run contract.
-    ("fortran", 29),
-    ("fortran", 31),
-    ("fortran", 32),
 ];
 
 /// Lexers exempt from the CRLF protocol (C): their reference-faithful
@@ -2392,8 +2379,21 @@ fn campaign(master: u64, mult: usize, progress: &Arc<Mutex<String>>) -> CaseCoun
     counters
 }
 
+/// The convergence milestone (2026-12-24, 0.7.2): this campaign runs
+/// UN-IGNORED and green — 5003 cases over all 139 lexers, every
+/// invariant check executed, zero violations, ~4 s in a debug build —
+/// a permanent regression wall for the incremental-stability
+/// guarantees. The port bugs found on the way are either FIXED
+/// (edifact truncated-UNA styling, x12 negative-length styling, the
+/// nncrontab switch-continue desynchronisation, the lot fold-span
+/// rewind, the fortran is_prev_line fold flag) or PINNED with repros
+/// (raku:8 restart — see KNOWN_BUGS, re-verified by
+/// `known_engine_bugs`); every exemption is probe-measured against
+/// the compiled reference with the campaign's own configuration.
+/// Manual tools: PROPERTY_CASE=<lexer>:<doc> re-runs any case,
+/// PROPERTY_COLLECT=1 enumerates violations, PROPERTY_LEXER_RANGE=
+/// <from>:<to> bisects (watchdog: PROPERTY_TIMEOUT_SECS).
 #[test]
-#[ignore = "CONVERGED (2026-12-24): the full deterministic campaign runs green — 4896 cases over all 139 lexers, every invariant check executed, zero violations (PROPERTY_COLLECT=1 re-verifies). The port bugs found on the way are either FIXED (edifact truncated-UNA styling, x12 negative-length styling, the nncrontab switch-continue desynchronisation, the lot fold-span rewind) or PINNED with repros (coffeescript/raku restart, dart/diff/escseq hangs — see KNOWN_BUGS/KNOWN_BUG_SKIP_LEXERS, re-verified by `known_engine_bugs`); every exemption is probe-measured against the compiled reference with the campaign's own configuration. Run manually: cargo test --test property_engine (watchdog: PROPERTY_TIMEOUT_SECS); PROPERTY_CASE=<lexer>:<doc> re-runs any case, PROPERTY_COLLECT=1 enumerates violations, PROPERTY_LEXER_RANGE=<from>:<to> bisects."]
 fn property_engine_campaign() {
     let master = env::var("PROPERTY_SEED")
         .map(|v| parse_seed(&v))
@@ -2720,53 +2720,6 @@ fn raku_per_line_restart_bug() {
                 .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
                 .unwrap_or_else(|| "unknown panic payload".to_string());
             panic!("raku:8 panicked instead of diverging: {msg}");
-        }
-    }
-}
-
-/// KNOWN BUG (port bug, NOT reference-faithful): the fortran folder's
-/// per-line restart diverges from its whole-file run on campaign doc
-/// #29 (an EOF-truncation cut mid-string): the last line's fold level
-/// comes out one level deeper per-line than whole-file, while the
-/// compiled reference reproduces its whole-file levels exactly
-/// (`probe_per_line` with the campaign's word lists: 0 state, 0
-/// level, 0 style diffs). Pin and repro mirror
-/// `raku_per_line_restart_bug`; remove both when the folder is fixed.
-#[test]
-#[ignore = "KNOWN port bug: fortran per-line restart instability (reference is stable)"]
-fn fortran_per_line_restart_bug() {
-    let corpus = Corpus::load();
-    let catalogue = notepadrust_syntax::catalogue();
-    let li = (0..catalogue.count())
-        .find(|&i| catalogue.name(i) == "fortran")
-        .expect("fortran in catalogue");
-    for doc_index in [29, 31, 32] {
-        let result = panic::catch_unwind(AssertUnwindSafe(|| {
-            execute_case(
-                &corpus,
-                catalogue,
-                li,
-                doc_index,
-                DEFAULT_MASTER_SEED,
-                1,
-                true,
-                None,
-                &mut CaseCounters::default(),
-            )
-        }));
-        match result {
-            Ok(Ok(())) => panic!(
-                "fortran restart-stability fixed: remove the KNOWN_BUGS entries and this repro's #[ignore]"
-            ),
-            Ok(Err(_recipe)) => {}
-            Err(payload) => {
-                let msg = payload
-                    .downcast_ref::<String>()
-                    .cloned()
-                    .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
-                    .unwrap_or_else(|| "unknown panic payload".to_string());
-                panic!("fortran:{doc_index} panicked instead of diverging: {msg}");
-            }
         }
     }
 }

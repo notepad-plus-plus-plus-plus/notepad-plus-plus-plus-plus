@@ -667,7 +667,7 @@ impl LexerFortran {
         let end_pos = start_pos_in as isize + length;
         let mut visible_chars = 0isize;
         let mut line_current = styler.get_line(start_pos_in as isize);
-        let (start_pos, is_prev_line) = if line_current > 0 {
+        let (start_pos, mut is_prev_line) = if line_current > 0 {
             line_current -= 1;
             (styler.line_start(line_current), true)
         } else {
@@ -971,6 +971,12 @@ impl LexerFortran {
                 level_delta_next = 0;
                 visible_chars = 0;
                 prev_word = [0u8; 32];
+                // `isPrevLine = false` — the flag only describes the
+                // first walked line of a rewound fold call; every
+                // completed line end clears it (without this, a per-line
+                // restart's rewound walk never re-arms the else/case
+                // level adjustment — campaign fortran:29/31/32).
+                is_prev_line = false;
 
                 if fold_comment {
                     Self::step_comment_line(
