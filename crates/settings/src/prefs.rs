@@ -370,7 +370,9 @@ pub enum Theme {
     OledBlack,
     /// The light Windows desktop scheme.
     Fluent,
-    /// The warm dark studio scheme.
+    /// The retired warm dark studio scheme; the setting still parses so
+    /// an existing preference never fails, and the application wears
+    /// OLED Black instead.
     Spatial,
     /// The airy light scheme with soft indigo accents.
     Glass,
