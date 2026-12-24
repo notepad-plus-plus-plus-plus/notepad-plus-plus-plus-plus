@@ -19,6 +19,7 @@ use std::time::{Duration, SystemTime};
 use chrono::{DateTime, Local};
 
 use gpui_kit::{
+    assets::IconName,
     component::button::{Button, ButtonVariants},
     component::checkbox::Checkbox,
     component::input::{
@@ -3747,15 +3748,61 @@ impl AppShell {
             .collect()
     }
 
-    /// The window title, including the active file name and the modified
-    /// marker.
-    fn title(&self) -> SharedString {
-        let name = self.tab().display_name();
-        if self.tab().modified {
-            format!("{name} • — {APP_NAME}").into()
-        } else {
-            format!("{name} — {APP_NAME}").into()
-        }
+    /// The branded title-bar row: the mark, the product name, the active
+    /// document and its folder, and the Unsaved chip — the reference's
+    /// title-bar branding — beside the platform caption buttons.
+    fn title_bar_content(&self, cx: &Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let tab = self.tab();
+        let name = tab.display_name();
+        let folder = tab
+            .document
+            .as_ref()
+            .and_then(|document| document.path.parent())
+            .map(|parent| parent.display().to_string());
+        let modified = tab.modified;
+
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .text_size(px(13.))
+            .child(
+                // The mark: a rounded accent tile with the product
+                // initial, standing in for the prototype's logo asset.
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(18.))
+                    .rounded(px(4.))
+                    .bg(theme.accent)
+                    .text_color(theme.accent_foreground)
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .child("N"),
+            )
+            .child(div().font_weight(FontWeight::MEDIUM).child(APP_NAME))
+            .child(div().text_color(theme.muted_foreground).child("—"))
+            .child(div().font_weight(FontWeight::MEDIUM).child(name))
+            .children(folder.map(|folder| {
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child(format!("• {folder}"))
+                    .into_any_element()
+            }))
+            .children(modified.then(|| {
+                div()
+                    .px(px(6.))
+                    .py(px(1.))
+                    .rounded(px(4.))
+                    .text_size(px(11.))
+                    .bg(theme.accent)
+                    .text_color(theme.accent_foreground)
+                    .child("Unsaved")
+                    .into_any_element()
+            }))
     }
 
     /// Switches to the tab at `index`, focusing its editor.
@@ -11897,6 +11944,312 @@ impl AppShell {
         StatusBar::new().left(left).right(right)
     }
 
+    /// The toolbar row under the menu bar: the reference's
+    /// file/clipboard/search/zoom strip. Every control runs what its
+    /// menu entry runs — shell operations call the shell methods
+    /// directly, editor operations dispatch the editor's own actions so
+    /// the focused editor handles them exactly like the keystrokes do.
+    fn toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let zoom = self.zoom_percent();
+
+        let group = |buttons: Vec<AnyElement>| -> AnyElement {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .children(buttons)
+                .into_any_element()
+        };
+        let separator = || {
+            div()
+                .h(px(16.))
+                .w(px(1.))
+                .mx_1()
+                .flex_none()
+                .bg(theme.border)
+                .into_any_element()
+        };
+
+        let file_buttons = vec![
+            Button::new("tb-new")
+                .ghost()
+                .compact()
+                .icon(IconName::FilePlus)
+                .tooltip("New")
+                .on_click(cx.listener(|this, _, window, cx| this.new_file(window, cx)))
+                .into_any_element(),
+            Button::new("tb-open")
+                .ghost()
+                .compact()
+                .icon(IconName::FolderOpen)
+                .tooltip("Open")
+                .on_click(cx.listener(|this, _, window, cx| this.open_via_dialog(window, cx)))
+                .into_any_element(),
+            Button::new("tb-save")
+                .ghost()
+                .compact()
+                .icon(IconName::Save)
+                .tooltip("Save")
+                .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))
+                .into_any_element(),
+            Button::new("tb-save-all")
+                .ghost()
+                .compact()
+                .icon(IconName::SaveAll)
+                .tooltip("Save All")
+                .on_click(cx.listener(|this, _, window, cx| this.save_all(window, cx)))
+                .into_any_element(),
+        ];
+
+        let editor_buttons = vec![
+            Button::new("tb-undo")
+                .ghost()
+                .compact()
+                .icon(IconName::Undo2)
+                .tooltip("Undo")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(Undo), cx);
+                }))
+                .into_any_element(),
+            Button::new("tb-redo")
+                .ghost()
+                .compact()
+                .icon(IconName::Redo2)
+                .tooltip("Redo")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(Redo), cx);
+                }))
+                .into_any_element(),
+            Button::new("tb-cut")
+                .ghost()
+                .compact()
+                .icon(IconName::Scissors)
+                .tooltip("Cut")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(Cut), cx);
+                }))
+                .into_any_element(),
+            Button::new("tb-copy")
+                .ghost()
+                .compact()
+                .icon(IconName::Copy)
+                .tooltip("Copy")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(Copy), cx);
+                }))
+                .into_any_element(),
+            Button::new("tb-paste")
+                .ghost()
+                .compact()
+                .icon(IconName::Clipboard)
+                .tooltip("Paste")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(Paste), cx);
+                }))
+                .into_any_element(),
+            Button::new("tb-find")
+                .ghost()
+                .compact()
+                .icon(IconName::Search)
+                .tooltip("Find")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(Search), cx);
+                }))
+                .into_any_element(),
+            Button::new("tb-replace")
+                .ghost()
+                .compact()
+                .icon(IconName::Replace)
+                .tooltip("Replace")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(Replace), cx);
+                }))
+                .into_any_element(),
+        ];
+
+        let zoom_buttons = vec![
+            Button::new("tb-zoom-out")
+                .ghost()
+                .compact()
+                .icon(IconName::ZoomOut)
+                .tooltip("Zoom Out")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(ZoomOut), cx);
+                }))
+                .into_any_element(),
+            div()
+                .min_w(px(40.))
+                .flex()
+                .justify_center()
+                .text_size(px(12.))
+                .text_color(theme.muted_foreground)
+                .child(format!("{zoom}%"))
+                .into_any_element(),
+            Button::new("tb-zoom-in")
+                .ghost()
+                .compact()
+                .icon(IconName::ZoomIn)
+                .tooltip("Zoom In")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(ZoomIn), cx);
+                }))
+                .into_any_element(),
+            Button::new("tb-zoom-reset")
+                .ghost()
+                .compact()
+                .icon(IconName::ALargeSmall)
+                .tooltip("Reset Zoom")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(ZoomReset), cx);
+                }))
+                .into_any_element(),
+        ];
+
+        // The reference's right-hand search chip: the visual affordance
+        // for the editor's find bar, with the binding spelled out like
+        // the prototype does.
+        let search_chip = div()
+            .id("tb-search-chip")
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .px_2()
+            .py(px(4.))
+            .rounded_sm()
+            .text_size(px(12.))
+            .text_color(theme.muted_foreground)
+            .bg(theme.secondary)
+            .hover(|style| style.text_color(theme.foreground))
+            .on_click(cx.listener(|_this, _, window, cx| {
+                window.dispatch_action(Box::new(Search), cx);
+            }))
+            .child(IconName::Search)
+            .child("Search")
+            .child(div().text_color(theme.muted_foreground).child("Ctrl+F"));
+
+        let layout_buttons = vec![
+            Button::new("tb-split")
+                .ghost()
+                .compact()
+                .icon(IconName::Columns2)
+                .tooltip("Clone to Other View")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(CloneToOtherView), cx);
+                }))
+                .into_any_element(),
+            Button::new("tb-document-map")
+                .ghost()
+                .compact()
+                .icon(IconName::PanelRight)
+                .tooltip("Document Map")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(ToggleDocumentMap), cx);
+                }))
+                .into_any_element(),
+            Button::new("tb-sidebar")
+                .ghost()
+                .compact()
+                .icon(IconName::PanelLeft)
+                .tooltip("Sidebar")
+                .on_click(cx.listener(|_this, _, window, cx| {
+                    window.dispatch_action(Box::new(ToggleSidebar), cx);
+                }))
+                .into_any_element(),
+        ];
+
+        div()
+            .id("toolbar")
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .px_2()
+            .py(px(3.))
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(group(file_buttons))
+            .child(separator())
+            .child(group(editor_buttons))
+            .child(separator())
+            .child(group(zoom_buttons))
+            .child(div().flex_1())
+            .child(search_chip)
+            .child(group(layout_buttons))
+    }
+
+    /// The activity rail, the reference's leftmost icon column: the
+    /// three sidebar panels switch from here, the entry highlights
+    /// while its panel is on screen, and clicking the highlighted one
+    /// hides the sidebar. The bottom entry opens Preferences.
+    fn activity_rail(&self, cx: &Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+
+        let entries: Vec<AnyElement> = SidebarPanel::ALL
+            .iter()
+            .map(|candidate| {
+                let active = self.sidebar_visible && *candidate == self.sidebar_panel;
+                let icon = match candidate {
+                    SidebarPanel::Explorer => IconName::Folder,
+                    SidebarPanel::Documents => IconName::FileText,
+                    SidebarPanel::Bookmarks => IconName::Bookmark,
+                };
+                Button::new(format!("rail-{candidate:?}"))
+                    .ghost()
+                    .compact()
+                    .icon(icon)
+                    .tooltip(candidate.label())
+                    .selected(active)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.sidebar_visible && this.sidebar_panel == *candidate {
+                            this.sidebar_visible = false;
+                            cx.notify();
+                        } else {
+                            this.show_sidebar_panel(*candidate, cx);
+                        }
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+
+        div()
+            .id("activity-rail")
+            .w(px(44.))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(4.))
+            .px(px(4.))
+            .py_2()
+            .border_r_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .children(entries)
+            .child(div().flex_1())
+            .child(
+                Button::new("rail-preferences")
+                    .ghost()
+                    .compact()
+                    .icon(IconName::Settings)
+                    .tooltip("Preferences")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_preferences(window, cx);
+                    })),
+            )
+            .child(
+                Button::new("rail-about")
+                    .ghost()
+                    .compact()
+                    .icon(IconName::Info)
+                    .tooltip("About")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_about_dialog(window, cx);
+                    })),
+            )
+    }
+
     /// The in-window path prompt, rendered above everything when open.
     fn dialog_overlay(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
         let kind = self.dialog?;
@@ -13708,6 +14061,9 @@ impl Render for AppShell {
             }
         } else {
             let mut side_panels = Vec::new();
+            // The activity rail leads the middle row: the panel
+            // switcher lives leftmost, exactly like the reference.
+            side_panels.push(self.activity_rail(cx).into_any_element());
             side_panels.extend(self.sidebar(cx));
             side_panels.extend(self.function_list_panel(cx));
             let mut bottom = vec![self.status_bar(cx).into_any_element()];
@@ -13717,6 +14073,7 @@ impl Render for AppShell {
             Chrome {
                 top: vec![
                     self.menu_bar().into_any_element(),
+                    self.toolbar(cx).into_any_element(),
                     self.tab_strip(cx).into_any_element(),
                 ],
                 side_panels,
@@ -13730,8 +14087,6 @@ impl Render for AppShell {
         if self.function_list_visible && self.function_list_tab != self.active {
             self.refresh_function_list(cx);
         }
-        let title = self.title();
-
         div()
             .key_context("Main")
             .on_action(cx.listener(|this, _: &NewFile, window, cx| this.new_file(window, cx)))
@@ -14372,16 +14727,7 @@ impl Render for AppShell {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(
-                TitleBar::new().child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .px_2()
-                        .text_size(px(13.))
-                        .child(title),
-                ),
-            )
+            .child(TitleBar::new().child(self.title_bar_content(cx)))
             // Post-it mode hides every piece of chrome except the editor
             // and the dialogs; the hidden pieces come back unchanged when
             // the mode clears.

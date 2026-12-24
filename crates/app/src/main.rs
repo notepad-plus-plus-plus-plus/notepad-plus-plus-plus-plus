@@ -14,7 +14,7 @@ mod workspace;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{assets::Assets, component::TitleBar, *};
+use gpui_kit::{assets::AllAssets, component::TitleBar, *};
 
 use npp_core::{Document, DocumentError};
 use npp_settings::{LoadedSession, Preferences, PreferencesStore, SessionState, SessionStore};
@@ -349,77 +349,83 @@ fn main() {
     );
     let title = initial_title(&startup[0]);
 
-    gpui_kit::application().with_assets(Assets).run(move |cx| {
-        gpui_kit::init(cx);
-        // The saved colour scheme applies from the first frame; System
-        // follows the operating system's light or dark preference, and
-        // the Theme Gallery's named schemes register before it applies.
-        themes::install_builtin_themes(cx);
-        themes::apply_theme(preferences.editor.theme, cx);
-        cx.activate(true);
-        shell::register_keybindings(
-            cx,
-            &preferences.shortcuts,
-            &preferences.automation.macros,
-            &preferences.automation.run_commands,
-        );
-        install_menus(
-            MenuBarState {
-                recent_files: session.recent_files.clone(),
-                recording_macro: false,
-                has_recorded_macro: false,
-                macros: preferences.automation.macros.clone(),
-                run_commands: preferences.automation.run_commands.clone(),
-                // The plugin submenus appear when the off-thread scan
-                // completes and refresh_menus rebuilds the state.
-                plugin_menus: Vec::new(),
-            },
-            cx,
-        );
+    gpui_kit::application()
+        .with_assets(AllAssets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            // The saved colour scheme applies from the first frame; System
+            // follows the operating system's light or dark preference, and
+            // the Theme Gallery's named schemes register before it applies.
+            themes::install_builtin_themes(cx);
+            themes::apply_theme(preferences.editor.theme, cx);
+            cx.activate(true);
+            shell::register_keybindings(
+                cx,
+                &preferences.shortcuts,
+                &preferences.automation.macros,
+                &preferences.automation.run_commands,
+            );
+            install_menus(
+                MenuBarState {
+                    recent_files: session.recent_files.clone(),
+                    recording_macro: false,
+                    has_recorded_macro: false,
+                    macros: preferences.automation.macros.clone(),
+                    run_commands: preferences.automation.run_commands.clone(),
+                    // The plugin submenus appear when the off-thread scan
+                    // completes and refresh_menus rebuilds the state.
+                    plugin_menus: Vec::new(),
+                },
+                cx,
+            );
 
-        let mut options = TitleBar::window_options();
-        // The remembered placement returns exactly as the last exit left
-        // it — windowed, maximized, or full screen — like the reference's
-        // remembered window position; a session without geometry (or one
-        // whose rectangle was unusable) centers a default-sized window.
-        options.window_bounds = Some(
-            session
-                .window_bounds
-                .and_then(restored_window_bounds)
-                .unwrap_or_else(|| {
-                    WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))
-                }),
-        );
-        if let Some(titlebar) = options.titlebar.as_mut() {
-            titlebar.title = Some(title);
-        }
+            let mut options = TitleBar::window_options();
+            // The remembered placement returns exactly as the last exit left
+            // it — windowed, maximized, or full screen — like the reference's
+            // remembered window position; a session without geometry (or one
+            // whose rectangle was unusable) centers a default-sized window.
+            options.window_bounds = Some(
+                session
+                    .window_bounds
+                    .and_then(restored_window_bounds)
+                    .unwrap_or_else(|| {
+                        WindowBounds::Windowed(Bounds::centered(
+                            None,
+                            size(px(1280.), px(800.)),
+                            cx,
+                        ))
+                    }),
+            );
+            if let Some(titlebar) = options.titlebar.as_mut() {
+                titlebar.title = Some(title);
+            }
 
-        gpui_kit::open_window(options, cx, move |window, cx| {
-            let session_store = SessionStore::user_default().ok();
-            let backup = npp_settings::BackupStore::user_default().ok();
-            let shell = cx.new(|cx| {
-                AppShell::new(
-                    Startup {
-                        documents: startup,
-                        cursor: startup_cursor,
-                    },
-                    preferences,
-                    session,
-                    session_store,
-                    backup,
-                    window,
-                    cx,
-                )
-            });
-            // The plugin bridge starts after the shell entity exists:
-            // the window sinks hold the plugin set's address, which is
-            // stable only at the entity's field. The bridge is inert
-            // where the plugin ABI does not exist.
-            shell.update(cx, |shell, cx| shell.start_plugin_bridge(window, cx));
-            shell
-        })
-        .detach_and_log_err(cx);
-    });
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                let session_store = SessionStore::user_default().ok();
+                let backup = npp_settings::BackupStore::user_default().ok();
+                let shell = cx.new(|cx| {
+                    AppShell::new(
+                        Startup {
+                            documents: startup,
+                            cursor: startup_cursor,
+                        },
+                        preferences,
+                        session,
+                        session_store,
+                        backup,
+                        window,
+                        cx,
+                    )
+                });
+                // The plugin bridge starts after the shell entity exists:
+                // the window sinks hold the plugin set's address, which is
+                // stable only at the entity's field. The bridge is inert
+                // where the plugin ABI does not exist.
+                shell.update(cx, |shell, cx| shell.start_plugin_bridge(window, cx));
+                shell
+            })
+            .detach_and_log_err(cx);
+        });
 }
 
 #[cfg(test)]

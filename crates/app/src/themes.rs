@@ -155,6 +155,20 @@ pub fn install_builtin_themes(cx: &mut App) {
     if let Err(error) = ThemeRegistry::global_mut(cx).load_themes_from_str(THEME_SET_JSON) {
         eprintln!("the embedded theme set failed to load: {error}");
     }
+    // The toolkit's own Light and Dark modes fall back to neutral
+    // defaults whose accent is a barely-visible grey, so the mode
+    // schemes come from the same set as the gallery: the prototype's
+    // blue accent, the surfaces its light and dark mock-ups use. Both
+    // mode themes and System's mode switch wear them from here on.
+    let themes = ThemeRegistry::global(cx).themes().clone();
+    UiTheme::update(cx, |ui| {
+        if let Some(light) = themes.get("Light") {
+            ui.light_theme = light.clone();
+        }
+        if let Some(dark) = themes.get("Dark") {
+            ui.dark_theme = dark.clone();
+        }
+    });
 }
 
 /// Applies the persisted colour scheme: the built-in light and dark
