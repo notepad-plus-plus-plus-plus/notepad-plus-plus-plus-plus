@@ -16,12 +16,13 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 
-use crate::cache::{CachedUpdate, UpdateCache};
+use crate::cache::{CachedUpdate, PackageKind, UpdateCache};
 use crate::download::{Cancellation, DownloadError};
 use crate::github::{ReleaseSource, UpdateCandidate, find_update};
 use crate::keys::VerificationKeyset;
 use crate::manifest::UpdateManifest;
 use crate::notes::ReleaseNotes;
+use crate::platform::Edition;
 use crate::verify::VerifiedNotes;
 use crate::version::{BuildIdentity, Channel};
 
@@ -109,6 +110,10 @@ pub struct ReadyUpdate {
     pub detail: AvailableUpdate,
     /// The verified package on disk.
     pub package: PathBuf,
+    /// Which artifact the package file is: the portable zip the
+    /// updater process swaps in, or the Windows installer the
+    /// application launches.
+    pub package_kind: PackageKind,
     /// The manifest, for the installer to re-verify.
     pub manifest: UpdateManifest,
     /// The manifest's exact bytes.
@@ -150,15 +155,17 @@ impl UpdateEvent {
 /// How the service fetches a package. The production implementation
 /// is the update cache; tests install their own.
 pub trait PackageDownloader {
-    /// Fetches the package, reporting `(received, total)` progress,
-    /// and returns its verified path. An existing verified package
-    /// must be returned instead of re-downloaded.
+    /// Fetches the package `edition` prefers, reporting `(received,
+    /// total)` progress, and returns its verified path and kind. An
+    /// existing verified package must be returned instead of
+    /// re-downloaded.
     fn fetch(
         &mut self,
         manifest: &UpdateManifest,
+        edition: Edition,
         on_progress: &dyn Fn(u64, u64),
         cancellation: &Cancellation,
-    ) -> Result<PathBuf, DownloadError>;
+    ) -> Result<(PathBuf, PackageKind), DownloadError>;
 }
 
 /// The cache-backed downloader the application installs.
@@ -178,11 +185,12 @@ impl PackageDownloader for CacheDownloader {
     fn fetch(
         &mut self,
         manifest: &UpdateManifest,
+        edition: Edition,
         on_progress: &dyn Fn(u64, u64),
         cancellation: &Cancellation,
-    ) -> Result<PathBuf, DownloadError> {
+    ) -> Result<(PathBuf, PackageKind), DownloadError> {
         self.cache
-            .download_package(manifest, on_progress, cancellation)
+            .download_edition_package(manifest, edition, on_progress, cancellation)
     }
 }
 
@@ -197,6 +205,9 @@ pub struct ServiceConfig {
     pub keyset: VerificationKeyset,
     /// The update cache directory.
     pub cache_dir: PathBuf,
+    /// The edition this build belongs to; it decides whether an
+    /// update downloads the installer or the portable zip.
+    pub edition: Edition,
 }
 
 /// Drives the service until `Shutdown`.
@@ -216,7 +227,8 @@ pub fn run_service(
 
     // A cached, still-eligible update resumes as ready without the
     // network, so a verified update survives a restart.
-    if let Some(cached) = cache.load_verified(&config.identity.version, &config.keyset)
+    if let Some(cached) =
+        cache.load_verified(&config.identity.version, &config.keyset, config.edition)
         && let Some(update) = ready_update(&cached)
     {
         let _ = events.send(UpdateEvent::ready(update));
@@ -274,7 +286,7 @@ pub fn run_service(
                         // withdrawn: both are removed safely.
                         cache.purge_ineligible(&config.identity.version);
                         if cache
-                            .load_verified(&config.identity.version, &config.keyset)
+                            .load_verified(&config.identity.version, &config.keyset, config.edition)
                             .is_some()
                         {
                             cache.clear_all();
@@ -306,6 +318,7 @@ pub fn run_service(
                 let shutdown = std::cell::Cell::new(false);
                 let result = downloader.fetch(
                     &manifest,
+                    config.edition,
                     &|received, total| {
                         let _ = sink.send(UpdateEvent::quiet(Phase::Downloading {
                             version: version.clone(),
@@ -333,7 +346,7 @@ pub fn run_service(
                     return;
                 }
                 match result {
-                    Ok(package) => {
+                    Ok((package, package_kind)) => {
                         let _ = events.send(UpdateEvent::quiet(Phase::Verifying {
                             version: candidate.manifest.manifest.version.clone(),
                         }));
@@ -341,6 +354,7 @@ pub fn run_service(
                             manifest: candidate.manifest,
                             notes: candidate.notes,
                             package,
+                            package_kind,
                         };
                         if let Some(update) = ready_update(&cached) {
                             let _ = events.send(UpdateEvent::ready(update));
@@ -354,7 +368,7 @@ pub fn run_service(
                     Err(DownloadError::Cancelled) => {
                         // Back to the found candidate, not a failure.
                         let _ = events.send(UpdateEvent::quiet(Phase::Available(
-                            detail_from_parts(&manifest, &candidate.notes),
+                            detail_from_parts(&manifest, &candidate.notes, manifest.package.size),
                         )));
                     }
                     Err(error) => {
@@ -379,10 +393,37 @@ pub fn run_service(
 /// by the installer immediately before installation.
 fn ready_update(cached: &CachedUpdate) -> Option<ReadyUpdate> {
     let package_bytes = std::fs::read(&cached.package).ok()?;
-    crate::verify::verify_package_hash(&package_bytes, &cached.manifest.manifest).ok()?;
+    // The hash check binds the exact file on disk to the signed
+    // manifest: the zip against the package digest, the installer
+    // against the installer digest.
+    let expected_sha256 = match cached.package_kind {
+        PackageKind::Zip => cached.manifest.manifest.package.sha256.clone(),
+        PackageKind::Installer => cached
+            .manifest
+            .manifest
+            .installer
+            .as_ref()
+            .expect("an installer kind requires the manifest's installer entry")
+            .sha256
+            .clone(),
+    };
+    if crate::verify::sha256_hex(&package_bytes) != expected_sha256 {
+        return None;
+    }
+    let size = match cached.package_kind {
+        PackageKind::Zip => cached.manifest.manifest.package.size,
+        PackageKind::Installer => cached
+            .manifest
+            .manifest
+            .installer
+            .as_ref()
+            .map(|description| description.size)
+            .unwrap_or(cached.manifest.manifest.package.size),
+    };
     Some(ReadyUpdate {
-        detail: detail_from_parts(&cached.manifest.manifest, &cached.notes),
+        detail: detail_from_parts(&cached.manifest.manifest, &cached.notes, size),
         package: cached.package.clone(),
+        package_kind: cached.package_kind,
         manifest: cached.manifest.manifest.clone(),
         manifest_bytes: cached.manifest.bytes.clone(),
         manifest_signature: cached.manifest.signature,
@@ -391,14 +432,22 @@ fn ready_update(cached: &CachedUpdate) -> Option<ReadyUpdate> {
 }
 
 fn detail_of(candidate: &UpdateCandidate) -> AvailableUpdate {
-    detail_from_parts(&candidate.manifest.manifest, &candidate.notes)
+    detail_from_parts(
+        &candidate.manifest.manifest,
+        &candidate.notes,
+        candidate.manifest.manifest.package.size,
+    )
 }
 
-fn detail_from_parts(manifest: &UpdateManifest, notes: &[VerifiedNotes]) -> AvailableUpdate {
+fn detail_from_parts(
+    manifest: &UpdateManifest,
+    notes: &[VerifiedNotes],
+    size: u64,
+) -> AvailableUpdate {
     AvailableUpdate {
         version: manifest.version.clone(),
         date: manifest.date.clone(),
-        size: manifest.package.size,
+        size,
         notes: notes.iter().map(|each| each.notes.clone()).collect(),
         release_url: notes
             .first()
@@ -449,6 +498,7 @@ mod tests {
             notes: NotesLocation {
                 url: "https://github.com/notepadrust/notepadrust/releases/download/vX/release-notes.json".into(),
             },
+            installer: None,
             minimum_updater: None,
             mandatory: None,
         }
@@ -496,16 +546,17 @@ mod tests {
         fn fetch(
             &mut self,
             manifest: &UpdateManifest,
+            _edition: Edition,
             on_progress: &dyn Fn(u64, u64),
             _cancellation: &Cancellation,
-        ) -> Result<PathBuf, DownloadError> {
+        ) -> Result<(PathBuf, PackageKind), DownloadError> {
             if self.fail {
                 return Err(DownloadError::Transport("offline".to_string()));
             }
             for step in 1..=4 {
                 on_progress(step * 2, manifest.package.size);
             }
-            Ok(PathBuf::from("/cache/notepad.zip"))
+            Ok((PathBuf::from("/cache/notepad.zip"), PackageKind::Zip))
         }
     }
 
@@ -518,6 +569,7 @@ mod tests {
             architecture: crate::manifest::TARGET_ARCHITECTURE.to_string(),
             keyset: keyset(),
             cache_dir: dir.join("updates"),
+            edition: Edition::Portable,
         }
     }
 
@@ -669,12 +721,13 @@ mod tests {
             fn fetch(
                 &mut self,
                 manifest: &UpdateManifest,
+                _edition: Edition,
                 on_progress: &dyn Fn(u64, u64),
                 _cancellation: &Cancellation,
-            ) -> Result<PathBuf, DownloadError> {
+            ) -> Result<(PathBuf, PackageKind), DownloadError> {
                 on_progress(5, manifest.package.size);
                 on_progress(10, manifest.package.size);
-                Ok(self.0.clone())
+                Ok((self.0.clone(), PackageKind::Zip))
             }
         }
         let events = run(
@@ -717,9 +770,10 @@ mod tests {
             fn fetch(
                 &mut self,
                 _manifest: &UpdateManifest,
+                _edition: Edition,
                 _on_progress: &dyn Fn(u64, u64),
                 _cancellation: &Cancellation,
-            ) -> Result<PathBuf, DownloadError> {
+            ) -> Result<(PathBuf, PackageKind), DownloadError> {
                 Err(DownloadError::Cancelled)
             }
         }

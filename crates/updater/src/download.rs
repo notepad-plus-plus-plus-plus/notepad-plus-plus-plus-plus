@@ -185,6 +185,12 @@ pub fn package_cache_name(version: &str, architecture: &str) -> String {
     format!("notepad-{version}-{architecture}.zip")
 }
 
+/// The cache file name of a downloaded Windows installer for
+/// `version` and `architecture`.
+pub fn installer_cache_name(version: &str, architecture: &str) -> String {
+    format!("notepad-{version}-{architecture}-setup.exe")
+}
+
 fn stream_to_temporary(
     url: &str,
     expected_size: u64,

@@ -36,13 +36,14 @@ pub mod service;
 pub mod verify;
 pub mod version;
 
-pub use cache::{CachedUpdate, UpdateCache};
+pub use cache::{CachedUpdate, PackageKind, UpdateCache};
 pub use download::{Cancellation, DownloadError, Progress};
 pub use github::{GitHubSource, ReleaseSource, UpdateCandidate};
 pub use install::{InstallError, InstallOutcome, InstallRequest};
 pub use keys::VerificationKeyset;
 pub use manifest::{ManifestChannel, UpdateManifest};
 pub use notes::ReleaseNotes;
+pub use platform::Edition;
 pub use service::{AvailableUpdate, Phase, ReadyUpdate, ServiceConfig, UpdateCommand, UpdateEvent};
 pub use verify::VerifiedNotes;
 pub use version::{BuildIdentity, BuildKind, Channel, SemVer};

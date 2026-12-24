@@ -7,9 +7,12 @@
 //! and package hash together: none of them can be altered without
 //! invalidating the signature.
 //!
-//! The `schema` field is `1`. Future format changes bump it; the
-//! application accepts the schema it knows and reports a newer one as
-//! an unsupported-manifest error rather than guessing at the layout.
+//! Schema 1 is the portable-zip manifest and stays byte-compatible
+//! with every client ever published: its shape never changes. Schema
+//! 2 adds the optional Windows-installer entry for installed editions
+//! and is published alongside as `update-manifest-v2.json`; clients
+//! that understand schema 2 prefer it and fall back to schema 1, and
+//! schema-1 clients ignore the v2 file entirely.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +20,8 @@ use crate::version::SemVer;
 
 /// The manifest schema this build understands.
 pub const SUPPORTED_SCHEMA: u32 = 1;
+/// The manifest schema that carries the installer entry.
+pub const SUPPORTED_SCHEMA_V2: u32 = 2;
 
 /// The target triple the update pipeline builds. The application runs
 /// on Windows x64; the constant exists so tests of other-architecture
@@ -25,6 +30,9 @@ pub const TARGET_ARCHITECTURE: &str = "x86_64-pc-windows-msvc";
 
 /// The package type this updater installs.
 pub const PACKAGE_TYPE: &str = "zip";
+
+/// The Windows-installer package type of a schema-2 manifest.
+pub const INSTALLER_PACKAGE_TYPE: &str = "nsis";
 
 /// The parsed and validated update manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +55,10 @@ pub struct UpdateManifest {
     pub minimum_windows: String,
     /// The download package.
     pub package: PackageDescription,
+    /// The Windows installer of the same release (schema 2 only).
+    /// Installed editions prefer it; portable editions keep the zip.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installer: Option<PackageDescription>,
     /// Where the structured release notes live.
     pub notes: NotesLocation,
     /// The oldest updater that can install this package; releases
@@ -139,7 +151,7 @@ impl UpdateManifest {
     pub fn parse(bytes: &[u8], architecture: &str) -> Result<Self, ManifestError> {
         let manifest: UpdateManifest = serde_json::from_slice(bytes)
             .map_err(|error| ManifestError::Malformed(error.to_string()))?;
-        if manifest.schema != SUPPORTED_SCHEMA {
+        if manifest.schema != SUPPORTED_SCHEMA && manifest.schema != SUPPORTED_SCHEMA_V2 {
             return Err(ManifestError::UnsupportedSchema(manifest.schema));
         }
         if manifest.product != "notepad" {
@@ -192,6 +204,30 @@ impl UpdateManifest {
         }
         validate_asset_url(&manifest.package.url, "package.url")?;
         validate_asset_url(&manifest.notes.url, "notes.url")?;
+        if let Some(installer) = &manifest.installer {
+            if installer.package_type != INSTALLER_PACKAGE_TYPE {
+                return Err(ManifestError::Invalid {
+                    field: "installer.type",
+                    problem: format!(
+                        "expected \"{INSTALLER_PACKAGE_TYPE}\", found \"{}\"",
+                        installer.package_type
+                    ),
+                });
+            }
+            if installer.size == 0 {
+                return Err(ManifestError::Invalid {
+                    field: "installer.size",
+                    problem: "the size is zero".to_string(),
+                });
+            }
+            if !is_sha256_hex(&installer.sha256) {
+                return Err(ManifestError::Invalid {
+                    field: "installer.sha256",
+                    problem: "the digest is not 64 hex characters".to_string(),
+                });
+            }
+            validate_asset_url(&installer.url, "installer.url")?;
+        }
         if let Some(minimum) = &manifest.minimum_updater
             && SemVer::parse(minimum).is_err()
         {
@@ -206,6 +242,23 @@ impl UpdateManifest {
     /// The parsed version; validation guarantees it parses.
     pub fn parsed_version(&self) -> SemVer {
         SemVer::parse(&self.version).expect("validated version parses")
+    }
+
+    /// The Windows installer entry, when the manifest carries one.
+    pub fn installer(&self) -> Option<&PackageDescription> {
+        self.installer.as_ref()
+    }
+
+    /// The package an installed edition downloads: the installer when
+    /// the manifest carries one, the zip otherwise (a portable copy of
+    /// an installed edition keeps its portable flow).
+    pub fn installed_edition_package(&self) -> &PackageDescription {
+        self.installer.as_ref().unwrap_or(&self.package)
+    }
+
+    /// Whether `description` names the portable zip package.
+    pub fn is_portable_package(description: &PackageDescription) -> bool {
+        description.package_type == PACKAGE_TYPE
     }
 
     /// The parsed `minimum_updater` bound, when present.
@@ -267,6 +320,67 @@ mod tests {
         .to_string()
     }
 
+    fn sample_manifest_v2() -> String {
+        sample_manifest().replace(
+            "\"notes\": {",
+            "\"installer\": {\n                \"type\": \"nsis\",\n                \"name\": \"Notepad_1.2.0_x64-setup.exe\",\n                \"url\": \"https://github.com/notepadrust/notepadrust/releases/download/v1.2.0/Notepad_1.2.0_x64-setup.exe\",\n                \"size\": 22345678,\n                \"sha256\": \"bb112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\"\n            },\n            \"notes\": {",
+        )
+        .replace("\"schema\": 1", "\"schema\": 2")
+    }
+
+    #[test]
+    fn parses_a_schema2_manifest_with_an_installer() {
+        let manifest = UpdateManifest::parse(sample_manifest_v2().as_bytes(), TARGET_ARCHITECTURE)
+            .expect("valid v2 manifest");
+        let installer = manifest.installer().expect("the installer entry");
+        assert_eq!(installer.package_type, "nsis");
+        assert_eq!(installer.name, "Notepad_1.2.0_x64-setup.exe");
+        assert_eq!(installer.size, 22345678);
+        assert!(manifest.installed_edition_package().package_type == "nsis");
+        // A schema-1 manifest keeps the portable package for both editions.
+        let manifest = UpdateManifest::parse(sample_manifest().as_bytes(), TARGET_ARCHITECTURE)
+            .expect("valid v1 manifest");
+        assert!(manifest.installer().is_none());
+        assert_eq!(
+            manifest.installed_edition_package().package_type,
+            PACKAGE_TYPE
+        );
+    }
+
+    #[test]
+    fn rejects_an_invalid_installer_entry() {
+        let wrong_type = sample_manifest_v2().replace("\"nsis\"", "\"exe\"");
+        assert!(matches!(
+            UpdateManifest::parse(wrong_type.as_bytes(), TARGET_ARCHITECTURE),
+            Err(ManifestError::Invalid {
+                field: "installer.type",
+                ..
+            })
+        ));
+        let bad_url = sample_manifest_v2().replace(
+            "https://github.com/notepadrust/notepadrust/releases/download/v1.2.0/Notepad_1.2.0_x64-setup.exe",
+            "http://github.com/notepadrust/notepadrust/releases/download/v1.2.0/Notepad_1.2.0_x64-setup.exe",
+        );
+        assert!(matches!(
+            UpdateManifest::parse(bad_url.as_bytes(), TARGET_ARCHITECTURE),
+            Err(ManifestError::Invalid {
+                field: "installer.url",
+                ..
+            })
+        ));
+        let bad_digest = sample_manifest_v2().replace(
+            "bb112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+            "b112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        );
+        assert!(matches!(
+            UpdateManifest::parse(bad_digest.as_bytes(), TARGET_ARCHITECTURE),
+            Err(ManifestError::Invalid {
+                field: "installer.sha256",
+                ..
+            })
+        ));
+    }
+
     #[test]
     fn parses_a_valid_manifest() {
         let manifest = UpdateManifest::parse(sample_manifest().as_bytes(), TARGET_ARCHITECTURE)
@@ -280,10 +394,10 @@ mod tests {
 
     #[test]
     fn rejects_a_newer_schema() {
-        let text = sample_manifest().replace("\"schema\": 1", "\"schema\": 2");
+        let text = sample_manifest().replace("\"schema\": 1", "\"schema\": 3");
         assert_eq!(
             UpdateManifest::parse(text.as_bytes(), TARGET_ARCHITECTURE),
-            Err(ManifestError::UnsupportedSchema(2))
+            Err(ManifestError::UnsupportedSchema(3))
         );
     }
 

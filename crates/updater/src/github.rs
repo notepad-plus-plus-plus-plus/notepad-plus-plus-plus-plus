@@ -36,6 +36,10 @@ const USER_AGENT: &str = concat!("notepad-updater/", env!("CARGO_PKG_VERSION"));
 pub const MANIFEST_ASSET: &str = "update-manifest.json";
 /// The manifest's detached signature asset.
 pub const MANIFEST_SIGNATURE_ASSET: &str = "update-manifest.sig";
+/// The schema-2 manifest asset (carries the Windows-installer entry).
+pub const MANIFEST_V2_ASSET: &str = "update-manifest-v2.json";
+/// The schema-2 manifest's detached signature asset.
+pub const MANIFEST_V2_SIGNATURE_ASSET: &str = "update-manifest-v2.sig";
 /// The structured release-notes asset.
 pub const NOTES_ASSET: &str = "release-notes.json";
 /// The notes' detached signature asset.
@@ -226,8 +230,10 @@ impl ReleaseSource for GitHubSource {
             .ok_or_else(|| SourceError::MissingAsset {
                 tag: entry.tag_name.clone(),
                 asset: match asset {
-                    MANIFEST_ASSET => "update-manifest",
-                    MANIFEST_SIGNATURE_ASSET => "update-manifest signature",
+                    MANIFEST_ASSET | MANIFEST_V2_ASSET => "update-manifest",
+                    MANIFEST_SIGNATURE_ASSET | MANIFEST_V2_SIGNATURE_ASSET => {
+                        "update-manifest signature"
+                    }
                     NOTES_ASSET => "release-notes",
                     NOTES_SIGNATURE_ASSET => "release-notes signature",
                     _ => "release",
@@ -327,12 +333,47 @@ fn verify_release_manifest(
     architecture: &str,
     keyset: &VerificationKeyset,
 ) -> Result<Option<VerifiedManifest>, SourceError> {
-    let manifest_bytes = match source.fetch_asset(entry, MANIFEST_ASSET) {
+    // The schema-2 manifest is preferred: installed editions read the
+    // installer entry from it. A release without the v2 assets — or
+    // one whose v2 pair fails verification — falls back to the
+    // schema-1 manifest, which every client ever published reads.
+    if let Some(verified) = fetch_verified_manifest(
+        source,
+        entry,
+        MANIFEST_V2_ASSET,
+        MANIFEST_V2_SIGNATURE_ASSET,
+        architecture,
+        keyset,
+    )? {
+        return Ok(Some(verified));
+    }
+    fetch_verified_manifest(
+        source,
+        entry,
+        MANIFEST_ASSET,
+        MANIFEST_SIGNATURE_ASSET,
+        architecture,
+        keyset,
+    )
+}
+
+/// Fetches one manifest pair and verifies it; `Ok(None)` when the
+/// assets are missing (a release that predates them) or the pair
+/// fails verification.
+fn fetch_verified_manifest(
+    source: &mut dyn ReleaseSource,
+    entry: &ReleaseEntry,
+    manifest_asset: &str,
+    signature_asset: &str,
+    architecture: &str,
+    keyset: &VerificationKeyset,
+) -> Result<Option<VerifiedManifest>, SourceError> {
+    let manifest_bytes = match source.fetch_asset(entry, manifest_asset) {
         Ok(bytes) => bytes,
         Err(SourceError::MissingAsset { .. }) => return Ok(None),
         Err(error) => return Err(error),
     };
-    let signature_bytes = match source.fetch_asset(entry, MANIFEST_SIGNATURE_ASSET) {
+    let signature_bytes = match source.fetch_asset(entry, signature_asset) {
         Ok(bytes) => bytes,
         Err(SourceError::MissingAsset { .. }) => return Ok(None),
         Err(error) => return Err(error),
@@ -497,6 +538,7 @@ mod tests {
                 size: 10,
                 sha256: crate::verify::sha256_hex(b"0123456789"),
             },
+            installer: None,
             notes: NotesLocation {
                 url: format!(
                     "https://github.com/notepadrust/notepadrust/releases/download/v{version}/release-notes.json"
