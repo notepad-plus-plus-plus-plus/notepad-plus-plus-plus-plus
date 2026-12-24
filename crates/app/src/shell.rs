@@ -11436,30 +11436,36 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let became_ready = event.became_ready;
-        let ready_version = match &event.phase {
-            npp_updater::Phase::Ready(update) => Some(update.detail.version.clone()),
-            _ => None,
-        };
         let auto_download = self.preferences.updates.download_automatically;
         let is_available = matches!(event.phase, npp_updater::Phase::Available(_));
         self.update.apply_event(event);
         if is_available && auto_download {
             self.update.send_download();
         }
-        if became_ready
-            && let Some(version) = ready_version
+        // The in-app notice of an update offer, once per version in
+        // either phase: an offer is announced once, whichever state it
+        // is found in, a ready installer worth more words than a
+        // merely available one (the status-bar indicator stays until
+        // the update is installed or dismissed).
+        let offered = match &self.update.phase {
+            update::HostPhase::Ready(update) => Some((update.detail.version.clone(), true)),
+            update::HostPhase::Available(detail) => Some((detail.version.clone(), false)),
+            _ => None,
+        };
+        if let Some((version, ready)) = offered
             && !self.preferences.updates.was_notified(&version)
         {
-            // The in-app notice, once per version; the indicator stays
-            // until the update is installed or dismissed.
             if self.preferences.updates.notify_when_ready {
-                window.push_notification(
-                    Notification::success(format!(
-                        "Notepad {version} is ready to install. Click the version in the status bar to install it."
-                    )),
-                    cx,
-                );
+                let message = if ready {
+                    format!(
+                        "Notepad {version} is ready to install. Click the version in the status bar to see what it brings."
+                    )
+                } else {
+                    format!(
+                        "Notepad {version} is available. Click the version in the status bar to read the changes."
+                    )
+                };
+                window.push_notification(Notification::success(message), cx);
             }
             self.preferences.updates.mark_notified(&version);
             self.persist_preferences();
@@ -11952,7 +11958,8 @@ impl AppShell {
     fn update_dialog_fields(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let identity = npp_updater::current_build_identity();
         let current = identity.version.to_string();
-        let muted = cx.theme().muted;
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
         let fact = |label: &str, value: String| {
             div()
                 .flex()
@@ -11960,8 +11967,66 @@ impl AppShell {
                 .child(div().text_color(muted).child(label.to_string()))
                 .child(div().child(value))
         };
-        let mut rows = vec![fact("Installed:", current)];
+        // A fact chip: a rounded pill in the fact's colour, so the
+        // update's provenance reads at a glance.
+        let chip = |text: String, color: Hsla| -> AnyElement {
+            div()
+                .h(px(22.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .rounded(px(11.))
+                .bg(color.opacity(0.12))
+                .text_size(px(12.))
+                .text_color(color)
+                .child(text)
+                .into_any_element()
+        };
+        // The colour a kind of change is marked with: features green,
+        // improvements blue, performance amber, fixes teal, breaking
+        // changes red — hues a reader can track between the summary
+        // tags and the grouped lists.
+        let kind_color = |category: &str| -> Hsla {
+            match category {
+                npp_updater::notes::CATEGORY_FEATURES => theme.success,
+                npp_updater::notes::CATEGORY_IMPROVEMENTS => theme.accent,
+                npp_updater::notes::CATEGORY_PERFORMANCE => theme.warning,
+                npp_updater::notes::CATEGORY_FIXES => theme.info,
+                npp_updater::notes::CATEGORY_BREAKING => theme.danger,
+                npp_updater::notes::CATEGORY_UPGRADE => theme.cyan,
+                _ => muted,
+            }
+        };
+        // A kind tag: the dot, the heading and the number of changes,
+        // summarising the release notes' groups above them.
+        let kind_tag = |category: &str, count: usize| -> AnyElement {
+            let color = kind_color(category);
+            div()
+                .h(px(22.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(11.))
+                .bg(color.opacity(0.12))
+                .text_size(px(12.))
+                .child(div().size(px(6.)).rounded_full().bg(color))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color)
+                        .child(note_category_label(category).to_string()),
+                )
+                .child(div().text_color(muted).child(count.to_string()))
+                .into_any_element()
+        };
+        let mut rows = vec![fact("Installed:", current.clone())];
+        let mut facts: Vec<AnyElement> = Vec::new();
+        let mut summary: Vec<AnyElement> = Vec::new();
         let mut actions: Vec<AnyElement> = Vec::new();
+        let mut notes: Vec<npp_updater::ReleaseNotes> = Vec::new();
+        let mut release_url: Option<String> = None;
+        let mut offered: Option<String> = None;
         match &self.update.phase {
             update::HostPhase::Idle | update::HostPhase::Checking => {
                 rows.push(fact("Status:", "Checking for updates…".to_string()));
@@ -11982,13 +12047,11 @@ impl AppShell {
                 ));
             }
             update::HostPhase::Available(detail) => {
-                rows.push(fact("Available:", format!("Notepad {}", detail.version)));
-                rows.push(fact("Released:", detail.date.clone()));
-                rows.push(fact("Size:", describe_bytes(detail.size)));
-                rows.push(fact(
-                    "Signature:",
-                    "Verified (Ed25519, notepadrust release key)".to_string(),
-                ));
+                offered = Some(detail.version.clone());
+                notes = detail.notes.clone();
+                release_url = Some(detail.release_url.clone());
+                facts.push(chip(format!("Released {}", detail.date), muted));
+                facts.push(chip(describe_bytes(detail.size), muted));
                 if self.preferences.updates.download_automatically {
                     actions.push(
                         Button::new("update-download")
@@ -12002,27 +12065,74 @@ impl AppShell {
                 }
             }
             update::HostPhase::Downloading { version, percent } => {
-                rows.push(fact("Available:", format!("Notepad {version}")));
-                rows.push(fact("Status:", format!("Downloading… {percent}%")));
+                offered = Some(version.clone());
+                facts.push(chip(format!("Downloading… {percent}%"), theme.accent));
             }
             update::HostPhase::Verifying { version } => {
-                rows.push(fact("Available:", format!("Notepad {version}")));
-                rows.push(fact("Status:", "Verifying the signature…".to_string()));
+                offered = Some(version.clone());
+                facts.push(chip("Verifying the signature…".to_string(), theme.accent));
             }
             update::HostPhase::Ready(update) => {
-                rows.push(fact(
-                    "New version:",
-                    format!("Notepad {}", update.detail.version),
-                ));
-                rows.push(fact("Released:", update.detail.date.clone()));
-                rows.push(fact("Size:", describe_bytes(update.detail.size)));
-                rows.push(fact(
-                    "Signature:",
-                    "Verified (Ed25519, notepadrust release key)".to_string(),
+                offered = Some(update.detail.version.clone());
+                notes = update.detail.notes.clone();
+                release_url = Some(update.detail.release_url.clone());
+                let channel = match update.manifest.channel {
+                    npp_updater::ManifestChannel::Stable => "Stable channel",
+                    npp_updater::ManifestChannel::Beta => "Beta channel",
+                };
+                facts.push(chip(channel.to_string(), muted));
+                facts.push(chip(format!("Released {}", update.detail.date), muted));
+                facts.push(chip(describe_bytes(update.detail.size), muted));
+                facts.push(chip(
+                    "Signature verified · Ed25519".to_string(),
+                    theme.success,
                 ));
             }
         }
+        // The offered update's kind summary: every change the update
+        // brings, counted under its kind, newest release first.
+        if !notes.is_empty() {
+            let mut counts: Vec<(&str, usize)> = Vec::new();
+            for release in &notes {
+                for (category, entries) in release.grouped() {
+                    if let Some((_, count)) =
+                        counts.iter_mut().find(|(known, _)| *known == category)
+                    {
+                        *count += entries.len();
+                    } else {
+                        counts.push((category, entries.len()));
+                    }
+                }
+            }
+            for (category, count) in &counts {
+                summary.push(kind_tag(category, *count));
+            }
+        }
         let mut fields: Vec<AnyElement> = Vec::new();
+        // The version jump as the dialog's headline: the running
+        // version beside the offered one, the offered one accented.
+        if let Some(to) = &offered {
+            fields.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_size(px(17.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(
+                        div()
+                            .text_color(theme.foreground)
+                            .child(format!("Notepad {current}")),
+                    )
+                    .child(div().text_color(muted).child("→"))
+                    .child(
+                        div()
+                            .text_color(theme.accent)
+                            .child(format!("Notepad {to}")),
+                    )
+                    .into_any_element(),
+            );
+        }
         fields.push(
             div()
                 .flex()
@@ -12032,23 +12142,30 @@ impl AppShell {
                 .children(rows)
                 .into_any_element(),
         );
+        if !facts.is_empty() {
+            fields.push(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .children(facts)
+                    .into_any_element(),
+            );
+        }
+        if !summary.is_empty() {
+            fields.push(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .children(summary)
+                    .into_any_element(),
+            );
+        }
         // The release notes of every release in the update range.
-        let notes: Vec<npp_updater::ReleaseNotes> = match &self.update.phase {
-            update::HostPhase::Ready(update) => update.detail.notes.clone(),
-            update::HostPhase::Available(detail) => detail.notes.clone(),
-            _ => Vec::new(),
-        };
         if !notes.is_empty() {
             fields.push(self.release_notes_element(&notes, true, cx));
-        } else if matches!(
-            self.update.phase,
-            update::HostPhase::Ready(_) | update::HostPhase::Available(_)
-        ) {
-            let url = match &self.update.phase {
-                update::HostPhase::Ready(update) => update.detail.release_url.clone(),
-                update::HostPhase::Available(detail) => detail.release_url.clone(),
-                _ => unreachable!("guarded above"),
-            };
+        } else if let Some(url) = release_url.clone() {
             fields.push(
                 div()
                     .text_size(px(12.))
@@ -12057,17 +12174,30 @@ impl AppShell {
                     .child(
                         Button::new("update-open-release")
                             .label("Open the release page")
-                            .on_click({
-                                let url = url.clone();
-                                move |_: &ClickEvent, _: &mut Window, app: &mut App| {
-                                    app.open_url(url.as_str());
-                                }
+                            .on_click(move |_: &ClickEvent, _: &mut Window, app: &mut App| {
+                                app.open_url(url.as_str());
                             }),
                     )
                     .into_any_element(),
             );
         }
-        // The actions.
+        // A ghost action to the GitHub release beside the phase's own
+        // actions, so the source of an update stays one click away
+        // while its notes are on display.
+        if let Some(url) = release_url
+            && !notes.is_empty()
+            && !url.is_empty()
+            && offered.is_some()
+        {
+            actions.push(
+                Button::new("update-release-page")
+                    .label("Release page")
+                    .on_click(move |_: &ClickEvent, _: &mut Window, app: &mut App| {
+                        app.open_url(url.as_str());
+                    })
+                    .into_any_element(),
+            );
+        }
         if let update::HostPhase::Ready(update) = &self.update.phase {
             let version = update.detail.version.clone();
             actions.push(
@@ -12666,7 +12796,7 @@ impl AppShell {
                             ),
                             check(
                                 "prefs-update-notify",
-                                "Notify me when an update is ready",
+                                "Notify me about update offers",
                                 pending.updates.notify_when_ready,
                                 |prefs, value| prefs.updates.notify_when_ready = value,
                             ),

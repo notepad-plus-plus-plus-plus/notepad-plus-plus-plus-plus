@@ -153,6 +153,36 @@ with it, a signature cannot.
   never treated as an officially released version, and shows as a
   development build in the About dialog and the Preferences pane.
 
+## What the application shows
+
+The update dialog reads before it installs, like the release page:
+
+- **The version jump** is the headline: the running version beside
+  the offered one, the offered one accented.
+- **Fact chips** name what the offer is: the channel, the release
+  date, the package size, and, once the package is on disk, the
+  signature check in green.
+- **Kind tags** summarise the signed notes: a dot, the group's label
+  and the number of changes for features, improvements,
+  performance, fixes, breaking changes and upgrade notes, each kind
+  in its own hue that the grouped lists keep.
+- The notes themselves follow, newest release first, each release
+  foldable, covering every release between the running version and
+  the offered one.
+- The actions of the phase sit beside a release-page link, so the
+  update's source is one click away at every step: download,
+  restart-and-update, "Don't remind me about this version", or
+  another check.
+
+An **offer is announced once per version**: the in-app notice names
+the version and where the changes are when the offer is found or the
+installer is ready, whichever comes first — it never repeats for a
+version the user already heard about, and never names a version the
+user dismissed. The status-bar indicator stays until the update is
+installed or dismissed either way. `Preferences → Updates` turns the
+notices, the scheduled checks, the automatic download and the
+What's New presentation off individually.
+
 ## Release publication
 
 Pushes to `develop` publish a development prerelease; pushes to
