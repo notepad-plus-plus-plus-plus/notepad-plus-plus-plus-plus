@@ -46,9 +46,12 @@ Each release publishes these assets on its GitHub release:
 | Asset | Content |
 | --- | --- |
 | `notepad-x86_64-pc-windows-msvc.zip` | `notepad.exe` and `notepad-updater.exe` |
-| `SHA256SUMS.txt` | The human-facing digest of the package |
-| `update-manifest.json` | The signed manifest |
+| `Notepad_<version>_x64-setup.exe` | The Windows installer (built by the release jobs) |
+| `SHA256SUMS.txt` | The human-facing digest of the package and installer |
+| `update-manifest.json` | The signed schema-1 manifest (portable zip only) |
 | `update-manifest.sig` | Its Ed25519 signature (128 hex characters) |
+| `update-manifest-v2.json` | The signed schema-2 manifest (adds the installer entry) |
+| `update-manifest-v2.sig` | Its Ed25519 signature |
 | `release-notes.json` | The structured, signed release notes |
 | `release-notes.sig` | Their Ed25519 signature |
 
@@ -90,6 +93,14 @@ Validation, before and after signature verification:
   updater is too old to install; the optional `mandatory` field is
   reserved for genuinely critical compatibility situations and is
   never set by this pipeline.
+
+Schema 2 adds one optional field, `installer`, a second package
+description whose `type` is `nsis`. It is published as
+`update-manifest-v2.json` beside the unchanged schema-1 manifest, so
+every client ever published keeps parsing the release: schema-1
+clients never see the v2 file, and current clients prefer it and fall
+back. The installer's URL, size, and digest satisfy the same rules as
+the zip's, and the signature covers them the same way.
 
 ## Signing format and key management
 
@@ -171,8 +182,35 @@ credentials.
 
 ## Installation behavior
 
-The distribution is a portable package, so installation is an
-in-place upgrade next to wherever the user runs Notepad:
+Two editions install differently. The edition is detected at startup:
+an installed edition is one whose executable directory matches the
+`InstallLocation` of the uninstall registry key
+(`HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad`);
+everything else — a zip extract, a build, any other copy — is
+portable.
+
+### Installed editions: the signed Windows installer
+
+1. The application saves session state exactly like a normal exit and
+   asks once when documents have unsaved changes.
+2. It launches the downloaded, hash-verified `Notepad_<version>_x64-setup.exe`
+   with `/UPDATE /R /ARGS --updated` off the UI thread (the
+   installer's requested execution level triggers the elevation
+   prompt; declining it cancels the update and Notepad stays running).
+   It then quits.
+3. The installer shows its passive progress surface, closes a still
+   running copy through the Restart Manager, replaces the binaries in
+   place, refreshes the shortcuts and icons, and relaunches Notepad
+   with `--updated`.
+4. The installer's own downgrade guard refuses an older release
+   before touching anything.
+5. On the next start, Notepad offers the What's New dialog once for
+   the new version.
+
+### Portable editions: the in-place zip swap
+
+The zip flow is an in-place upgrade next to wherever the user runs
+Notepad:
 
 1. The application saves session state exactly like a normal exit
    (window placement, open tabs, snapshots of unsaved work through the
