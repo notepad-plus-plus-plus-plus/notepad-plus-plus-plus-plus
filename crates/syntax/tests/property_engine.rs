@@ -1570,7 +1570,13 @@ fn test_crlf(ctx: &CaseCtx, split_exempt: bool) -> Result<(), String> {
 const WORD_LIST_SLOT_EXEMPTIONS: &[(&str, usize)] = &[];
 
 /// Isolated `(lexer, doc_index)` cases that violate an invariant
-/// today. Each entry suppresses exactly that case in the campaign;
+/// today. EMPTY since 0.7.3 — the last entry (raku:8) resolved: its
+/// restart divergence was a genuine port bug (the CharacterSet
+/// `value_after` mistranslation, fixed) and its remaining window
+/// divergence is reference-faithful (probe_window: the compiled
+/// reference diverges identically on the same window — raku sits in
+/// WINDOW_EXEMPT_LEXERS). Each entry suppresses exactly that case in
+/// the campaign;
 /// the `#[ignore]`d [`known_engine_bugs`] test re-runs the entries
 /// and demonstrates each failure with a full recipe. Keep entries
 /// sorted and analysed in the comments; remove an entry once the
@@ -1582,20 +1588,7 @@ const WORD_LIST_SLOT_EXEMPTIONS: &[(&str, usize)] = &[];
 /// those are structural per-lexer exemptions rather than per-case
 /// entries — see [`CRLF_SPLIT_EXEMPT_LEXERS`] and
 /// [`FOLD_LEVEL_EXEMPT_LEXERS`].)
-const KNOWN_BUGS: &[(&str, usize)] = &[
-    // raku: doc #8 — a whole-vs-per-line restart divergence at ONE byte
-    // (the `y` of `.../.9<U+4EA5>y'lu...` classified SCE_RAKU_FUNCTION
-    // per-line, SCE_RAKU_DEFAULT whole-file) where the compiled
-    // reference is stable with the campaign's exact word lists
-    // (`probe_per_line`: 0 state/level/style diffs). Repro:
-    // `raku_per_line_restart_bug` below (replicates the campaign case
-    // via execute_case, so the inputs can never drift). DIAGNOSTIC LEAD
-    // from the repro: the divergence is ORDER-DEPENDENT — re-running
-    // the identical case in the same process makes it pass, pointing at
-    // shared state in the raku/word-list path. The campaign skips this
-    // case; `known_engine_bugs` re-runs it and expects the failure.
-    ("raku", 8),
-];
+const KNOWN_BUGS: &[(&str, usize)] = &[];
 
 /// Lexers exempt from the CRLF protocol (C): their reference-faithful
 /// colourising styles the `\r` of a `\r\n` pair differently from the
@@ -1776,7 +1769,7 @@ const KNOWN_BUG_SKIP_LEXERS: &[&str] = &[];
 /// diverges from its whole-file run in both style and fold level
 /// (`probe_window.cxx` on the exact windows: up to 23 style diffs and
 /// 5 level diffs), same shape as our port.
-const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "cppnocase", "latex"];
+const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "cppnocase", "latex", "raku"];
 
 /// Measured 2026-12-24 for `freebasic` (the one member classified from
 /// a campaign-configured case rather than the six-soup survey): with the
@@ -2661,65 +2654,4 @@ fn coffeescript_per_line_restart_diverges_reference_faithfully() {
         whole.styles != per_line.styles,
         "the reference-faithful CR/LF-split restart divergence is gone; re-adjudicate RESTART_EXEMPT_LEXERS"
     );
-}
-
-/// KNOWN BUG (port bug, NOT reference-faithful): the raku lexer's
-/// per-line restart diverges from its whole-file run on campaign doc
-/// #8 at exactly one byte. The compiled reference is stable on the
-/// same document with the same word lists (`probe_per_line`: 0
-/// state, 0 level, 0 style diffs). Byte-exact divergence (from the
-/// campaign's failure recipe): line 22 (bytes [170, 221)) styles
-/// bytes 170-205 identically in both runs, but byte 206 — the `y`
-/// after the three-byte U+4EA5 in `...krMs/.9<U+4EA5>y'lu...` —
-/// comes out as SCE_RAKU_FUNCTION in the per-line run and
-/// SCE_RAKU_DEFAULT in the whole-file run: the word classification
-/// of the identifier ending at the `'` differs between a call that
-/// starts at the line boundary and one that carries the state from
-/// the previous line. DIAGNOSTIC LEAD: the divergence is
-/// ORDER-DEPENDENT — re-running the identical case a second time in
-/// the same process (this repro after `known_engine_bugs`, both via
-/// `execute_case` with `DEFAULT_MASTER_SEED`) makes it pass, so some
-/// SHARED state (a cached buffer in the raku/word-list path) carries
-/// between lexer instances; a literal-input standalone repro
-/// reproduces only in some processes (the example binary reproduces
-/// it, the test binary does not — heap-layout dependent). This repro
-/// replicates the campaign case through `execute_case` itself so its
-/// inputs can never drift from the campaign's seed-derived ones.
-/// Fixing the lexer removes this repro's `#[ignore]` and the
-/// KNOWN_BUGS entry.
-#[test]
-#[ignore = "KNOWN port bug: raku per-line restart instability (reference is stable)"]
-fn raku_per_line_restart_bug() {
-    let corpus = Corpus::load();
-    let catalogue = notepadrust_syntax::catalogue();
-    let li = (0..catalogue.count())
-        .find(|&i| catalogue.name(i) == "raku")
-        .expect("raku in catalogue");
-    let result = panic::catch_unwind(AssertUnwindSafe(|| {
-        execute_case(
-            &corpus,
-            catalogue,
-            li,
-            8,
-            DEFAULT_MASTER_SEED,
-            1,
-            true,
-            None,
-            &mut CaseCounters::default(),
-        )
-    }));
-    match result {
-        Ok(Ok(())) => panic!(
-            "raku restart-stability fixed: remove the KNOWN_BUGS entry and this repro's #[ignore]"
-        ),
-        Ok(Err(_recipe)) => {}
-        Err(payload) => {
-            let msg = payload
-                .downcast_ref::<String>()
-                .cloned()
-                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
-                .unwrap_or_else(|| "unknown panic payload".to_string());
-            panic!("raku:8 panicked instead of diverging: {msg}");
-        }
-    }
 }

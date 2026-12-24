@@ -680,11 +680,19 @@ impl LexerRaku {
         let mut regex_ident = WordList::new(false);
         regex_ident.set_str("regex rule token", false);
         Self {
-            set_word: CharacterSet::new(SetBase::AlphaNum, "-_", true),
-            set_sigil: CharacterSet::new(SetBase::None, "$&%@", true),
-            set_twigil: CharacterSet::new(SetBase::None, "!*.:<=?^~", true),
-            set_operator: CharacterSet::new(SetBase::None, "^&\\()-+=|{}[]:;<>,?!.~", true),
-            set_special_var: CharacterSet::new(SetBase::None, "_/!", true),
+            // The reference's `CharacterSet(base, set, 0x80)` uses the
+            // deprecated 4-argument constructor whose third parameter is
+            // the ignored (asserted-equal-to-N) `size_`, NOT a membership
+            // flag: `valueAfter` defaults to false in every raku set, so
+            // non-ASCII bytes belong to NONE of them (the port originally
+            // mistranslated the 0x80 as `value_after=true`, which made
+            // every high byte a word/sigil/twigil/operator/special-var
+            // character — campaign raku:8).
+            set_word: CharacterSet::new(SetBase::AlphaNum, "-_", false),
+            set_sigil: CharacterSet::new(SetBase::None, "$&%@", false),
+            set_twigil: CharacterSet::new(SetBase::None, "!*.:<=?^~", false),
+            set_operator: CharacterSet::new(SetBase::None, "^&\\()-+=|{}[]:;<>,?!.~", false),
+            set_special_var: CharacterSet::new(SetBase::None, "_/!", false),
             regex_ident,
             options: OptionsRaku::default(),
             option_set: make_option_set(),

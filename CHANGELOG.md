@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.7.3] — 2026-12-24
+
+- **raku:8 — the last campaign pin — resolved; KNOWN_BUGS is empty.**
+  The restart divergence was a genuine port bug: the C++ raku
+  character sets use the reference's deprecated 4-argument
+  `CharacterSet(base, set, size_)` constructor (the `0x80` is the
+  ignored `size_`; `valueAfter` defaults to false), which the port
+  mistranslated as `value_after=true` — every non-ASCII byte became
+  a word/sigil/twigil/operator/special-var character. With the
+  reference's actual setting, a word byte following a multi-byte
+  character classifies as a standalone word, byte-identical to the
+  reference (only raku uses that constructor form; audited).
+- The same case's sliding-window divergence (first at byte 136:
+  REGEX vs REGEX_VAR) is reference-faithful — the compiled reference
+  diverges identically on the same window (`probe_window`: 2 style
+  diffs, first at 136) — raku joined `WINDOW_EXEMPT_LEXERS`; the pin
+  and its repro are removed.
+- The property campaign now runs with zero pinned port bugs: every
+  finding is either fixed (this release, 0.7.2, 0.7.1) or carries
+  probe-measured reference-faithfulness evidence.
+
 ## [0.7.2] — 2026-12-24
 
 - **fortran fold stability fix (campaign pins 29/31/32).** The
