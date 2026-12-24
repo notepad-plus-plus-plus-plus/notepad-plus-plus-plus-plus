@@ -18,6 +18,7 @@
     clippy::too_many_arguments
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{
     CharacterSet, SetBase, is_a_digit, is_a_digit_in_base, is_a_graphic, is_a_space, is_upper_case,
     isspacechar,

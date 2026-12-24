@@ -5,6 +5,7 @@
 //! `CatalogueModules`. The global catalogue populated here is what the
 //! Lexilla-compatible entry points use.
 
+use crate::alloc_compat::*;
 use crate::character_category::LexicalClass;
 use crate::document::Document;
 use crate::test_support::TestDocument;
@@ -232,7 +233,7 @@ impl LexerModule {
 /// A catalogue of lexer modules (`CatalogueModules`).
 #[derive(Default)]
 pub struct Catalogue {
-    modules: Vec<&'static LexerModule>,
+    modules: &'static [&'static LexerModule],
 }
 
 impl Catalogue {
@@ -254,9 +255,14 @@ impl Catalogue {
             .find(|lm| lm.language_name == language_name)
     }
 
-    /// Add a module to the catalogue (`AddLexerModule`).
-    pub fn add(&mut self, module: &'static LexerModule) {
-        self.modules.push(module);
+    /// Build from a static registration array, in registration order.
+    /// `const`, so the global catalogue is initialised at compile time —
+    /// thread-safe by construction with no runtime once-initialisation
+    /// (`AddLexerModule` fed the reference's mutable module table; here
+    /// the table is the frozen registration array).
+    #[must_use]
+    pub const fn new_const(modules: &'static [&'static LexerModule]) -> Self {
+        Self { modules }
     }
 
     /// Number of modules in the catalogue (`Count`).
@@ -280,6 +286,6 @@ impl Catalogue {
     /// Iterate the modules in registration order.
     #[must_use]
     pub fn modules(&self) -> &[&'static LexerModule] {
-        &self.modules
+        self.modules
     }
 }

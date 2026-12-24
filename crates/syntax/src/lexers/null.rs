@@ -3,6 +3,7 @@
 //! Port of Lexilla's `lexers/LexNull.cxx`: all style bytes stay 0; only
 //! the final segment is marked. Upstream registers no folder.
 
+use crate::alloc_compat::*;
 use crate::document::Document;
 use crate::lex_accessor::LexAccessor;
 use crate::lexer_module::{Lexer5, LexerModule};

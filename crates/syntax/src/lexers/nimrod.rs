@@ -28,6 +28,7 @@
     clippy::manual_range_contains
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{is_alpha_numeric, make_lower_case_byte};
 use crate::constants::*;
 use crate::document::{Document, SciPosition};

@@ -25,6 +25,7 @@
     clippy::while_let_on_iterator
 )]
 
+use crate::alloc_compat::*;
 use std::collections::BTreeMap;
 
 use crate::character_set::{

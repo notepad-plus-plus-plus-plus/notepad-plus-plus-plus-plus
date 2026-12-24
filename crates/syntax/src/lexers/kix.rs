@@ -14,6 +14,7 @@
     clippy::manual_range_contains
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{is_a_digit, is_alpha_numeric};
 use crate::constants::*;
 use crate::document::Document;

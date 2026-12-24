@@ -9,6 +9,7 @@
 //! not highlighted, and embedded HTML is not highlighted.
 
 use crate::AnyOf;
+use crate::alloc_compat::*;
 use crate::character_set::{is_a_digit, is_a_space_or_tab, isspacechar};
 use crate::constants::*;
 

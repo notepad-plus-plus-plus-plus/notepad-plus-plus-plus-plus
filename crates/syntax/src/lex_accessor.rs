@@ -9,6 +9,7 @@
 //! Methods that mirror non-const C++ methods (byte reads, `RangeView`,
 //! styling output) take `&mut self`.
 
+use crate::alloc_compat::*;
 use crate::document::Document;
 pub use crate::document::SciPosition;
 

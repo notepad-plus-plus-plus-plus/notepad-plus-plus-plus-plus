@@ -8,9 +8,13 @@ authors.workspace = true
 repository.workspace = true
 
 [features]
+default = ["std"]
+# The std conveniences the host-facing harness and the Edit adapter need
+# (the engine proper is `no_std` + `alloc` without it).
+std = []
 # Drive the Syntax lexers through Edit's `LexerInstance` contract
 # (`Editor::set_lexer`). Adds the one-way notepadrust-edit dependency.
-edit = ["dep:notepadrust-edit"]
+edit = ["std", "dep:notepadrust-edit"]
 
 [dependencies]
 notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "0643ed21af099c5ce5e5f5b3f3f0374ddad5c5d8", optional = true }

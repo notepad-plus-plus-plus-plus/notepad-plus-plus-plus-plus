@@ -20,6 +20,7 @@
     clippy::if_same_then_else
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{CharacterSet, SetBase, is_a_digit, is_a_space, is_a_space_or_tab};
 use crate::constants::*;
 use crate::document::Document;
@@ -529,7 +530,7 @@ impl LexerPascal {
         if init_style == SCE_PAS_MULTILINESTRING && start_pos > 0 {
             let end_pos = start_pos + length;
             // Look for line start not in SCE_PAS_MULTILINESTRING
-            let mut line = std::cmp::max(styler.get_line(start_pos) - 1, 0);
+            let mut line = core::cmp::max(styler.get_line(start_pos) - 1, 0);
             while line > 0
                 && styler.style_index_at(styler.line_start(line)) == SCE_PAS_MULTILINESTRING
             {

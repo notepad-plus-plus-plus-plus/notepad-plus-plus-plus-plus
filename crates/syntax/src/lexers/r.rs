@@ -15,6 +15,7 @@
     clippy::if_same_then_else
 )]
 
+use crate::alloc_compat::*;
 use crate::character_category::{LexicalClass, is_xid_continue, is_xid_start};
 use crate::character_set::{
     is_a_digit, is_a_hex_digit, is_alpha_numeric, is_an_octal_digit, is_upper_or_lower_case,

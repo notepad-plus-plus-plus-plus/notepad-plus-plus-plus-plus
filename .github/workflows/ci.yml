@@ -85,6 +85,17 @@ jobs:
           g++ -std=c++17 -Wall -Wextra crates/syntax-cabi/host/host_roundtrip.cxx -ldl -o host_roundtrip
           ./host_roundtrip target/debug/libLexilla.so
 
+      - name: no_std engine builds (alloc-only, std feature off)
+        run: cargo build -p notepadrust-syntax --no-default-features
+
+      - name: WASM build + parity harness (wasm32-unknown-unknown)
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build -p notepadrust-syntax-wasm --target wasm32-unknown-unknown
+          node tools/wasm_harness.js \
+            target/wasm32-unknown-unknown/debug/wasm_highlight.wasm \
+            crates/syntax-wasm/expected.txt
+
       - name: Benchmarks (quick run, recorded as an artifact)
         run: cargo bench -p notepadrust-syntax --bench lexing -- --quick --json | tee bench-results.jsonl
 
@@ -175,3 +186,60 @@ jobs:
           $dll = (Resolve-Path target/debug/Lexilla.dll).Path
           & .\host_roundtrip.exe $dll
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  macos-test:
+    name: macOS build, lint, and test (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # aarch64 (Apple silicon) + x86_64 (Intel)
+        runner: [macos-latest, macos-13]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace
+
+      - name: Edit integration (pinned Git dependency)
+        run: |
+          cargo test --workspace --features edit
+          cargo clippy --workspace --all-targets --features edit -- -D warnings
+
+      - name: Build the Lexilla shared library
+        run: cargo build -p notepadrust-syntax-cabi
+
+      - name: Verify Lexilla exports
+        run: |
+          nm -gU target/debug/libLexilla.dylib > exports.txt
+          for symbol in CreateLexer GetLexerCount GetLexerName GetLexerFactory \
+                        LexerNameFromID GetLibraryPropertyNames SetLibraryProperty \
+                        GetNameSpace; do
+            # Mach-O's linker prepends a single underscore to C
+            # symbols, so accept either form.
+            grep -qE " T _?${symbol}$" exports.txt || {
+              echo "Missing export: ${symbol}"
+              exit 1
+            }
+          done
+
+      - name: C++ host round-trip
+        run: |
+          clang++ -std=c++17 -Wall -Wextra crates/syntax-cabi/host/host_roundtrip.cxx -o host_roundtrip
+          ./host_roundtrip target/debug/libLexilla.dylib
+
+      - name: no_std engine builds (alloc-only, std feature off)
+        run: cargo build -p notepadrust-syntax --no-default-features

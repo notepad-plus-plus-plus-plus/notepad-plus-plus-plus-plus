@@ -20,6 +20,7 @@
     clippy::nonminimal_bool
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{
     is_a_digit, is_a_space, is_a_space_or_tab, isoperator, make_lower_case_byte,
 };

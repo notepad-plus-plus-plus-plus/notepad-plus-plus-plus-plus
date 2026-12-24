@@ -4,6 +4,44 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] — 2026-12-24
+
+Roadmap Phase 7 (portability and reach), all four tasks landed:
+
+- **`no_std` + `alloc` engine.** A `std` feature (default on) now
+  gates the std conveniences; without it the engine is `no_std` +
+  `alloc`. The 136 port files compile untouched in both modes
+  (`extern crate alloc as std` keeps every `std::` path resolving;
+  an `alloc_compat` glob supplies the bare `String`/`Vec`/`Box`/
+  `ToString` the std prelude would). The global catalogue is a
+  compile-time const slice — the `OnceLock` is gone and catalogue
+  access is thread-safe by construction. `test_support` turned out
+  alloc-clean and stays ungated; the Edit adapter's `Mutex` pins the
+  `edit` feature to `std`.
+- **WASM.** `crates/syntax-wasm`: the dependency-free
+  `wasm32-unknown-unknown` example (bump allocator + trap panic
+  handler confined to that crate — the engine keeps
+  `forbid(unsafe_code)`), a generated one-fixture-per-lexer corpus
+  (139 documents, `tools/gen_wasm_corpus.py`), a committed checksum
+  table (`expected.txt`), a host parity test (`tests/wasm_parity.rs`)
+  and a node harness (`tools/wasm_harness.js`). **wasm/host
+  byte-parity: 139/139 lexers identical** (styles + fold levels +
+  line states) — verified in CI on every push.
+- **macOS CI.** A `macos-test` job mirrors the Linux job (fmt,
+  clippy `-D warnings`, full tests, edit integration, the `.dylib`
+  export check with Mach-O underscore tolerance, clang++ host
+  round-trip, no_std build) on `macos-latest` (aarch64) and
+  `macos-13` (x86_64).
+- **ABI v2 decision recorded** (`docs/abi-v2-decision.md`): deferred
+  with binding triggers (extended catalogue, refined-mode C demand,
+  ENGINE-2 config stabilization) and binding constraints
+  (additivity, typed mode flags, capability-announcing catalogue
+  extension points, a frozen ABI suite from day one).
+
+Differential battery byte-unchanged; the full workspace suite,
+the no_std build and clippy `-D warnings` on both feature sets all
+green.
+
 ## [0.7.3] — 2026-12-24
 
 - **raku:8 — the last campaign pin — resolved; KNOWN_BUGS is empty.**

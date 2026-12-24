@@ -9,6 +9,7 @@
 
 #![allow(clippy::collapsible_if, clippy::collapsible_else_if)]
 
+use crate::alloc_compat::*;
 use crate::constants::*;
 use crate::document::Document;
 use crate::lexer_module::{Lexer5, LexerModule};

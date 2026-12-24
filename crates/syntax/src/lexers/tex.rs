@@ -16,6 +16,7 @@
     clippy::too_many_arguments
 )]
 
+use crate::alloc_compat::*;
 use crate::character_category::LexicalClass;
 use crate::character_set::is_a_digit;
 use crate::constants::*;

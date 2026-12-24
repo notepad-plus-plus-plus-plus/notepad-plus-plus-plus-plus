@@ -31,6 +31,7 @@
 //! # }
 //! ```
 
+use crate::alloc_compat::*;
 use crate::lexer_module::Lexer5;
 
 mod edit_document;

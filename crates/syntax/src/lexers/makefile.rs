@@ -15,6 +15,7 @@
 )]
 
 use crate::AnyOf;
+use crate::alloc_compat::*;
 
 use crate::character_set::{is_upper_or_lower_case, isspacechar};
 use crate::constants::*;

@@ -15,6 +15,7 @@
     clippy::if_same_then_else
 )]
 
+use crate::alloc_compat::*;
 use std::collections::BTreeMap;
 
 use crate::character_set::{

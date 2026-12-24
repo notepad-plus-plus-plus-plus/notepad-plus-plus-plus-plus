@@ -14,6 +14,7 @@
     clippy::while_let_loop
 )]
 
+use crate::alloc_compat::*;
 use crate::constants::*;
 use crate::document::Document;
 use crate::lex_accessor::LexAccessor;

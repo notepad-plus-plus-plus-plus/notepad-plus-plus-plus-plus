@@ -15,6 +15,7 @@
     clippy::manual_range_contains,
     clippy::collapsible_match
 )]
+use crate::alloc_compat::*;
 use crate::character_set::{is_a_digit, is_a_space_or_tab};
 use crate::constants::*;
 use crate::document::Document;

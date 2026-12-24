@@ -15,6 +15,7 @@
     clippy::collapsible_match
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{
     CharacterSet, SetBase, is_a_digit, is_a_space, is_lower_case, isoperator,
 };

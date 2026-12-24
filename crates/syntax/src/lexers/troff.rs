@@ -22,6 +22,7 @@
     clippy::manual_range_contains
 )]
 
+use crate::alloc_compat::*;
 use crate::character_set::{is_a_digit, isspacechar};
 use crate::constants::*;
 use crate::document::Document;
@@ -188,7 +189,7 @@ fn troff_escape_quote_size(
     end_pos - start_line + 1
 }
 
-/// `i += std::min((Sci_PositionU)2, endPos-i)` with the reference's unsigned
+/// `i += core::cmp::min((Sci_PositionU)2, endPos-i)` with the reference's unsigned
 /// wrap: when `i` already passed `endPos` the difference wraps and `2` wins.
 fn add_min_two(end_pos: isize, i: isize) -> isize {
     (end_pos as usize).wrapping_sub(i as usize).min(2) as isize
