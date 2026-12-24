@@ -364,13 +364,16 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist | Out-Null
           $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          # makensis compiles relative paths against the script's own
+          # directory, so ICON, MAINBINPATH and OUTFILE are passed
+          # relative to packaging\windows.
           & makensis /V2 `
             /DVERSION=$v `
             /DDISPLAYVERSION=$v `
             /DHOMEPAGE=https://github.com/notepadrust/notepadrust `
-            /DMAINBINPATH=target\release `
-            /DICON=assets\icons\notepad.ico `
-            /DOUTFILE=dist\Notepad_${v}_x64-setup.exe `
+            /DMAINBINPATH=..\..\target\release `
+            /DICON=..\..\assets\icons\notepad.ico `
+            /DOUTFILE=..\..\dist\Notepad_${v}_x64-setup.exe `
             packaging\windows\notepad-installer.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -658,13 +661,16 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist | Out-Null
           $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          # makensis compiles relative paths against the script's own
+          # directory, so ICON, MAINBINPATH and OUTFILE are passed
+          # relative to packaging\windows.
           & makensis /V2 `
             /DVERSION=$v `
             /DDISPLAYVERSION=$v `
             /DHOMEPAGE=https://github.com/notepadrust/notepadrust `
-            /DMAINBINPATH=target\release `
-            /DICON=assets\icons\notepad.ico `
-            /DOUTFILE=dist\Notepad_${v}_x64-setup.exe `
+            /DMAINBINPATH=..\..\target\release `
+            /DICON=..\..\assets\icons\notepad.ico `
+            /DOUTFILE=..\..\dist\Notepad_${v}_x64-setup.exe `
             packaging\windows\notepad-installer.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

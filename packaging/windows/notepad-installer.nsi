@@ -34,6 +34,11 @@ SetCompressor /SOLID lzma
 !include "installer-ui.nsh"
 !include "utils.nsh"
 
+; makensis compiles relative paths against the directory of this
+; script, so the caller passes OUTFILE (and ICON and MAINBINPATH)
+; relative to packaging\windows.
+OutFile "${OUTFILE}"
+
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
 
