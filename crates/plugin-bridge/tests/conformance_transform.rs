@@ -388,8 +388,9 @@ fn transform_conformance_run() {
         "the plugin's edit reached the live document"
     );
     assert_eq!(
-        host.selection.caret, 5,
-        "the plugin's caret movement reached the widget"
+        host.selection.caret, 0,
+        "the engine's post-replace selection (collapsed to the target \
+         start, like upstream's MoveForInsertDelete) reached the widget"
     );
 
     // The engine and the widget agree (a plugin query flushes the
