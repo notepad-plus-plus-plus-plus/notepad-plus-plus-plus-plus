@@ -21,11 +21,11 @@ and all geometry authored in 96-DPI pixels and scaled per session.
 | Invocation | Behavior |
 | --- | --- |
 | (interactive) | Main page → progress → finish page. The finish page offers the desktop shortcut (checked) and first launch. |
-| `/S` | No UI. NSIS `/D=<dir>` honored. Desktop shortcut created. |
-| `/P` | Passive: no prompts, progress only, auto-closes. Desktop shortcut created. |
+| `/S` | No UI. NSIS `/D=<dir>` honored. Desktop shortcut created unless `/NS`. |
+| `/P` | Passive: no prompts, progress only, auto-closes. Desktop shortcut created unless `/NS`. |
 | `/UPDATE` | The in-app updater's invocation: implies `/P`. Skips nothing safety-wise; relaunches via `/R`. |
 | `/R /ARGS <args>` | Relaunch `notepad.exe` after a successful install, forwarding `<args>` (the updater passes `--updated`). |
-| `/NS` | No Start Menu shortcut. |
+| `/NS` | No shortcuts: neither the Start Menu shortcut nor a desktop shortcut is created, whatever the mode promised. |
 
 Per-machine scope: `RequestExecutionLevel admin`, the default location
 is `$PROGRAMFILES64\Notepad`, and the previous installation's location

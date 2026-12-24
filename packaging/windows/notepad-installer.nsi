@@ -238,8 +238,9 @@ Section "Install" SecInstall
     CreateShortcut "$SMPROGRAMS\Notepad.lnk" "$INSTDIR\notepad.exe"
   ${EndIf}
   ; Passive and silent runs create the desktop shortcut themselves; the
-  ; interactive finish page asks instead.
+  ; interactive finish page asks instead. /NS declines it either way.
   ${If} $NotepadPassive == "1"
+  ${AndIf} $NotepadNoShortcuts == "0"
     CreateShortcut "$DESKTOP\Notepad.lnk" "$INSTDIR\notepad.exe"
   ${EndIf}
 
