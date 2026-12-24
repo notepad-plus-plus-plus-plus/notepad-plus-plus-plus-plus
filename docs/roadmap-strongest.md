@@ -755,7 +755,7 @@ complete at 139/139 (`bib` first-party), the hygiene batch, the
 SHA-256 byte-integrity canary, the PropertyNames parity layer, the
 `cppnocase` fixture, the prose truth-pass, and the measured
 head-to-head against the compiled reference (`docs/benchmarks.md`,
-CI-gated: aggregate **~0.9×, 589 cases** (0.75× before Phase 6)
+CI-gated: aggregate **~0.94×, 589 cases** (0.75× before Phase 6)
 first target). **Phase 3 is complete** (0.4.0–0.5.0: `create_lexer_refined` + the
 `go` alias, the capacity-clamp audit over all 71 fixed-buffer sites —
 the observable clamps (tcmd's 16,384 line, the tex/metapost interface
@@ -1259,7 +1259,7 @@ runner-variance band (−7%…+49%, median +33%) · **measured head-to-head
 vs the compiled reference (Phase 2)**: all committed documents through both
 engines, one machine, one methodology; CI job gates the subset shape
 against the committed baseline and attaches artifacts
-(`docs/benchmarks.md`: aggregate ~0.9×, per-lexer table) ·
+(`docs/benchmarks.md`: aggregate ~0.94×, per-lexer table) ·
 **refined-mode dual suite (Phase 3)**: `tests/refined.rs` — classic
 halves equal the pinned oracle bytes, refined halves assert the
 documented improvements (the tcmd line growth, the Go alias default,
@@ -1274,11 +1274,11 @@ proving which clamps are observable · the third reference-bug record
 | --- | --- | --- |
 | 0 — Hygiene and baselines | **Complete** (2026-12-23, 0.2.0) | All items landed except the Edit-side property gap (coordinated separately). The `PropertyNames` item resolved by evidence — see §8 Phase 0 |
 | 1 — Catalogue completion (`bib`) | **Complete** (2026-12-23, 0.2.0) | 139/139; value-free paths oracle-verified, value paths hand-verified (two corpora: 3 TestLexers-format docs + 13 firstparty docs with `VERIFICATION.md` and reference-verified corners); `cppnocase` fixtures added (559 total, including the erlang word-buffer boundary fixture) |
-| 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate 0.90× after steps 1-4 (0.75× before); `docs/benchmarks.md` + CI gate + pinned reference asset |
+| 2 — Measured head-to-head | **Complete** (2026-12-23, 0.3.0) | all committed documents, both engines, one machine; aggregate 0.94× after steps 1-5 (0.75× before); `docs/benchmarks.md` + CI gate + pinned reference asset |
 | 3 — Refined mode | **Complete** (2026-12-23, 0.4.0 + 0.5.0) | surface + aliases + diagnostics; the 71-site capacity audit: observable clamps grow (tcmd line, tex/metapost interface lines, clarion numeric), word classes pinned non-observable; cpp names + Go default live; the audit fixed the metapost `interface=none` port panic (L10); the erlang `cur[100]` truncation re-classified as observable and ported (L4) |
 | 4 — Property/fuzz engine | **Machinery landed, convergence in progress** (2026-12-23, 0.6.0) | deterministic campaign over all 139 lexers (soup/truncation/CRLF corpora, watchdog): host never-reproduce fixes landed (TestDocument clamps, partial-UTF-8, `colour_to` NDEBUG parity, cpp task-marker bound); the reference's own instability surface measured for the first time (probe tools committed); 10 port bugs found and pinned with repros (7 restart, 3 hangs — L11); the campaign runs `#[ignore]`d until the pins are fixed |
 | 5 — Beyond the reference catalogue | Not started | `extended` feature; see also Phase 13 |
-| 6 — Performance programme | **Steps 1-4 landed** (2026-12-23, 0.5.1/0.6.1/0.6.2/0.6.3) | step 1: allocation, re-read and per-call-zeroing removal (0.753x -> 0.817x); step 2: right-sized accessor buffers + reused line buffers (0.817x -> 0.841x); step 3: read-path inlining, `memcmp` word lookups, real substring search (0.839x -> **0.887x**); step 4: the word paths stop allocating — 19 lexers' per-word `String`/`Vec` dropped for byte lookups and stack-inline word buffers (A/B pairs on two boxes: 0.883x -> 0.899x, then 0.890x -> 0.894x with a 0.880-0.894x same-code band; median 0.819 -> 0.829, W 9 -> 14, ada 0.70 -> 0.90 and lisp/gap/cmake/clarion +0.1-0.2x on both); byte-exactness re-verified per change |
+| 6 — Performance programme | **Steps 1-4 landed** (2026-12-23, 0.5.1/0.6.1/0.6.2/0.6.3) | step 1: allocation, re-read and per-call-zeroing removal (0.753x -> 0.817x); step 2: right-sized accessor buffers + reused line buffers (0.817x -> 0.841x); step 3: read-path inlining, `memcmp` word lookups, real substring search (0.839x -> **0.887x**); steps 4-5: the word paths stop allocating — 38 lexers' per-word `String`/`Vec` dropped for byte lookups and stack-inline word buffers (step 4 A/B pairs on two boxes: 0.883x -> 0.899x, then 0.890x -> 0.894x; step 5 converts the remaining 19 compare-class sites — interleaved A/B **0.894x -> 0.936x**, median 0.829 -> 0.847, eiffel 0.76 -> 1.03, matlab/r/ruby/spice/lout +0.12-0.18x, powerpro 0.96 -> 1.70x); byte-exactness re-verified per change |
 | 7 — Portability (no_std/WASM/macOS) | Not started | |
 | 8 — Docs and host ergonomics | Not started | |
 | 9 — Syntax 1.0 | Not started | |

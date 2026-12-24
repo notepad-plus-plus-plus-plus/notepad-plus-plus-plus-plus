@@ -97,12 +97,11 @@ impl LexerSas {
                         let mut s = [0u8; 1000];
                         sc.get_current_lowered(&mut s);
                         let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-                        let word = String::from_utf8_lossy(&s[..len]).into_owned();
-                        if self.keywords[0].in_list_str(&word) {
+                        if self.keywords[0].in_list(&s[..len]) {
                             sc.change_state(SCE_SAS_MACRO_KEYWORD);
-                        } else if self.keywords[1].in_list_str(&word) {
+                        } else if self.keywords[1].in_list(&s[..len]) {
                             sc.change_state(SCE_SAS_BLOCK_KEYWORD);
-                        } else if self.keywords[2].in_list_str(&word) {
+                        } else if self.keywords[2].in_list(&s[..len]) {
                             sc.change_state(SCE_SAS_MACRO_FUNCTION);
                         }
                         sc.set_state(SCE_SAS_DEFAULT);

@@ -48,25 +48,25 @@ fn lower_case(c: i32) -> i32 {
     c
 }
 
-fn check_keyword_fold_point(s: &str) -> i32 {
-    if s == "if"
-        || s == "for"
-        || s == "switch"
-        || s == "while"
-        || s == "try"
-        || s == "do"
-        || s == "parfor"
-        || s == "classdef"
-        || s == "spmd"
-        || s == "arguments"
-        || s == "methods"
-        || s == "properties"
-        || s == "events"
-        || s == "function"
+fn check_keyword_fold_point(s: &[u8]) -> i32 {
+    if s == b"if"
+        || s == b"for"
+        || s == b"switch"
+        || s == b"while"
+        || s == b"try"
+        || s == b"do"
+        || s == b"parfor"
+        || s == b"classdef"
+        || s == b"spmd"
+        || s == b"arguments"
+        || s == b"methods"
+        || s == b"properties"
+        || s == b"events"
+        || s == b"function"
     {
         return 1;
     }
-    if s.starts_with("end") || s == "until" {
+    if s.starts_with(b"end") || s == b"until" {
         return -1;
     }
     0
@@ -253,11 +253,11 @@ fn colourise_matlab_octave_doc(
                 let mut buf = [0u8; 100];
                 sc.get_current(&mut buf);
                 let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-                let s = String::from_utf8_lossy(&buf[..len]).into_owned();
+                let s = &buf[..len];
                 let mut not_keyword = false;
                 transpose = false;
 
-                if keywords.in_list_str(&s) {
+                if keywords.in_list(&buf[..len]) {
                     expecting_arguments_block = if func_declaration_line || in_arguments_scope != 0
                     {
                         expecting_arguments_block
@@ -265,12 +265,12 @@ fn colourise_matlab_octave_doc(
                         0
                     };
 
-                    if s == "end" && allow_end_op != 0 {
+                    if s == b"end" && allow_end_op != 0 {
                         sc.change_state(SCE_MATLAB_NUMBER);
                         not_keyword = true;
-                    } else if s == "end" && allow_end_op == 0 {
+                    } else if s == b"end" && allow_end_op == 0 {
                         in_arguments_scope = 0;
-                    } else if s == "function" {
+                    } else if s == b"function" {
                         // Need this flag to handle "arguments" block correctly
                         func_declaration_line = true;
                         expecting_arguments_block = if ismatlab {
@@ -278,7 +278,7 @@ fn colourise_matlab_octave_doc(
                         } else {
                             0
                         };
-                    } else if s == "classdef" {
+                    } else if s == b"classdef" {
                         // Need this flag to process "events", "methods" and "properties" blocks
                         in_class_scope = MATLAB_STATE_IN_CLASS_SCOPE;
                     }
@@ -286,7 +286,7 @@ fn colourise_matlab_octave_doc(
                     // "arguments" is a keyword here, despite not being in the keywords list
                     if expecting_arguments_block != 0
                         && !(func_declaration_line || in_arguments_scope != 0)
-                        && s == "arguments"
+                        && s == b"arguments"
                     {
                         // We've entered an "arguments" block
                         in_arguments_scope = MATLAB_STATE_IN_ARGUMENTS_SCOPE;
@@ -309,7 +309,7 @@ fn colourise_matlab_octave_doc(
                         // syntax lexer may erroneously ignore a keyword.
                         if !(in_class_scope != 0
                             && folding_level <= 2
-                            && (s == "properties" || s == "methods" || s == "events"))
+                            && (s == b"properties" || s == b"methods" || s == b"events"))
                         {
                             sc.change_state(SCE_MATLAB_IDENTIFIER);
                             transpose = true;
@@ -320,7 +320,7 @@ fn colourise_matlab_octave_doc(
 
                 sc.set_state(SCE_MATLAB_DEFAULT);
                 if !not_keyword {
-                    folding_level += check_keyword_fold_point(&s);
+                    folding_level += check_keyword_fold_point(s);
                 }
             }
 
@@ -595,7 +595,7 @@ fn fold_matlab_octave_doc_inner(
     let mut level_next = level_current;
     let mut ch_next = styler.char_at(start_pos as SciPosition);
     let mut style_next = styler.style_at(start_pos as SciPosition);
-    let mut word = String::new();
+    let mut word: Vec<u8> = Vec::new();
     let mut i = start_pos as SciPosition;
     while i < end_pos {
         let ch = ch_next;
@@ -620,11 +620,11 @@ fn fold_matlab_octave_doc_inner(
         }
         // keyword
         if style == SCE_MATLAB_KEYWORD as u8 {
-            word.push(char::from_u32(lower_case(i32::from(ch)) as u32).unwrap_or('\0'));
+            word.push(lower_case(i32::from(ch)) as u8);
             if word.len() == 100 {
                 // prevent overflow
                 word.clear();
-                word.push('\0');
+                word.push(0);
             }
             if style_next != SCE_MATLAB_KEYWORD as u8 {
                 let level_delta = check_keyword_fold_point(&word);

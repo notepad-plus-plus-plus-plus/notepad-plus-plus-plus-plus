@@ -133,12 +133,15 @@ impl LexerMmixal {
                     let mut s0 = [0u8; 100];
                     sc.get_current(&mut s0);
                     let len = s0.iter().position(|&b| b == 0).unwrap_or(s0.len());
-                    let word = String::from_utf8_lossy(&s0[..len]).into_owned();
                     // ignore base prefix for match
-                    let word = word.strip_prefix(':').unwrap_or(&word).to_string();
-                    if self.keywords[1].in_list_str(&word) {
+                    let word: &[u8] = if len > 0 && s0[0] == b':' {
+                        &s0[1..len]
+                    } else {
+                        &s0[..len]
+                    };
+                    if self.keywords[1].in_list(word) {
                         sc.change_state(SCE_MMIXAL_REGISTER);
-                    } else if self.keywords[2].in_list_str(&word) {
+                    } else if self.keywords[2].in_list(word) {
                         sc.change_state(SCE_MMIXAL_SYMBOL);
                     }
                     sc.set_state(SCE_MMIXAL_OPERANDS);

@@ -220,23 +220,22 @@ impl LexerRebol {
                     let mut s = [0u8; 100];
                     sc.get_current_lowered(&mut s);
                     let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-                    let word = String::from_utf8_lossy(&s[..len]).into_owned();
-                    block_comment = word == "comment";
-                    if self.keywords[7].in_list_str(&word) {
+                    block_comment = &s[..len] == b"comment";
+                    if self.keywords[7].in_list(&s[..len]) {
                         sc.change_state(SCE_REBOL_WORD8);
-                    } else if self.keywords[6].in_list_str(&word) {
+                    } else if self.keywords[6].in_list(&s[..len]) {
                         sc.change_state(SCE_REBOL_WORD7);
-                    } else if self.keywords[5].in_list_str(&word) {
+                    } else if self.keywords[5].in_list(&s[..len]) {
                         sc.change_state(SCE_REBOL_WORD6);
-                    } else if self.keywords[4].in_list_str(&word) {
+                    } else if self.keywords[4].in_list(&s[..len]) {
                         sc.change_state(SCE_REBOL_WORD5);
-                    } else if self.keywords[3].in_list_str(&word) {
+                    } else if self.keywords[3].in_list(&s[..len]) {
                         sc.change_state(SCE_REBOL_WORD4);
-                    } else if self.keywords[2].in_list_str(&word) {
+                    } else if self.keywords[2].in_list(&s[..len]) {
                         sc.change_state(SCE_REBOL_WORD3);
-                    } else if self.keywords[1].in_list_str(&word) {
+                    } else if self.keywords[1].in_list(&s[..len]) {
                         sc.change_state(SCE_REBOL_WORD2);
-                    } else if self.keywords[0].in_list_str(&word) {
+                    } else if self.keywords[0].in_list(&s[..len]) {
                         sc.change_state(SCE_REBOL_WORD);
                     }
                     // Keep same style if there are refinements

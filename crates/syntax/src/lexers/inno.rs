@@ -329,22 +329,21 @@ impl LexerInno {
                         buffer.push(make_lower_case_byte(ch));
                     } else {
                         state = SCE_INNO_DEFAULT;
-                        let word = String::from_utf8_lossy(&buffer).into_owned();
 
                         // Check if the buffer contains a keyword
                         if !is_code
-                            && standard_keywords.in_list_str(&word)
+                            && standard_keywords.in_list(&buffer)
                             && inno_next_not_blank_is(i, &mut styler, b'=')
                         {
                             styler.colour_to((i - 1) as usize, SCE_INNO_KEYWORD);
                         } else if !is_code
-                            && parameter_keywords.in_list_str(&word)
+                            && parameter_keywords.in_list(&buffer)
                             && inno_next_not_blank_is(i, &mut styler, b':')
                         {
                             styler.colour_to((i - 1) as usize, SCE_INNO_PARAMETER);
-                        } else if is_code && pascal_keywords.in_list_str(&word) {
+                        } else if is_code && pascal_keywords.in_list(&buffer) {
                             styler.colour_to((i - 1) as usize, SCE_INNO_KEYWORD_PASCAL);
-                        } else if !is_code && user_keywords.in_list_str(&word) {
+                        } else if !is_code && user_keywords.in_list(&buffer) {
                             styler.colour_to((i - 1) as usize, SCE_INNO_KEYWORD_USER);
                         } else {
                             styler.colour_to((i - 1) as usize, SCE_INNO_DEFAULT);
@@ -363,7 +362,7 @@ impl LexerInno {
                         let word = String::from_utf8_lossy(&buffer).into_owned();
 
                         // Check if the buffer contains a section name
-                        if section_keywords.in_list_str(&word) {
+                        if section_keywords.in_list(&buffer) {
                             styler.colour_to(i as usize, SCE_INNO_SECTION);
                             is_code = equal_case_insensitive(&word, "code");
 

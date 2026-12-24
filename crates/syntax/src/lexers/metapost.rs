@@ -328,22 +328,19 @@ impl LexerMetapost {
                 if !is_metapost_identifier(sc.ch) && sc.length_current() > 0 {
                     if sc.state == SCE_METAPOST_COMMAND {
                         let key = sc.current_view().to_vec();
-                        let key_str = String::from_utf8_lossy(&key).into_owned();
-                        if key_str == "btex" || key_str == "verbatimtex" {
+                        if key == b"btex" || key == b"verbatimtex" {
                             sc.change_state(SCE_METAPOST_GROUP);
                             in_tex = true;
                         } else if in_tex {
-                            if key_str == "etex" {
+                            if key == b"etex" {
                                 sc.change_state(SCE_METAPOST_GROUP);
                                 in_tex = false;
                             } else {
                                 sc.change_state(SCE_METAPOST_TEXT);
                             }
-                        } else if self.keywords[0].exists()
-                            && self.keywords[0].in_list_str(&key_str)
-                        {
+                        } else if self.keywords[0].exists() && self.keywords[0].in_list(&key) {
                             sc.change_state(SCE_METAPOST_COMMAND);
-                        } else if keywords2.exists() && keywords2.in_list_str(&key_str) {
+                        } else if keywords2.exists() && keywords2.in_list(&key) {
                             sc.change_state(SCE_METAPOST_EXTRA);
                         } else {
                             sc.change_state(SCE_METAPOST_TEXT);

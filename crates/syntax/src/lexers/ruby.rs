@@ -33,7 +33,7 @@ use crate::character_set::{
 use crate::constants::*;
 use crate::document::Document;
 use crate::document::SciPosition;
-use crate::in_list::in_list;
+use crate::in_list::in_list_bytes;
 use crate::lex_accessor::LexAccessor;
 use crate::lexer_module::{Lexer5, LexerModule};
 use crate::option_set::{OptionSet, set_option_value_bool};
@@ -199,34 +199,34 @@ fn classify_word_rb(
     ch_next: u8,
     keywords: &WordList,
     styler: &mut LexAccessor<'_>,
-    prev_word: &mut String,
+    prev_word: &mut Vec<u8>,
     id_classer: &crate::sub_styles::WordClassifier,
 ) -> i32 {
     let start = styler.get_start_segment() as SciPosition;
     let word_bytes = styler.get_range(start, end);
-    let word = String::from_utf8_lossy(&word_bytes).into_owned();
     let mut ch_attr = SCE_RB_IDENTIFIER;
     let mut style = SCE_RB_DEFAULT;
-    if prev_word == "class" {
+    if prev_word == b"class" {
         ch_attr = SCE_RB_CLASSNAME;
-    } else if prev_word == "module" {
+    } else if prev_word == b"module" {
         ch_attr = SCE_RB_MODULE_NAME;
-    } else if prev_word == "def" {
+    } else if prev_word == b"def" {
         ch_attr = SCE_RB_DEFNAME;
         if ch == b'.' || (ch == b':' && ch_next == b':') {
-            if word == "self" {
+            if word_bytes == b"self" {
                 style = SCE_RB_WORD_DEMOTED;
             } else {
                 style = SCE_RB_IDENTIFIER;
-                let sub_style = id_classer.value_for(word.as_bytes());
+                let sub_style = id_classer.value_for(&word_bytes);
                 if sub_style >= 0 {
                     style = sub_style;
                 }
             }
         }
     } else if (start == 0) || !follows_dot(start - 1, styler) {
-        if keywords.in_list_str(&word) {
-            if keyword_is_ambiguous(&word) && keyword_is_modifier(&word, start, styler) {
+        if keywords.in_list(&word_bytes) {
+            if keyword_is_ambiguous(&word_bytes) && keyword_is_modifier(&word_bytes, start, styler)
+            {
                 // Demoted keywords are colored as keywords,
                 // but do not affect changes in indentation.
                 //
@@ -239,10 +239,10 @@ fn classify_word_rb(
             } else {
                 ch_attr = SCE_RB_WORD;
                 style = SCE_RB_WORD;
-                *prev_word = word.clone();
+                *prev_word = word_bytes.clone();
             }
         } else {
-            let sub_style = id_classer.value_for(word.as_bytes());
+            let sub_style = id_classer.value_for(&word_bytes);
             if sub_style >= 0 {
                 style = sub_style;
             }
@@ -257,7 +257,7 @@ fn classify_word_rb(
     if ch_attr == SCE_RB_IDENTIFIER {
         // find heredoc in lib/ruby folder: rg "\w+\s+<<[\w\-~'\"`]"
         // Kernel methods
-        if in_list(&word, &["puts", "print", "warn", "eval"]) {
+        if in_list_bytes(&word_bytes, &["puts", "print", "warn", "eval"]) {
             ch_attr = SCE_RB_IDENTIFIER_PREFERRE;
         }
     }
@@ -476,8 +476,8 @@ fn is_empty_line(pos: SciPosition, styler: &mut LexAccessor<'_>) -> bool {
     (indent_current & SC_FOLDLEVELWHITEFLAG) != 0
 }
 
-fn re_can_follow_keyword(keyword: &str) -> bool {
-    in_list(
+fn re_can_follow_keyword(keyword: &[u8]) -> bool {
+    in_list_bytes(
         keyword,
         &[
             "and", "begin", "break", "case", "do", "else", "elsif", "if", "next", "return", "when",
@@ -511,7 +511,7 @@ fn skip_whitespace(
 fn sure_this_is_heredoc(
     i_prev: SciPosition,
     styler: &mut LexAccessor<'_>,
-    prev_word: &mut String,
+    prev_word: &mut Vec<u8>,
 ) -> bool {
     // Not so fast, since Ruby's so dynamic.  Check the context
     // to make sure we're OK.
@@ -541,12 +541,12 @@ fn sure_this_is_heredoc(
         {
             break;
         }
-        prev_word.push(styler.char_at(first_word_end_posn) as char);
+        prev_word.push(styler.char_at(first_word_end_posn));
         first_word_end_posn += 1;
     }
     // XXX Write a style-aware thing to regex scintilla buffer objects
     // These keywords are what we were looking for
-    !in_list(prev_word, &["undef", "def", "alias"])
+    !in_list_bytes(prev_word, &["undef", "def", "alias"])
 }
 
 // Routine that saves us from allocating a buffer for the here-doc target
@@ -860,7 +860,7 @@ fn synchronize_doc_start(
 // Helper functions for folding, disambiguation keywords
 // Assert that there are no high-bit chars
 
-fn get_prev_word(pos: SciPosition, styler: &mut LexAccessor<'_>, word_state: i32) -> String {
+fn get_prev_word(pos: SciPosition, styler: &mut LexAccessor<'_>, word_state: i32) -> Vec<u8> {
     let mut i = pos - 1;
     while i > 0 {
         if styler.style_index_at(i) != word_state {
@@ -870,26 +870,26 @@ fn get_prev_word(pos: SciPosition, styler: &mut LexAccessor<'_>, word_state: i32
         i -= 1;
     }
     i = i.max(0);
-    let mut prev_word = String::new();
+    let mut prev_word: Vec<u8> = Vec::new();
     while i <= pos {
-        prev_word.push(styler.char_at(i) as char);
+        prev_word.push(styler.char_at(i));
         i += 1;
     }
     prev_word
 }
 
-fn keyword_is_ambiguous(prev_word: &str) -> bool {
+fn keyword_is_ambiguous(prev_word: &[u8]) -> bool {
     // Order from most likely used to least likely
     // Lots of ways to do a loop in Ruby besides 'while/until'
-    in_list(prev_word, &["if", "do", "while", "unless", "until", "for"])
+    in_list_bytes(prev_word, &["if", "do", "while", "unless", "until", "for"])
 }
 
 // Demote keywords in the following conditions:
 // if, while, unless, until modify a statement
 // do after a while or until, as a noise word (like then after if)
 
-fn keyword_is_modifier(word: &str, mut pos: SciPosition, styler: &mut LexAccessor<'_>) -> bool {
-    if word == "do" {
+fn keyword_is_modifier(word: &[u8], mut pos: SciPosition, styler: &mut LexAccessor<'_>) -> bool {
+    if word == b"do" {
         return keyword_do_starts_loop(pos, styler);
     }
     let mut style = SCE_RB_DEFAULT;
@@ -964,9 +964,9 @@ fn keyword_is_modifier(word: &str, mut pos: SciPosition, styler: &mut LexAccesso
             // XXX: Make a list of other keywords where 'if' isn't a modifier
             //      and can appear legitimately
             // Formulate this to avoid warnings from most compilers
-            if word == "if" {
+            if word == b"if" {
                 let prev_word = get_prev_word(pos, styler, SCE_RB_WORD);
-                return prev_word != "else";
+                return prev_word != b"else";
             }
             return true;
         }
@@ -1003,15 +1003,15 @@ fn keyword_do_starts_loop(mut pos: SciPosition, styler: &mut LexAccessor<'_>) ->
             }
         } else if style == SCE_RB_WORD {
             // Check for while or until, but write the word in backwards
-            let mut prev_word = String::new();
+            let mut prev_word: Vec<u8> = Vec::new();
             let mut start_word = pos;
             while start_word >= line_start_posn && styler.style_index_at(start_word) == SCE_RB_WORD
             {
-                prev_word.push(styler.char_at(start_word) as char);
+                prev_word.push(styler.char_at(start_word));
                 start_word -= 1;
             }
             // Did we see our keyword?
-            if in_list(
+            if in_list_bytes(
                 &prev_word,
                 &[WHILE_BACKWARDS, UNTIL_BACKWARDS, FOR_BACKWARDS],
             ) {
@@ -1439,7 +1439,7 @@ impl LexerRuby {
         let mut state = init_style;
         let length_doc: SciPosition = start_pos + length;
 
-        let mut prev_word = String::new();
+        let mut prev_word: Vec<u8> = Vec::new();
         if length == 0 {
             return;
         }
@@ -1899,7 +1899,7 @@ impl LexerRuby {
                     if ch == b'='
                         && is_safe_wordchar_or_high(ch_prev)
                         && (ch_next == b'(' || is_white_space(ch_next))
-                        && (prev_word == "def"
+                        && (prev_word == b"def"
                             || follows_dot(styler.get_start_segment() as SciPosition, &mut styler))
                     {
                         // <name>= is a name only when being defined -- Get it the next time
@@ -1941,7 +1941,7 @@ impl LexerRuby {
                         );
                         match word_style {
                             SCE_RB_WORD => {
-                                after_def = prev_word == "def";
+                                after_def = prev_word == b"def";
                                 prefer_re = re_can_follow_keyword(&prev_word);
                             }
                             SCE_RB_WORD_DEMOTED | SCE_RB_DEFNAME | SCE_RB_IDENTIFIER_PREFERRE => {
@@ -2414,15 +2414,15 @@ impl LexerRuby {
             } else if style == SCE_RB_WORD && style_next != SCE_RB_WORD {
                 // Look at the keyword on the left and decide what to do
                 let prev_word = get_prev_word(i, &mut styler, SCE_RB_WORD);
-                if prev_word == "end" {
+                if prev_word == b"end" {
                     // Don't decrement below 0
                     if level_current > 0 {
                         level_current -= 1;
                     }
-                } else if prev_word == "def" {
+                } else if prev_word == b"def" {
                     level_current += 1;
                     method_definition = MethodDefinition::Define;
-                } else if in_list(
+                } else if in_list_bytes(
                     &prev_word,
                     &[
                         "if", "class", "module", "begin", "case", "do", "while", "unless", "until",

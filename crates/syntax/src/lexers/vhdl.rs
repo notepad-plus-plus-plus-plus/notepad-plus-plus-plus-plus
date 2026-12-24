@@ -107,20 +107,19 @@ impl LexerVHDL {
                     let mut buf = [0u8; 100];
                     sc.get_current_lowered(&mut buf);
                     let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-                    let s = String::from_utf8_lossy(&buf[..len]).into_owned();
-                    if self.keywordlists[0].in_list_str(&s) {
+                    if self.keywordlists[0].in_list(&buf[..len]) {
                         sc.change_state(SCE_VHDL_KEYWORD);
-                    } else if self.keywordlists[1].in_list_str(&s) {
+                    } else if self.keywordlists[1].in_list(&buf[..len]) {
                         sc.change_state(SCE_VHDL_STDOPERATOR);
-                    } else if self.keywordlists[2].in_list_str(&s) {
+                    } else if self.keywordlists[2].in_list(&buf[..len]) {
                         sc.change_state(SCE_VHDL_ATTRIBUTE);
-                    } else if self.keywordlists[3].in_list_str(&s) {
+                    } else if self.keywordlists[3].in_list(&buf[..len]) {
                         sc.change_state(SCE_VHDL_STDFUNCTION);
-                    } else if self.keywordlists[4].in_list_str(&s) {
+                    } else if self.keywordlists[4].in_list(&buf[..len]) {
                         sc.change_state(SCE_VHDL_STDPACKAGE);
-                    } else if self.keywordlists[5].in_list_str(&s) {
+                    } else if self.keywordlists[5].in_list(&buf[..len]) {
                         sc.change_state(SCE_VHDL_STDTYPE);
-                    } else if self.keywordlists[6].in_list_str(&s) {
+                    } else if self.keywordlists[6].in_list(&buf[..len]) {
                         sc.change_state(SCE_VHDL_USERWORD);
                     }
                     sc.set_state(SCE_VHDL_DEFAULT);
@@ -242,7 +241,7 @@ procedure protected function when units";
         let mut level_next = level_current;
 
         let mut last_start: SciPosition = 0;
-        let mut prev_word = String::new();
+        let mut prev_word: Vec<u8> = Vec::new();
 
         // Find prev word
         // The logic for going up or down a level depends on a the previous keyword
@@ -271,9 +270,7 @@ procedure protected function when units";
                         s.push(make_lower_case_byte(styler.char_at(j + k as SciPosition)));
                         k += 1;
                     }
-                    let s = String::from_utf8_lossy(&s).into_owned();
-
-                    if keywords.in_list_str(&s) {
+                    if keywords.in_list(&s) {
                         prev_word = s;
                         break;
                     }
@@ -286,8 +283,8 @@ procedure protected function when units";
             let ch = styler.safe_get_char_at(j, 0);
             let style = styler.style_at(j);
             if (!is_comment_style(i32::from(style))) && (style != SCE_VHDL_STRING as u8) {
-                if (ch == b';') && (prev_word == "end") {
-                    prev_word = ";".to_string();
+                if (ch == b';') && (prev_word == b"end") {
+                    prev_word = b";".to_vec();
                 }
             }
             j += 1;
@@ -343,8 +340,8 @@ procedure protected function when units";
             }
 
             if (!is_comment_style(i32::from(style))) && (style != SCE_VHDL_STRING as u8) {
-                if (ch == b';') && (prev_word == "end") {
-                    prev_word = ";".to_string();
+                if (ch == b';') && (prev_word == b"end") {
+                    prev_word = b";".to_vec();
                 }
 
                 if !is_a_word_char(i32::from(ch_prev)) && is_a_word_start(i32::from(ch)) {
@@ -360,30 +357,28 @@ procedure protected function when units";
                         ));
                         k += 1;
                     }
-                    let s = String::from_utf8_lossy(&s).into_owned();
-
-                    if keywords.in_list_str(&s) {
-                        if s == "architecture"
-                            || s == "case"
-                            || s == "block"
-                            || s == "loop"
-                            || s == "package"
-                            || s == "process"
-                            || s == "protected"
-                            || s == "record"
-                            || s == "then"
-                            || s == "units"
+                    if keywords.in_list(&s) {
+                        if s == b"architecture"
+                            || s == b"case"
+                            || s == b"block"
+                            || s == b"loop"
+                            || s == b"package"
+                            || s == b"process"
+                            || s == b"protected"
+                            || s == b"record"
+                            || s == b"then"
+                            || s == b"units"
                         {
-                            if prev_word != "end" {
+                            if prev_word != b"end" {
                                 if level_min_current_else > level_next {
                                     level_min_current_else = level_next;
                                 }
                                 level_next += 1;
                             }
-                        } else if s == "generate" {
-                            if prev_word != "end"
-                                && prev_word != "else" // vhdl08 else generate
-                                && prev_word != "case"
+                        } else if s == b"generate" {
+                            if prev_word != b"end"
+                                && prev_word != b"else" // vhdl08 else generate
+                                && prev_word != b"case"
                             // vhdl08 case generate
                             {
                                 if level_min_current_else > level_next {
@@ -391,8 +386,8 @@ procedure protected function when units";
                                 }
                                 level_next += 1;
                             }
-                        } else if s == "component" || s == "entity" || s == "configuration" {
-                            if prev_word != "end" {
+                        } else if s == b"component" || s == b"entity" || s == b"configuration" {
+                            if prev_word != b"end" {
                                 // check for instantiated unit by backward searching for the colon.
                                 let mut pos = last_start;
                                 let mut ch_at_pos = 0u8;
@@ -424,8 +419,8 @@ procedure protected function when units";
                                     level_next += 1;
                                 }
                             }
-                        } else if s == "procedure" || s == "function" {
-                            if prev_word != "end" {
+                        } else if s == b"procedure" || s == b"function" {
+                            if prev_word != b"end" {
                                 // check for "end procedure" etc.
                                 // This code checks to see if the procedure / function is a definition within a "package"
                                 // rather than the actual code in the body.
@@ -464,20 +459,20 @@ procedure protected function when units";
                                     pos += 1;
                                 }
                             }
-                        } else if s == "end" {
+                        } else if s == b"end" {
                             level_next -= 1;
-                        } else if s == "elsif" {
+                        } else if s == b"elsif" {
                             // elsif is followed by then or generate so folding occurs correctly
                             level_next -= 1;
-                        } else if s == "else" {
-                            if prev_word != "when" {
+                        } else if s == b"else" {
+                            if prev_word != b"when" {
                                 // ignore a <= x when y else z;
                                 level_min_current_else = level_next - 1; // VHDL else is all on its own so just dec. the min level
                             }
-                        } else if (s == "begin" && prev_word == "architecture")
-                            || (s == "begin" && prev_word == "function")
-                            || (s == "begin" && prev_word == "procedure")
-                            || (s == "begin" && prev_word == "generate")
+                        } else if (s == b"begin" && prev_word == b"architecture")
+                            || (s == b"begin" && prev_word == b"function")
+                            || (s == b"begin" && prev_word == b"procedure")
+                            || (s == b"begin" && prev_word == b"generate")
                         {
                             level_min_current_begin = level_next - 1;
                         }

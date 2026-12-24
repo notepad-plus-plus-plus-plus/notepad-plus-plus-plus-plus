@@ -673,8 +673,7 @@ impl LexerVerilog {
             if mask_active(sc.state) == SCE_V_COMMENT_WORD && !is_a_word_char(sc.ch) {
                 let state = line_state & 0xff;
                 let s = sc.current_view().to_vec();
-                let s_str = String::from_utf8_lossy(&s).into_owned();
-                if self.keywords[4].in_list_str(&s_str) {
+                if self.keywords[4].in_list(&s) {
                     sc.change_state(SCE_V_COMMENT_WORD | activity_set);
                 } else {
                     sc.change_state(state | activity_set);
@@ -719,13 +718,13 @@ impl LexerVerilog {
                             if self.options.port_styling {
                                 sc.change_state(SCE_V_PORT_CONNECT | activity_set);
                             }
-                        } else if self.keywords[0].in_list_str(&s_str) {
+                        } else if self.keywords[0].in_list(&s) {
                             sc.change_state(SCE_V_WORD | activity_set);
-                        } else if self.keywords[1].in_list_str(&s_str) {
+                        } else if self.keywords[1].in_list(&s) {
                             sc.change_state(SCE_V_WORD2 | activity_set);
-                        } else if self.keywords[2].in_list_str(&s_str) {
+                        } else if self.keywords[2].in_list(&s) {
                             sc.change_state(SCE_V_WORD3 | activity_set);
-                        } else if self.keywords[3].in_list_str(&s_str) {
+                        } else if self.keywords[3].in_list(&s) {
                             sc.change_state(SCE_V_USER | activity_set);
                         } else if self.options.all_uppercase_doc_keyword && all_upper_case(&s) {
                             sc.change_state(SCE_V_USER | activity_set);

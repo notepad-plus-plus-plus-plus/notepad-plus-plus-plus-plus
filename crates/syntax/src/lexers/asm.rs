@@ -400,25 +400,24 @@ impl LexerAsm {
                         let mut s = [0u8; 100];
                         sc.get_current_lowered(&mut s);
                         let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-                        let word = String::from_utf8_lossy(&s[..len]).into_owned();
                         let mut is_directive = false;
 
-                        if self.keywords[0].in_list_str(&word) {
+                        if self.keywords[0].in_list(&s[..len]) {
                             sc.change_state(SCE_ASM_CPUINSTRUCTION);
-                        } else if self.keywords[1].in_list_str(&word) {
+                        } else if self.keywords[1].in_list(&s[..len]) {
                             sc.change_state(SCE_ASM_MATHINSTRUCTION);
-                        } else if self.keywords[2].in_list_str(&word) {
+                        } else if self.keywords[2].in_list(&s[..len]) {
                             sc.change_state(SCE_ASM_REGISTER);
-                        } else if self.keywords[3].in_list_str(&word) {
+                        } else if self.keywords[3].in_list(&s[..len]) {
                             sc.change_state(SCE_ASM_DIRECTIVE);
                             is_directive = true;
-                        } else if self.keywords[4].in_list_str(&word) {
+                        } else if self.keywords[4].in_list(&s[..len]) {
                             sc.change_state(SCE_ASM_DIRECTIVEOPERAND);
-                        } else if self.keywords[5].in_list_str(&word) {
+                        } else if self.keywords[5].in_list(&s[..len]) {
                             sc.change_state(SCE_ASM_EXTINSTRUCTION);
                         }
                         sc.set_state(SCE_ASM_DEFAULT);
-                        if is_directive && word == "comment" {
+                        if is_directive && &s[..len] == b"comment" {
                             while is_a_space_or_tab(sc.ch) && !sc.at_line_end {
                                 sc.forward_set_state(SCE_ASM_DEFAULT);
                             }

@@ -376,21 +376,19 @@ fn handle_letter(sc: &mut StyleContext<'_>, special_selector_list: &WordList) {
         double_colon_present = false;
     }
 
-    let ident_str = String::from_utf8_lossy(&ident).into_owned();
-
-    let state = if special_selector_list.in_list_str(&ident_str) {
+    let state = if special_selector_list.in_list(&ident) {
         SCE_ST_SPEC_SEL
     } else if double_colon_present {
         SCE_ST_KWSEND
     } else if is_upper(i32::from(ident[0])) {
         SCE_ST_GLOBAL
-    } else if ident_str == "self" {
+    } else if ident == b"self" {
         SCE_ST_SELF
-    } else if ident_str == "super" {
+    } else if ident == b"super" {
         SCE_ST_SUPER
-    } else if ident_str == "nil" {
+    } else if ident == b"nil" {
         SCE_ST_NIL
-    } else if ident_str == "true" || ident_str == "false" {
+    } else if ident == b"true" || ident == b"false" {
         SCE_ST_BOOL
     } else {
         SCE_ST_DEFAULT

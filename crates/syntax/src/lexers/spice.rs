@@ -128,20 +128,19 @@ impl LexerSpice {
             word.push(make_lower_case(sc.ch) as u8);
             sc.forward();
         }
-        let word = String::from_utf8_lossy(&word).into_owned();
-        if self.keywords[0].in_list_str(&word) {
+        if self.keywords[0].in_list(&word) {
             sc.change_state(SCE_SPICE_KEYWORD);
-            if word != "all" {
+            if word != b"all" {
                 *apostrophe_starts_attribute = false;
             }
-        } else if self.keywords[1].in_list_str(&word) {
+        } else if self.keywords[1].in_list(&word) {
             sc.change_state(SCE_SPICE_KEYWORD2);
-            if word != "all" {
+            if word != b"all" {
                 *apostrophe_starts_attribute = false;
             }
-        } else if self.keywords[2].in_list_str(&word) {
+        } else if self.keywords[2].in_list(&word) {
             sc.change_state(SCE_SPICE_KEYWORD3);
-            if word != "all" {
+            if word != b"all" {
                 *apostrophe_starts_attribute = false;
             }
         }

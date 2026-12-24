@@ -427,20 +427,17 @@ impl LexerR {
 
                         // if identifier is a dot-dot-dot object (... ..1 ..2 ..3 etc.) or
                         // identifier is part of the keywords list, style as SCE_R_KWORD
-                        let identifier_str = String::from_utf8_lossy(&current_text).into_owned();
-                        if is_a_dot_dot_dot(&current_text)
-                            || self.keywords.in_list_str(&identifier_str)
-                        {
+                        if is_a_dot_dot_dot(&current_text) || self.keywords.in_list(&current_text) {
                             sc.change_state(SCE_R_KWORD);
-                        } else if self.keywords2.in_list_str(&identifier_str) {
+                        } else if self.keywords2.in_list(&current_text) {
                             sc.change_state(SCE_R_BASEKWORD);
-                        } else if self.keywords3.in_list_str(&identifier_str) {
+                        } else if self.keywords3.in_list(&current_text) {
                             sc.change_state(SCE_R_OTHERKWORD);
                         } else {
                             let sub_style = self
                                 .sub_styles
                                 .classifier(SCE_R_IDENTIFIER)
-                                .value_for(identifier_str.as_bytes());
+                                .value_for(&current_text);
                             if sub_style >= 0 {
                                 sc.change_state(sub_style);
                             }

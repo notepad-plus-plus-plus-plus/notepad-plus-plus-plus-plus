@@ -415,18 +415,17 @@ impl LexerD {
                         let mut s = [0u8; 1000];
                         sc.get_current(&mut s);
                         let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-                        let word = String::from_utf8_lossy(&s[..len]).into_owned();
-                        if self.keywords[0].in_list_str(&word) {
+                        if self.keywords[0].in_list(&s[..len]) {
                             sc.change_state(SCE_D_WORD);
-                        } else if self.keywords[1].in_list_str(&word) {
+                        } else if self.keywords[1].in_list(&s[..len]) {
                             sc.change_state(SCE_D_WORD2);
-                        } else if self.keywords[3].in_list_str(&word) {
+                        } else if self.keywords[3].in_list(&s[..len]) {
                             sc.change_state(SCE_D_TYPEDEF);
-                        } else if self.keywords[4].in_list_str(&word) {
+                        } else if self.keywords[4].in_list(&s[..len]) {
                             sc.change_state(SCE_D_WORD5);
-                        } else if self.keywords[5].in_list_str(&word) {
+                        } else if self.keywords[5].in_list(&s[..len]) {
                             sc.change_state(SCE_D_WORD6);
-                        } else if self.keywords[6].in_list_str(&word) {
+                        } else if self.keywords[6].in_list(&s[..len]) {
                             sc.change_state(SCE_D_WORD7);
                         }
                         sc.set_state(SCE_D_DEFAULT);
@@ -483,13 +482,8 @@ impl LexerD {
                         let mut s = [0u8; 100];
                         sc.get_current(&mut s);
                         let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-                        let word = String::from_utf8_lossy(&s[..len]).into_owned();
-                        let rest = if word.is_empty() {
-                            String::new()
-                        } else {
-                            word[1..].to_string()
-                        };
-                        if !is_a_space(sc.ch) || !self.keywords[2].in_list_str(&rest) {
+                        let rest = if len > 1 { &s[1..len] } else { &[][..] };
+                        if !is_a_space(sc.ch) || !self.keywords[2].in_list(rest) {
                             sc.change_state(SCE_D_COMMENTDOCKEYWORDERROR);
                         }
                         sc.set_state(style_before_dc_keyword);

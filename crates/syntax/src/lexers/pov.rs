@@ -133,20 +133,19 @@ impl LexerPov {
                     let mut s = [0u8; 100];
                     sc.get_current(&mut s);
                     let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-                    let word = String::from_utf8_lossy(&s[..len]).into_owned();
-                    if self.keywords[1].in_list_str(&word) {
+                    if self.keywords[1].in_list(&s[..len]) {
                         sc.change_state(SCE_POV_WORD2);
-                    } else if self.keywords[2].in_list_str(&word) {
+                    } else if self.keywords[2].in_list(&s[..len]) {
                         sc.change_state(SCE_POV_WORD3);
-                    } else if self.keywords[3].in_list_str(&word) {
+                    } else if self.keywords[3].in_list(&s[..len]) {
                         sc.change_state(SCE_POV_WORD4);
-                    } else if self.keywords[4].in_list_str(&word) {
+                    } else if self.keywords[4].in_list(&s[..len]) {
                         sc.change_state(SCE_POV_WORD5);
-                    } else if self.keywords[5].in_list_str(&word) {
+                    } else if self.keywords[5].in_list(&s[..len]) {
                         sc.change_state(SCE_POV_WORD6);
-                    } else if self.keywords[6].in_list_str(&word) {
+                    } else if self.keywords[6].in_list(&s[..len]) {
                         sc.change_state(SCE_POV_WORD7);
-                    } else if self.keywords[7].in_list_str(&word) {
+                    } else if self.keywords[7].in_list(&s[..len]) {
                         sc.change_state(SCE_POV_WORD8);
                     }
                     sc.set_state(SCE_POV_DEFAULT);
@@ -164,8 +163,8 @@ impl LexerPov {
                             break;
                         }
                     }
-                    let word = String::from_utf8_lossy(&s[p.min(len)..len]).into_owned();
-                    if !self.keywords[0].in_list_str(&word) {
+                    let word = &s[p.min(len)..len];
+                    if !self.keywords[0].in_list(word) {
                         sc.change_state(SCE_POV_BADDIRECTIVE);
                     }
                     sc.set_state(SCE_POV_DEFAULT);

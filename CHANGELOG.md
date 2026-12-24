@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.6.4] — 2026-12-24
+
+Roadmap Phase 6, step 5 (`docs/benchmarks.md`, "Phase 6, step 5").
+Every change is behaviour-preserving and re-verified byte-exact by the
+differential suite; the before/after numbers are an interleaved A/B
+pair on one machine state.
+
+- The last word allocations. Nineteen more lexers (asm, caml, csound,
+  d, eiffel, fortran, inno, kix, matlab, metapost, mmixal, pov, r,
+  rebol, ruby, smalltalk, spice, verilog, vhdl) built a lossy
+  `String` (sometimes two: word + `word[1..]`) per word for compares,
+  sub-style lookups or lexer state; all compare bytes now.
+  ruby's `prev_word` state and collectors became `Vec<u8>`; matlab's
+  fold keyword collector pushes bytes.
+- Interleaved head-to-head: aggregate **0.894x -> 0.936x** (ours
+  83.0 -> 84.2 MB/s), median 0.829 -> 0.847. Movers are exactly the
+  converted lexers: powerpro 0.96x -> 1.70x, scriptol 0.74x ->
+  1.05x, phpscript 1.55x -> 1.85x, eiffel 0.76x -> 1.03x, lout and
+  hollywood +0.18x, COBOL and eiffelkw +0.17x, octave, matlab, r,
+  ruby, spice +0.12-0.14x.
+- Two silent sweep-rename bugs were caught by the audit before
+  shipping (vhdl's folded-keyword lookups checking the wrong buffer,
+  pov's directive check comparing the whole segment); both now use
+  their own local word, and the differential suite re-ran green.
+
 ## [0.6.3] — 2026-12-23
 
 Roadmap Phase 6, step 4 (`docs/benchmarks.md`, "Phase 6, step 4").
