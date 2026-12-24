@@ -186,15 +186,14 @@ impl LexerCaml {
                                 i += 1;
                             }
                             let len = n as usize;
-                            let word = String::from_utf8_lossy(&t[..len]).into_owned();
                             // special-case "_" token as KEYWORD
                             if (n == 1 && sc.ch_prev == i32::from(b'_'))
-                                || self.keywords[0].in_list_str(&word)
+                                || self.keywords[0].in_list(&t[..len])
                             {
                                 sc.change_state(SCE_CAML_KEYWORD);
-                            } else if self.keywords[1].in_list_str(&word) {
+                            } else if self.keywords[1].in_list(&t[..len]) {
                                 sc.change_state(SCE_CAML_KEYWORD2);
-                            } else if self.keywords[2].in_list_str(&word) {
+                            } else if self.keywords[2].in_list(&t[..len]) {
                                 sc.change_state(SCE_CAML_KEYWORD3);
                             }
                         }

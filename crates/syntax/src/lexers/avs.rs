@@ -80,18 +80,18 @@ impl LexerAvs {
         }
     }
 
-    fn classify(&self, s: &str, sc: &mut StyleContext<'_>) {
-        if self.keywords[0].in_list_str(s) {
+    fn classify(&self, s: &[u8], sc: &mut StyleContext<'_>) {
+        if self.keywords[0].in_list(s) {
             sc.change_state(SCE_AVS_KEYWORD);
-        } else if self.keywords[1].in_list_str(s) {
+        } else if self.keywords[1].in_list(s) {
             sc.change_state(SCE_AVS_FILTER);
-        } else if self.keywords[2].in_list_str(s) {
+        } else if self.keywords[2].in_list(s) {
             sc.change_state(SCE_AVS_PLUGIN);
-        } else if self.keywords[3].in_list_str(s) {
+        } else if self.keywords[3].in_list(s) {
             sc.change_state(SCE_AVS_FUNCTION);
-        } else if self.keywords[4].in_list_str(s) {
+        } else if self.keywords[4].in_list(s) {
             sc.change_state(SCE_AVS_CLIPPROP);
-        } else if self.keywords[5].in_list_str(s) {
+        } else if self.keywords[5].in_list(s) {
             sc.change_state(SCE_AVS_USERDFN);
         }
     }
@@ -146,8 +146,7 @@ impl LexerAvs {
                     let mut s = [0u8; 100];
                     sc.get_current_lowered(&mut s);
                     let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-                    let word = String::from_utf8_lossy(&s[..len]).into_owned();
-                    self.classify(&word, &mut sc);
+                    self.classify(&s[..len], &mut sc);
                     sc.set_state(SCE_AVS_DEFAULT);
                 }
             } else if sc.state == SCE_AVS_COMMENTBLOCK {
@@ -230,8 +229,7 @@ impl LexerAvs {
                 let mut s = [0u8; 100];
                 sc.get_current_lowered(&mut s);
                 let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-                let word = String::from_utf8_lossy(&s[..len]).into_owned();
-                self.classify(&word, &mut sc);
+                self.classify(&s[..len], &mut sc);
                 sc.set_state(SCE_AVS_DEFAULT);
             }
         }

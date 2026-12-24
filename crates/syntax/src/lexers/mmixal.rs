@@ -154,8 +154,7 @@ impl LexerMmixal {
                     let mut s = [0u8; 100];
                     sc.get_current(&mut s);
                     let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-                    let word = String::from_utf8_lossy(&s[..len]).into_owned();
-                    if self.keywords[0].in_list_str(&word) {
+                    if self.keywords[0].in_list(&s[..len]) {
                         sc.change_state(SCE_MMIXAL_OPCODE_VALID);
                     } else {
                         sc.change_state(SCE_MMIXAL_OPCODE_UNKNOWN);

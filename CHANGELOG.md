@@ -4,6 +4,40 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.6.3] — 2026-12-23
+
+Roadmap Phase 6, step 4 (`docs/benchmarks.md`, "Phase 6, step 4").
+Every change is behaviour-preserving and re-verified byte-exact by the
+differential suite; the before/after numbers are an interleaved A/B
+pair on one machine state.
+
+- The word paths stop allocating. Twelve lexers' pure keyword lookups
+  (ada, asm, asn1, caml, forth, gap, inno, lisp, lout, mmixal, ps,
+  sas) passed a lossy `String` per word to `in_list_str`; they now
+  pass the word bytes to `in_list` (the reference compares raw bytes;
+  ASCII keywords never match non-ASCII bytes, so the observable
+  behaviour is identical).
+- ada's three `Vec::new()`-then-push word builders became a
+  stack-inline `SmallWord` (64 bytes inline, heap spill with identical
+  behaviour for longer words); cmake/cobol/bash compare bytes via new
+  `equal_case_insensitive_bytes`/`in_list_bytes` helpers; apdl's fold
+  token, avs's `classify`, basic's keyword loop and visualprolog's
+  word path dropped their per-word allocations.
+- Interleaved head-to-head: A/B pairs on two boxes read 0.883x ->
+  0.899x (previous sandbox) and 0.890x -> 0.894x (this box, with a
+  0.880-0.894x same-code band); ours flat at 82.4 MB/s, median
+  0.819 -> 0.829, wins 9 -> 14. Movers replicating on both boxes:
+  ada 0.697x -> 0.898x, lisp 0.685x -> 0.827x, gap 0.704x -> 0.810x,
+  cmake 0.610x -> 0.728x, clarion 0.626x -> 0.744x (plus SML
+  0.51x -> 0.78x, ecl 0.94x -> 1.21x, zig 0.85x -> 1.06x on the
+  previous box).
+- The run-to-run noise band is documented in `docs/benchmarks.md`:
+  identical code swung sinex 2.36x to 1.50x, r 1.01x to 0.68x, nimrod
+  +0.0x to -0.4x and errorlist 0.61x to 0.89x across runs, and the
+  aggregate ratio's same-code band (+-0.014x) is wider than this
+  step's aggregate effect — so the record quotes pairs, medians, win
+  counts and the per-lexer movers that replicate across boxes.
+
 ## [0.6.2] — 2026-12-23
 
 Roadmap Phase 6, step 3 (`docs/benchmarks.md`, "Phase 6, step 3").

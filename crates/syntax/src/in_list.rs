@@ -10,6 +10,12 @@ pub fn in_list(value: &str, list: &[&str]) -> bool {
     list.contains(&value)
 }
 
+/// Whether `value` equals one of the elements of `list` (byte form).
+#[must_use]
+pub fn in_list_bytes(value: &[u8], list: &[&str]) -> bool {
+    list.iter().any(|element| value == element.as_bytes())
+}
+
 /// Whether `value` equals one of the elements of `list`, ASCII case-insensitively.
 #[must_use]
 pub fn in_list_case_insensitive(value: &[u8], list: &[&str]) -> bool {

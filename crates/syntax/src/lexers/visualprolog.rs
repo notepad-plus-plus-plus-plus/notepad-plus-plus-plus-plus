@@ -285,7 +285,7 @@ fn is_id_char_vp(ch: i32) -> bool {
 
 /// `endLookAhead` — look ahead to see which colour `end` should have (it
 /// takes the colour of the following keyword).
-fn end_look_ahead(styler: &mut LexAccessor<'_>, start: SciPosition) -> Vec<u8> {
+fn end_look_ahead_into(styler: &mut LexAccessor<'_>, start: SciPosition, s: &mut [u8]) -> usize {
     // The reference reads into a plain `char`, which is signed on the
     // reference platforms: bytes >= 0x80 become negative and therefore
     // categorise as `Cc`/`Cn` (never letters).
@@ -296,14 +296,13 @@ fn end_look_ahead(styler: &mut LexAccessor<'_>, start: SciPosition) -> Vec<u8> {
         start += 1;
         ch = signed(styler.safe_get_char_at(start, b'\n'));
     }
-    let mut s = Vec::new();
-    let mut i = 0;
-    while i < 100 && is_lower_letter(ch) {
-        s.push(ch as u8);
+    let mut i = 0usize;
+    while i < 100 && i < s.len() && is_lower_letter(ch) {
+        s[i] = ch as u8;
         i += 1;
-        ch = signed(styler.safe_get_char_at(start + i, b'\n'));
+        ch = signed(styler.safe_get_char_at(start + i as SciPosition, b'\n'));
     }
-    s
+    i
 }
 
 /// Nesting kind of the `lineState` stack (`lineState::kind`).
@@ -476,14 +475,6 @@ impl LexerVisualProlog {
         }
     }
 
-    /// The current segment as bytes (`sc.GetCurrent`), NUL-trimmed.
-    fn current_segment(sc: &mut StyleContext<'_>) -> Vec<u8> {
-        let mut s = [0u8; 1000];
-        sc.get_current(&mut s);
-        let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-        s[..len].to_vec()
-    }
-
     /// `LexerVisualProlog::Lex`.
     fn colourise(
         &mut self,
@@ -537,13 +528,25 @@ impl LexerVisualProlog {
                 }
                 SCE_VISUALPROLOG_IDENTIFIER => {
                     if !is_id_char_vp(sc.ch) {
-                        let mut s = Self::current_segment(&mut sc);
+                        // The reference's `GetCurrent`/`std::string` word is
+                        // short-string optimised; these stack buffers give
+                        // the same zero-allocation word path.
+                        let mut buf = [0u8; 1000];
+                        sc.get_current(&mut buf);
+                        let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+                        let mut s: &[u8] = &buf[..len];
+                        let mut end_buf = [0u8; 100];
                         if s == b"end" {
-                            s = end_look_ahead(&mut sc.styler, sc.current_pos as SciPosition);
+                            let n = end_look_ahead_into(
+                                &mut sc.styler,
+                                sc.current_pos as SciPosition,
+                                &mut end_buf,
+                            );
+                            s = &end_buf[..n];
                         }
-                        if self.major_keywords.in_list(&s) {
+                        if self.major_keywords.in_list(s) {
                             sc.change_state(SCE_VISUALPROLOG_KEY_MAJOR);
-                        } else if self.minor_keywords.in_list(&s) {
+                        } else if self.minor_keywords.in_list(s) {
                             sc.change_state(SCE_VISUALPROLOG_KEY_MINOR);
                         }
                         sc.set_state(SCE_VISUALPROLOG_DEFAULT);
@@ -556,7 +559,10 @@ impl LexerVisualProlog {
                 }
                 SCE_VISUALPROLOG_KEY_DIRECTIVE => {
                     if !is_lower_letter(sc.ch) {
-                        let s = Self::current_segment(&mut sc);
+                        let mut buf = [0u8; 1000];
+                        sc.get_current(&mut buf);
+                        let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+                        let s = &buf[..len];
                         let body = if s.len() > 1 { &s[1..] } else { &[][..] };
                         if !self.directive_keywords.in_list(body) {
                             sc.change_state(SCE_VISUALPROLOG_IDENTIFIER);
@@ -592,7 +598,10 @@ impl LexerVisualProlog {
                 }
                 SCE_VISUALPROLOG_COMMENT_KEY_ERROR => {
                     if !set_doxygen.contains(sc.ch) || sc.match_line_end() {
-                        let s = Self::current_segment(&mut sc);
+                        let mut buf = [0u8; 1000];
+                        sc.get_current(&mut buf);
+                        let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+                        let s = &buf[..len];
                         let body = if s.len() > 1 { &s[1..] } else { &[][..] };
                         if self.doc_keywords.in_list(body) {
                             sc.change_state(SCE_VISUALPROLOG_COMMENT_KEY);

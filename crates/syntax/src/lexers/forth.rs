@@ -126,23 +126,22 @@ impl LexerForth {
                     let mut buf = [0u8; 100];
                     sc.get_current_lowered(&mut buf);
                     let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-                    let s = String::from_utf8_lossy(&buf[..len]).into_owned();
                     let mut new_state = if sc.state == SCE_FORTH_NUMBER {
                         SCE_FORTH_NUMBER
                     } else {
                         SCE_FORTH_DEFAULT
                     };
-                    if self.keywordlists[0].in_list_str(&s) {
+                    if self.keywordlists[0].in_list(&buf[..len]) {
                         sc.change_state(SCE_FORTH_CONTROL);
-                    } else if self.keywordlists[1].in_list_str(&s) {
+                    } else if self.keywordlists[1].in_list(&buf[..len]) {
                         sc.change_state(SCE_FORTH_KEYWORD);
-                    } else if self.keywordlists[2].in_list_str(&s) {
+                    } else if self.keywordlists[2].in_list(&buf[..len]) {
                         sc.change_state(SCE_FORTH_DEFWORD);
-                    } else if self.keywordlists[3].in_list_str(&s) {
+                    } else if self.keywordlists[3].in_list(&buf[..len]) {
                         sc.change_state(SCE_FORTH_PREWORD1);
-                    } else if self.keywordlists[4].in_list_str(&s) {
+                    } else if self.keywordlists[4].in_list(&buf[..len]) {
                         sc.change_state(SCE_FORTH_PREWORD2);
-                    } else if self.keywordlists[5].in_list_str(&s) {
+                    } else if self.keywordlists[5].in_list(&buf[..len]) {
                         sc.change_state(SCE_FORTH_STRING);
                         new_state = SCE_FORTH_STRING;
                     }

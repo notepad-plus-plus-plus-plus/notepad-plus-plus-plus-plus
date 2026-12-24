@@ -222,14 +222,13 @@ impl LexerGap {
                             sc.forward();
                         } else {
                             let s = sc.current_view().to_vec();
-                            let s_str = String::from_utf8_lossy(&s).into_owned();
-                            if self.keywords[0].in_list_str(&s_str) {
+                            if self.keywords[0].in_list(&s) {
                                 sc.change_state(SCE_GAP_KEYWORD);
-                            } else if self.keywords[1].in_list_str(&s_str) {
+                            } else if self.keywords[1].in_list(&s) {
                                 sc.change_state(SCE_GAP_KEYWORD2);
-                            } else if self.keywords[2].in_list_str(&s_str) {
+                            } else if self.keywords[2].in_list(&s) {
                                 sc.change_state(SCE_GAP_KEYWORD3);
-                            } else if self.keywords[3].in_list_str(&s_str) {
+                            } else if self.keywords[3].in_list(&s) {
                                 sc.change_state(SCE_GAP_KEYWORD4);
                             }
                             sc.set_state(SCE_GAP_DEFAULT);

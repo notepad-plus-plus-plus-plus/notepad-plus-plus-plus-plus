@@ -295,12 +295,11 @@ impl LexerPs {
             } else if sc.state == SCE_PS_NAME || sc.state == SCE_PS_KEYWORD {
                 if is_a_self_delimiting_char(sc.ch) || is_a_whitespace_char(sc.ch) {
                     let s = sc.current_view().to_vec();
-                    let s_str = String::from_utf8_lossy(&s).into_owned();
-                    if (pslevel >= 1 && self.keywords[0].in_list_str(&s_str))
-                        || (pslevel >= 2 && self.keywords[1].in_list_str(&s_str))
-                        || (pslevel >= 3 && self.keywords[2].in_list_str(&s_str))
-                        || self.keywords[3].in_list_str(&s_str)
-                        || self.keywords[4].in_list_str(&s_str)
+                    if (pslevel >= 1 && self.keywords[0].in_list(&s))
+                        || (pslevel >= 2 && self.keywords[1].in_list(&s))
+                        || (pslevel >= 3 && self.keywords[2].in_list(&s))
+                        || self.keywords[3].in_list(&s)
+                        || self.keywords[4].in_list(&s)
                     {
                         sc.change_state(SCE_PS_KEYWORD);
                     }

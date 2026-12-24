@@ -573,10 +573,9 @@ impl LexerAsm {
                 word.push(make_lower_case(i32::from(ch)) as u8);
                 if style_next != SCE_ASM_DIRECTIVE {
                     // reading directive ready
-                    let word_str = String::from_utf8_lossy(&word).into_owned();
-                    if self.keywords[6].in_list_str(&word_str) {
+                    if self.keywords[6].in_list(&word) {
                         level_next += 1;
-                    } else if self.keywords[7].in_list_str(&word_str) {
+                    } else if self.keywords[7].in_list(&word) {
                         level_next -= 1;
                     }
                     word.clear();

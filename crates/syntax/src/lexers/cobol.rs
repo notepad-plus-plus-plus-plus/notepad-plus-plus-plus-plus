@@ -205,23 +205,22 @@ impl LexerCobol {
             }
         }
         if *b_aarea {
-            let s_str = String::from_utf8_lossy(&s).into_owned();
-            if s_str == "division" {
+            if s == b"division" {
                 ret = IN_DIVISION;
                 // we've determined the containment, anything else is just ignored for those purposes
                 *b_aarea = false;
-            } else if s_str == "declaratives" {
+            } else if s == b"declaratives" {
                 ret = IN_DIVISION | IN_DECLARATIVES;
                 if (n_containment & IN_DECLARATIVES) != 0 {
                     ret |= NOT_HEADER | IN_SECTION;
                 }
                 // we've determined the containment, anything else is just ignored for those purposes
                 *b_aarea = false;
-            } else if s_str == "section" {
+            } else if s == b"section" {
                 ret = (n_containment & !IN_PARAGRAPH) | IN_SECTION;
                 // we've determined the containment, anything else is just ignored for those purposes
                 *b_aarea = false;
-            } else if s_str == "end" && (n_containment & IN_DECLARATIVES) != 0 {
+            } else if s == b"end" && (n_containment & IN_DECLARATIVES) != 0 {
                 ret = IN_DIVISION | IN_DECLARATIVES | IN_SECTION | NOT_HEADER;
             } else {
                 ret = n_containment | IN_PARAGRAPH;

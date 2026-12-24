@@ -89,12 +89,12 @@ fn lower_case(c: u8) -> u8 {
 }
 
 /// `CheckAPDLFoldPoint`.
-fn check_apdl_fold_point(token: &str, level: &mut i32) -> i32 {
-    if token == "*if" || token == "*do" || token == "*dowhile" {
+fn check_apdl_fold_point(token: &[u8], level: &mut i32) -> i32 {
+    if token == b"*if" || token == b"*do" || token == b"*dowhile" {
         *level |= SC_FOLDLEVELHEADERFLAG;
         return 1;
     }
-    if token == "*endif" || token == "*enddo" {
+    if token == b"*endif" || token == b"*enddo" {
         return -1;
     }
     0
@@ -249,11 +249,7 @@ impl LexerApdl {
                     word[wordlen] = lower_case(c);
                     if !is_apdl_identifier(c) {
                         // Done with token.
-                        let token: Vec<u8> = word[..wordlen].to_vec();
-                        go = check_apdl_fold_point(
-                            String::from_utf8_lossy(&token).as_ref(),
-                            &mut level,
-                        );
+                        go = check_apdl_fold_point(&word[..wordlen], &mut level);
                         if go == 0 {
                             // Treat any whitespace as single blank, for
                             // things like "End   Function".

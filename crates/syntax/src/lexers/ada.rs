@@ -78,7 +78,7 @@ fn colourise_label(
     sc.forward();
     sc.forward();
 
-    let mut identifier: Vec<u8> = Vec::new();
+    let mut identifier = SmallWord::default();
 
     while !sc.at_line_end && !is_separator_or_delimiter_character(sc.ch) {
         identifier.push(make_lower_case_byte(sc.ch as u8));
@@ -94,18 +94,58 @@ fn colourise_label(
     }
 
     // If the name is an invalid identifier or a keyword, then make it invalid label
-    let identifier_str = String::from_utf8_lossy(&identifier).into_owned();
-    if !is_valid_identifier(&identifier) || keywords.in_list_str(&identifier_str) {
+    if !is_valid_identifier(identifier.as_slice()) || keywords.in_list(identifier.as_slice()) {
         sc.change_state(SCE_ADA_ILLEGAL);
     }
 
     sc.set_state(SCE_ADA_DEFAULT);
 }
 
+/// A word accumulated byte-by-byte: the common (<= 64 byte) word lives
+/// inline like the reference's SSO `std::string`; longer words spill to
+/// the heap with identical observable behaviour.
+struct SmallWord {
+    buf: [u8; 64],
+    len: usize,
+    heap: Vec<u8>,
+}
+
+impl Default for SmallWord {
+    fn default() -> Self {
+        Self {
+            buf: [0; 64],
+            len: 0,
+            heap: Vec::new(),
+        }
+    }
+}
+
+impl SmallWord {
+    fn push(&mut self, b: u8) {
+        if self.len < self.buf.len() {
+            self.buf[self.len] = b;
+        } else {
+            if self.heap.is_empty() {
+                self.heap.extend_from_slice(&self.buf);
+            }
+            self.heap.push(b);
+        }
+        self.len += 1;
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        if self.heap.is_empty() {
+            &self.buf[..self.len]
+        } else {
+            &self.heap
+        }
+    }
+}
+
 fn colourise_number(sc: &mut StyleContext<'_>, apostrophe_starts_attribute: &mut bool) {
     *apostrophe_starts_attribute = true;
 
-    let mut number: Vec<u8> = Vec::new();
+    let mut number = SmallWord::default();
     sc.set_state(SCE_ADA_NUMBER);
 
     // Get all characters up to a delimiter or a separator, including points, but excluding
@@ -130,7 +170,7 @@ fn colourise_number(sc: &mut StyleContext<'_>, apostrophe_starts_attribute: &mut
         }
     }
 
-    if !is_valid_number(&number) {
+    if !is_valid_number(number.as_slice()) {
         sc.change_state(SCE_ADA_ILLEGAL);
     }
 
@@ -159,20 +199,19 @@ fn colourise_word(
     *apostrophe_starts_attribute = true;
     sc.set_state(SCE_ADA_IDENTIFIER);
 
-    let mut word: Vec<u8> = Vec::new();
+    let mut word = SmallWord::default();
 
     while !sc.at_line_end && !is_separator_or_delimiter_character(sc.ch) {
         word.push(make_lower_case_byte(sc.ch as u8));
         sc.forward();
     }
 
-    let word_str = String::from_utf8_lossy(&word).into_owned();
-    if !is_valid_identifier(&word) {
+    if !is_valid_identifier(word.as_slice()) {
         sc.change_state(SCE_ADA_ILLEGAL);
-    } else if keywords.in_list_str(&word_str) {
+    } else if keywords.in_list(word.as_slice()) {
         sc.change_state(SCE_ADA_WORD);
 
-        if word_str != "all" {
+        if word.as_slice() != b"all" {
             *apostrophe_starts_attribute = false;
         }
     }

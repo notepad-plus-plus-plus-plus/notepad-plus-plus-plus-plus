@@ -300,9 +300,8 @@ impl LexerBasic {
                         ];
                         sc.get_current_lowered(&mut s);
                         let len = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-                        let word = String::from_utf8_lossy(&s[..len]).into_owned();
                         for i in 0..4 {
-                            if self.keywords[i].in_list_str(&word) {
+                            if self.keywords[i].in_list(&s[..len]) {
                                 sc.change_state(kstates[i]);
                             }
                         }

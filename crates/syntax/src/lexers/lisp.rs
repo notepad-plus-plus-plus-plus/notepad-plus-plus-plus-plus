@@ -82,14 +82,13 @@ fn classify_word_lisp(
         }
         i += 1;
     }
-    let word = String::from_utf8_lossy(&s).into_owned();
     let mut ch_attr = SCE_LISP_IDENTIFIER;
 
     if digit_flag {
         ch_attr = SCE_LISP_NUMBER;
-    } else if keywords.in_list_str(&word) {
+    } else if keywords.in_list(&s) {
         ch_attr = SCE_LISP_KEYWORD;
-    } else if keywords_kw.in_list_str(&word) {
+    } else if keywords_kw.in_list(&s) {
         ch_attr = SCE_LISP_KEYWORD_KW;
     } else if !s.is_empty()
         && ((s[0] == b'*' && s[s.len() - 1] == b'*') || (s[0] == b'+' && s[s.len() - 1] == b'+'))

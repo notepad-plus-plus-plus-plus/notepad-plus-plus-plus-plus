@@ -301,6 +301,15 @@ macro_rules! AnyOf {
 
 /// Case insensitive comparison of two strings, byte by byte over ASCII.
 #[must_use]
+pub fn equal_case_insensitive_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter()
+        .zip(b)
+        .all(|(x, y)| make_lower_case_byte(*x) == make_lower_case_byte(*y))
+}
+
 pub fn equal_case_insensitive(a: &str, b: &str) -> bool {
     let mut ai = a.bytes();
     let mut bi = b.bytes();

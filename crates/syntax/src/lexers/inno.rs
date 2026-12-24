@@ -392,10 +392,9 @@ impl LexerInno {
                             && is_upper_or_lower_case(i32::from(ch_prev))
                         {
                             state = SCE_INNO_DEFAULT;
-                            let word = String::from_utf8_lossy(&buffer).into_owned();
 
                             // Check if the buffer contains a preprocessor directive
-                            if preprocessor_keywords.in_list_str(&word) {
+                            if preprocessor_keywords.in_list(&buffer) {
                                 styler.colour_to((i - 1) as usize, SCE_INNO_PREPROC);
                             } else {
                                 styler.colour_to((i - 1) as usize, SCE_INNO_DEFAULT);

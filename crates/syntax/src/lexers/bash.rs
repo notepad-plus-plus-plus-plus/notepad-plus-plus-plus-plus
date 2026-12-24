@@ -24,7 +24,7 @@ use crate::character_set::{
 };
 use crate::constants::*;
 use crate::document::Document;
-use crate::in_list::in_list;
+use crate::in_list::in_list_bytes;
 use crate::lex_accessor::{LexAccessor, SciPosition, fold_level_flags};
 use crate::lexer_module::{Lexer5, LexerModule};
 use crate::option_set::{OptionSet, join_word_list_descriptions, set_option_value_bool};
@@ -1526,10 +1526,9 @@ impl LexerBash {
                             .range_view(i - wordlen as SciPosition + 1, i + 1)
                             .to_vec();
                         wordlen = 0;
-                        let word_str = String::from_utf8_lossy(&word).into_owned();
-                        if in_list(&word_str, &["if", "case", "do"]) {
+                        if in_list_bytes(&word, &["if", "case", "do"]) {
                             level_current += 1;
-                        } else if in_list(&word_str, &["fi", "esac", "done"]) {
+                        } else if in_list_bytes(&word, &["fi", "esac", "done"]) {
                             level_current -= 1;
                         }
                     }

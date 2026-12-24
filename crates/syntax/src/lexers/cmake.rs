@@ -18,7 +18,7 @@
     clippy::too_many_arguments
 )]
 
-use crate::character_set::equal_case_insensitive;
+use crate::character_set::equal_case_insensitive_bytes;
 use crate::constants::*;
 use crate::document::Document;
 use crate::document::SciPositionU;
@@ -99,25 +99,24 @@ fn calculate_fold_cmake(
     for i in 0..(end - start + 1).min(19) {
         s.push(styler.char_at((start + i) as SciPosition));
     }
-    let s_str = String::from_utf8_lossy(&s).into_owned();
 
-    if equal_case_insensitive(&s_str, "IF")
-        || equal_case_insensitive(&s_str, "WHILE")
-        || equal_case_insensitive(&s_str, "MACRO")
-        || equal_case_insensitive(&s_str, "FOREACH")
-        || equal_case_insensitive(&s_str, "FUNCTION")
+    if equal_case_insensitive_bytes(&s, b"IF")
+        || equal_case_insensitive_bytes(&s, b"WHILE")
+        || equal_case_insensitive_bytes(&s, b"MACRO")
+        || equal_case_insensitive_bytes(&s, b"FOREACH")
+        || equal_case_insensitive_bytes(&s, b"FUNCTION")
     {
         new_foldlevel += 1;
-    } else if equal_case_insensitive(&s_str, "ENDIF")
-        || equal_case_insensitive(&s_str, "ENDWHILE")
-        || equal_case_insensitive(&s_str, "ENDMACRO")
-        || equal_case_insensitive(&s_str, "ENDFOREACH")
-        || equal_case_insensitive(&s_str, "ENDFUNCTION")
+    } else if equal_case_insensitive_bytes(&s, b"ENDIF")
+        || equal_case_insensitive_bytes(&s, b"ENDWHILE")
+        || equal_case_insensitive_bytes(&s, b"ENDMACRO")
+        || equal_case_insensitive_bytes(&s, b"ENDFOREACH")
+        || equal_case_insensitive_bytes(&s, b"ENDFUNCTION")
     {
         new_foldlevel -= 1;
-    } else if b_else && equal_case_insensitive(&s_str, "ELSEIF") {
+    } else if b_else && equal_case_insensitive_bytes(&s, b"ELSEIF") {
         new_foldlevel += 1;
-    } else if b_else && equal_case_insensitive(&s_str, "ELSE") {
+    } else if b_else && equal_case_insensitive_bytes(&s, b"ELSE") {
         new_foldlevel += 1;
     }
 
@@ -144,27 +143,32 @@ fn classify_word_cmake(
         lowercase_word.push(crate::character_set::make_lower_case_byte(ch));
         i += 1;
     }
-    let word_str = String::from_utf8_lossy(&word).into_owned();
 
     // Check for special words...
-    if equal_case_insensitive(&word_str, "MACRO") || equal_case_insensitive(&word_str, "ENDMACRO") {
+    if equal_case_insensitive_bytes(&word, b"MACRO")
+        || equal_case_insensitive_bytes(&word, b"ENDMACRO")
+    {
         return SCE_CMAKE_MACRODEF;
     }
 
-    if equal_case_insensitive(&word_str, "IF") || equal_case_insensitive(&word_str, "ENDIF") {
+    if equal_case_insensitive_bytes(&word, b"IF") || equal_case_insensitive_bytes(&word, b"ENDIF") {
         return SCE_CMAKE_IFDEFINEDEF;
     }
 
-    if equal_case_insensitive(&word_str, "ELSEIF") || equal_case_insensitive(&word_str, "ELSE") {
+    if equal_case_insensitive_bytes(&word, b"ELSEIF")
+        || equal_case_insensitive_bytes(&word, b"ELSE")
+    {
         return SCE_CMAKE_IFDEFINEDEF;
     }
 
-    if equal_case_insensitive(&word_str, "WHILE") || equal_case_insensitive(&word_str, "ENDWHILE") {
+    if equal_case_insensitive_bytes(&word, b"WHILE")
+        || equal_case_insensitive_bytes(&word, b"ENDWHILE")
+    {
         return SCE_CMAKE_WHILEDEF;
     }
 
-    if equal_case_insensitive(&word_str, "FOREACH")
-        || equal_case_insensitive(&word_str, "ENDFOREACH")
+    if equal_case_insensitive_bytes(&word, b"FOREACH")
+        || equal_case_insensitive_bytes(&word, b"ENDFOREACH")
     {
         return SCE_CMAKE_FOREACHDEF;
     }
