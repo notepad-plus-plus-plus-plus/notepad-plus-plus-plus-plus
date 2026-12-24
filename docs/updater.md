@@ -142,8 +142,10 @@ with it, a signature cannot.
 - The release pipeline stamps development prereleases: a code push to
   `develop` publishes `v{version}-dev.N`, built with
   `NOTEPAD_BUILD_PRERELEASE=-dev.N` so the executable reports the full
-  version. A beta release is a version that already carries a
-  pre-release (`0.2.0-beta.1`), published under its own tag.
+  version. Dispatching the CI workflow on `develop` publishes the next
+  dev build the same way, without needing a placeholder commit. A beta
+  release is a version that already carries a pre-release
+  (`0.2.0-beta.1`), published under its own tag.
 - **Stable channel** (default): only stable releases are considered.
 - **Beta channel**: stable releases plus pre-releases (including
   `-dev.N` builds). Switching from Beta back to Stable never offers a
