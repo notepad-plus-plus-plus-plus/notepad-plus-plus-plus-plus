@@ -256,7 +256,9 @@ fn current_exe_dir() -> Option<String> {
 /// uninstall registry key is present and records one.
 #[cfg(windows)]
 pub fn current_install_location() -> Option<String> {
-    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::Win32::System::Registry::{
+        HKEY_LOCAL_MACHINE, REG_VALUE_TYPE, RRF_RT_REG_SZ, RegGetValueW,
+    };
 
     const KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Notepad";
     const VALUE: &str = "InstallLocation";
@@ -264,7 +266,7 @@ pub fn current_install_location() -> Option<String> {
     let value: Vec<u16> = VALUE.encode_utf16().chain(std::iter::once(0)).collect();
     let mut buffer = [0u16; 512];
     let mut size = (buffer.len() * 2) as u32;
-    let mut kind = 0u32;
+    let mut kind = REG_VALUE_TYPE(0);
     // SAFETY: RegGetValueW with a fixed buffer and its size is the
     // documented single-value read; the key handle is internal and
     // needs no close.
