@@ -42,6 +42,7 @@ jobs:
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
               - 'assets/**'
+              - 'packaging/**'
               - 'tools/conformance/**'
             workflow:
               - '.github/workflows/**'
@@ -51,7 +52,8 @@ jobs:
         #   changed", which is the safe default for CI.
         # - pull_request: compares the PR against its base branch.
         # - workflow_dispatch: reports no changes; the build job below still
-        #   runs for manual dispatch, while releases stay push-only.
+        #   runs for manual dispatch, and dispatching develop publishes the
+        #   development prerelease on demand.
 
   windows-build:
     name: Windows x64 build and test
@@ -215,10 +217,13 @@ jobs:
   release-dev:
     name: Publish development prerelease
     needs: [changes, windows-build]
+    # Pushes that touch code publish the next dev build; a manual dispatch
+    # of develop cuts one on demand (for example to retry a flaky publish
+    # or to ship the current develop state without a dummy commit).
     if: >-
-      needs.changes.outputs.code == 'true' &&
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/develop'
+      github.ref == 'refs/heads/develop' &&
+      ((github.event_name == 'push' && needs.changes.outputs.code == 'true') ||
+        github.event_name == 'workflow_dispatch')
     runs-on: windows-latest
     timeout-minutes: 40
     permissions:
@@ -492,6 +497,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item dist-signed/update-manifest.json .
           Copy-Item dist-signed/update-manifest.sig .
+          # The installer entry lives in the schema-2 pair; the release
+          # step uploads it next to the schema-1 pair so installed
+          # editions find an installer download.
+          Copy-Item dist-signed/update-manifest-v2.json .
+          Copy-Item dist-signed/update-manifest-v2.sig .
           Copy-Item dist-signed/release-notes.json .
           Copy-Item dist-signed/release-notes.sig .
 
@@ -768,6 +778,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item dist-signed/update-manifest.json .
           Copy-Item dist-signed/update-manifest.sig .
+          # The installer entry lives in the schema-2 pair; the release
+          # step uploads it next to the schema-1 pair so installed
+          # editions find an installer download.
+          Copy-Item dist-signed/update-manifest-v2.json .
+          Copy-Item dist-signed/update-manifest-v2.sig .
           Copy-Item dist-signed/release-notes.json .
           Copy-Item dist-signed/release-notes.sig .
 
