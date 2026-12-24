@@ -593,7 +593,17 @@ manifest hash pinned); measured: compat == uchardet answer-for-answer
 (85.2% each), modern 89.7% top-1 / 94.3% top-3 — best on every family
 and bucket — and on chardetng's coverage subset 92.8% vs 88.3%
 (chardetng overall 55.3%: 184 of 474 files beyond what it can name).
-Phases 6–9 remain ahead.
+**Phase 6's first instalment landed in the 0.7.0 change: the
+survivor-scan fast path** — const-evaluated ASCII order tables for
+every language model (the measured hot spot: each ASCII code point
+went through a binary search in up to 46 models) plus the hoisted,
+four-byte-batched single-byte scan; bit-exact (differential ABI
+re-run green, 375,931 lines identical; bake-off baseline check green
+— compat answers identical), measured: windows-1252 2.8×, euc-kr
+1.85×, shift-jis 1.5×, koi8-r 1.24×, honest 0.88–0.96× residuals on
+two corrupted-UTF-8-adjacent workloads (`docs/benchmarks.md`); the
+allocation-free finish and the no_std internals rows remain open.
+Phases 6 (remainder)–9 remain ahead.
 
 ### Phase 0 — hygiene and baselines (immediate; landed 2026-12)
 
@@ -653,7 +663,7 @@ Phases 6–9 remain ahead.
 | Publication | `docs/accuracy.md` with methodology + results tables, regenerated per release; CI job runs the bake-off on the committed manifest and fails on regression against the recorded baseline |
 | Acceptance | the bake-off exists, runs in CI, and the first published table answers: where do we lead, where do we tie, where do we trail and why |
 
-### Phase 6 — performance program (closes #6 SBCS throughput)
+### Phase 6 — performance program (closes #6 SBCS throughput; first instalment landed 2026-12, v0.7.0)
 
 | Task | Detail |
 | --- | --- |

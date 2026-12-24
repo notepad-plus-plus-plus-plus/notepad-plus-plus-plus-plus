@@ -181,4 +181,7 @@ pub static LATVIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.42298978835240825,
     low_freq_order: 22,
     low_freq_ratio: 0.034628570589573984,
+    ascii_orders: &LATVIAN_MODEL_ASCII,
 };
+
+static LATVIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&LATVIAN_MODEL);

@@ -9,6 +9,14 @@
 /// A generated language model over Unicode code points.
 pub struct LanguageModel {
     pub lang_name: &'static str,
+    /// Direct order lookup for ASCII code points (Phase 6): the exact
+    /// binary-search result for every code point below 128, evaluated
+    /// at compile time by [`ascii_orders`]. Latin-language text is
+    /// overwhelmingly ASCII and every model's code-point range covers
+    /// the ASCII letters, so indexing this table replaces the dominant
+    /// share of the per-code-point binary searches without a single
+    /// construction-time cost.
+    pub ascii_orders: &'static [i32; 128],
     /// Sorted `(codepoint, order)` pairs, flattened.
     pub char_order_table: &'static [u32],
     /// Number of pairs in `char_order_table`.
@@ -20,6 +28,52 @@ pub struct LanguageModel {
     pub very_freq_ratio: f32,
     pub low_freq_order: usize,
     pub low_freq_ratio: f32,
+}
+
+/// The direct ASCII order table for `model` (Phase 6), evaluated at
+/// compile time: for each code point below 128, the const evaluation
+/// runs the **exact same binary search** the runtime loop would run
+/// (models may carry duplicate codepoint keys — the Turkish dotted-I
+/// pair, for example — and the search's landing on duplicates is part
+/// of the pinned behaviour, so the table must reproduce it rather
+/// than merge-join to a "first match").
+///
+/// Model files end with
+/// `static NAME_ASCII: [i32; 128] = ascii_orders(&NAME_MODEL);`
+/// and reference it from the model's `ascii_orders` field.
+pub const fn ascii_orders(model: &LanguageModel) -> [i32; 128] {
+    let table = model.char_order_table;
+    let size = model.char_order_table_size;
+    let mut out = [-1i32; 128];
+    let mut cp = 0usize;
+    while cp < 128 {
+        // The exact `GetOrderFromCodePoint` search, verbatim.
+        let codepoint = cp as i32;
+        let mut min = 0usize;
+        let mut max = size - 1;
+        let mut i = max / 2;
+        let mut c = table[i * 2] as i32;
+        while c != codepoint {
+            if c > codepoint {
+                if i == min {
+                    break;
+                }
+                max = i - 1;
+            } else {
+                if i == max {
+                    break;
+                }
+                min = i + 1;
+            }
+            i = min + (max - min) / 2;
+            c = table[i * 2] as i32;
+        }
+        if c == codepoint {
+            out[cp] = table[i * 2 + 1] as i32;
+        }
+        cp += 1;
+    }
+    out
 }
 
 const LANG_SB_ENOUGH_REL_THRESHOLD: u32 = 2048;
@@ -39,7 +93,7 @@ pub(crate) enum DetectState {
 
 /// A detector over one language model, fed Unicode code points.
 pub(crate) struct LanguageDetector {
-    model: &'static LanguageModel,
+    pub(crate) model: &'static LanguageModel,
     /// The model's codepoint range (`char_order_table` is sorted, so
     /// these are its first and last entries). Codepoints outside the
     /// range cannot be in the table; skipping the binary search for
@@ -103,11 +157,23 @@ impl LanguageDetector {
     }
 
     pub(crate) fn handle_data(&mut self, codepoints: &[i32]) -> DetectState {
+        // Phase-6 survivor-scan cost: the model's loop invariants are
+        // hoisted once for the whole buffer.
+        let ascii_orders = self.model.ascii_orders;
+        let fcc = self.model.freq_char_count;
+        let vfc = self.model.very_freq_char_count;
+        let lfo = self.model.low_freq_order;
+        let matrix = self.model.precedence_matrix;
         for &cp in codepoints {
+            // The range gate stays first: through any given detector,
+            // almost every codepoint of foreign-script text is out of
+            // range and must keep taking the cheapest path.
             let mut order = if cp < self.min_cp || cp > self.max_cp {
                 // Outside the model's codepoint range: the binary
                 // search would return -1; skip it.
                 -1
+            } else if cp < 128 {
+                ascii_orders[cp as usize]
             } else {
                 self.get_order_from_code_point(cp)
             };
@@ -127,21 +193,22 @@ impl LanguageDetector {
                         self.total_seqs += 1;
                     }
                 }
-            } else if order >= 0 && (order as usize) < self.model.freq_char_count {
+            } else if order >= 0 && (order as usize) < fcc {
                 self.freq_char += 1;
-                if self.last_order >= 0 && (self.last_order as usize) < self.model.freq_char_count {
+                if self.last_order >= 0 && (self.last_order as usize) < fcc {
                     self.total_seqs += 1;
-                    self.seq_counters[self.model.precedence_matrix
-                        [self.last_order as usize * self.model.freq_char_count + order as usize]
-                        as usize] += 1;
+                    // Both factors are `< fcc` here, so the matrix index
+                    // is in range by construction (the matrix is fcc²).
+                    self.seq_counters
+                        [matrix[self.last_order as usize * fcc + order as usize] as usize] += 1;
                 } else if self.last_order == -2 {
                     self.total_seqs += 1;
                 }
 
-                if (order as usize) < self.model.very_freq_char_count {
+                if (order as usize) < vfc {
                     self.very_freq_char += 1;
                 }
-                if (order as usize) > self.model.low_freq_order {
+                if (order as usize) > lfo {
                     self.low_freq_char += 1;
                 }
             }
@@ -195,33 +262,40 @@ impl LanguageDetector {
 
     /// Binary search in the sorted codepoint→order pairs (exact port of
     /// `GetOrderFromCodePoint`, including the Issue #32 bounds fix).
-    fn get_order_from_code_point(&self, codepoint: i32) -> i32 {
-        let table = self.model.char_order_table;
-        let size = self.model.char_order_table_size;
-        let mut min = 0usize;
-        let mut max = size - 1;
-        let mut i = max / 2;
-        let mut c = table[i * 2] as i32;
-        while c != codepoint {
-            if c > codepoint {
-                if i == min {
-                    break;
-                }
-                max = i - 1;
-            } else {
-                if i == max {
-                    break;
-                }
-                min = i + 1;
+    pub(crate) fn get_order_from_code_point(&self, codepoint: i32) -> i32 {
+        get_order_from_code_point(self.model, codepoint)
+    }
+}
+
+/// The shared binary search over a model's sorted codepoint→order
+/// pairs (used both per code point and to precompute the ASCII order
+/// table at construction).
+pub(crate) fn get_order_from_code_point(model: &LanguageModel, codepoint: i32) -> i32 {
+    let table = model.char_order_table;
+    let size = model.char_order_table_size;
+    let mut min = 0usize;
+    let mut max = size - 1;
+    let mut i = max / 2;
+    let mut c = table[i * 2] as i32;
+    while c != codepoint {
+        if c > codepoint {
+            if i == min {
+                break;
             }
-            i = min + (max - min) / 2;
-            c = table[i * 2] as i32;
-        }
-        if c == codepoint {
-            table[i * 2 + 1] as i32
+            max = i - 1;
         } else {
-            -1
+            if i == max {
+                break;
+            }
+            min = i + 1;
         }
+        i = min + (max - min) / 2;
+        c = table[i * 2] as i32;
+    }
+    if c == codepoint {
+        table[i * 2 + 1] as i32
+    } else {
+        -1
     }
 }
 
@@ -406,5 +480,37 @@ impl CjkDetector {
             best = "ja";
         }
         Some(best)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ascii_table_matches_the_binary_search() {
+        // Phase-6 correctness pin, checked from the one place that
+        // sees every model (mbcs.rs's test below walks the full
+        // detector list); here: the const merge join agrees with the
+        // binary search on a hand-built model.
+        let table: &[u32] = &[b'a' as u32, 1, b'z' as u32, 2, 0x417u32, 3];
+        static ASCII: [i32; 128] = [0; 128];
+        let model = LanguageModel {
+            lang_name: "test",
+            ascii_orders: &ASCII,
+            char_order_table: table,
+            char_order_table_size: 3,
+            precedence_matrix: &[0],
+            freq_char_count: 4,
+            very_freq_char_count: 2,
+            very_freq_ratio: 0.5,
+            low_freq_order: 2,
+            low_freq_ratio: 0.1,
+        };
+        let orders = ascii_orders(&model);
+        assert_eq!(orders[b'a' as usize], 1);
+        assert_eq!(orders[b'z' as usize], 2);
+        assert_eq!(orders[b'q' as usize], -1);
+        assert_eq!(orders[b'A' as usize], -1);
     }
 }

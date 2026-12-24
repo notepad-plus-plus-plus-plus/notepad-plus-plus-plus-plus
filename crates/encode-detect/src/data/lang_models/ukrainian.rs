@@ -191,4 +191,7 @@ pub static UKRAINIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4174821808378726,
     low_freq_order: 30,
     low_freq_ratio: 0.032775587966704496,
+    ascii_orders: &UKRAINIAN_MODEL_ASCII,
 };
+
+static UKRAINIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&UKRAINIAN_MODEL);

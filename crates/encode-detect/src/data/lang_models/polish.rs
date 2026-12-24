@@ -255,4 +255,7 @@ pub static POLISH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.43817523500889866,
     low_freq_order: 24,
     low_freq_ratio: 0.030420295035551964,
+    ascii_orders: &POLISH_MODEL_ASCII,
 };
+
+static POLISH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&POLISH_MODEL);

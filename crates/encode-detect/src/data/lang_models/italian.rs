@@ -220,4 +220,7 @@ pub static ITALIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.42999498479538617,
     low_freq_order: 16,
     low_freq_ratio: 0.03980172126113431,
+    ascii_orders: &ITALIAN_MODEL_ASCII,
 };
+
+static ITALIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&ITALIAN_MODEL);

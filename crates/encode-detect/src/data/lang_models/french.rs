@@ -179,4 +179,7 @@ pub static FRENCH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.448850221338782,
     low_freq_order: 19,
     low_freq_ratio: 0.03475814849488167,
+    ascii_orders: &FRENCH_MODEL_ASCII,
 };
+
+static FRENCH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&FRENCH_MODEL);

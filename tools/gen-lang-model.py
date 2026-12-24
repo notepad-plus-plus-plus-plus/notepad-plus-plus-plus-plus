@@ -819,6 +819,7 @@ def emit_lang(model: dict) -> str:
     body += wrap(matrix_items, 32) + "\n];\n\n"
     body += f"""pub static {model['symbol']}: LanguageModel = LanguageModel {{
     lang_name: "{model['lang']}",
+    ascii_orders: &{prefix}_ASCII_ORDERS,
     char_order_table: &{prefix}_CHAR_ORDER_TABLE,
     char_order_table_size: {len(pairs)},
     precedence_matrix: &{prefix}_LANG_MODEL,
@@ -828,6 +829,8 @@ def emit_lang(model: dict) -> str:
     low_freq_order: {model['low_freq_order']},
     low_freq_ratio: {format_f32(model['low_freq_ratio'])},
 }};
+
+static {prefix}_ASCII_ORDERS: [i32; 128] = crate::lang_detect::ascii_orders(&{model['symbol']});
 """
     return body
 

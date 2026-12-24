@@ -82,4 +82,7 @@ pub static INDONESIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.442225579715,
     low_freq_order: 30,
     low_freq_ratio: 0.014993759443,
+    ascii_orders: &INDONESIAN_MODEL_ASCII,
 };
+
+static INDONESIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&INDONESIAN_MODEL);

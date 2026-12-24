@@ -218,4 +218,7 @@ pub static SLOVAK_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4358970456502265,
     low_freq_order: 27,
     low_freq_ratio: 0.03317555638659628,
+    ascii_orders: &SLOVAK_MODEL_ASCII,
 };
+
+static SLOVAK_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&SLOVAK_MODEL);

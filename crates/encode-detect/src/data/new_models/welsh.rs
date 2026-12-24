@@ -96,4 +96,7 @@ pub static WELSH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.417563173461,
     low_freq_order: 35,
     low_freq_ratio: 0.011709358839,
+    ascii_orders: &WELSH_MODEL_ASCII,
 };
+
+static WELSH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&WELSH_MODEL);

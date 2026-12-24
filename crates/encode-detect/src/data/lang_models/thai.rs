@@ -257,4 +257,7 @@ pub static THAI_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4296733852091798,
     low_freq_order: 43,
     low_freq_ratio: 0.031143367969453536,
+    ascii_orders: &THAI_MODEL_ASCII,
 };
+
+static THAI_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&THAI_MODEL);

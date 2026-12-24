@@ -272,4 +272,7 @@ pub static HINDI_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4172238383435763,
     low_freq_order: 41,
     low_freq_ratio: 0.033113346067542536,
+    ascii_orders: &HINDI_MODEL_ASCII,
 };
+
+static HINDI_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&HINDI_MODEL);

@@ -205,4 +205,7 @@ pub static GREEK_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4332502995419538,
     low_freq_order: 31,
     low_freq_ratio: 0.03350734517136193,
+    ascii_orders: &GREEK_MODEL_ASCII,
 };
+
+static GREEK_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&GREEK_MODEL);

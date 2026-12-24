@@ -109,4 +109,7 @@ pub static MONGOLIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.428586361894,
     low_freq_order: 35,
     low_freq_ratio: 0.014948256037,
+    ascii_orders: &MONGOLIAN_MODEL_ASCII,
 };
+
+static MONGOLIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&MONGOLIAN_MODEL);

@@ -127,4 +127,7 @@ pub static ENGLISH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4459440716504241,
     low_freq_order: 18,
     low_freq_ratio: 0.036484250633312364,
+    ascii_orders: &ENGLISH_MODEL_ASCII,
 };
+
+static ENGLISH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&ENGLISH_MODEL);

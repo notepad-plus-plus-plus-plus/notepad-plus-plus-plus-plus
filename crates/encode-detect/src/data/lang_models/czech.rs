@@ -209,4 +209,7 @@ pub static CZECH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4430512060790744,
     low_freq_order: 27,
     low_freq_ratio: 0.035703314740419725,
+    ascii_orders: &CZECH_MODEL_ASCII,
 };
+
+static CZECH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&CZECH_MODEL);

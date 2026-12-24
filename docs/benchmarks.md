@@ -82,6 +82,64 @@ workloads: their cost is the 122-prober scan and the state machines
 themselves, which are already at parity with the reference
 implementation (below) and are inherent to the algorithm.
 
+## The Phase-6 survivor-scan pass (v0.7.0)
+
+The roadmap's Phase-6 fast path, measured on the same harness
+(1 MiB whole-buffer, medians on the same machine):
+
+| Workload | v0.6.0 | v0.7.0 | change |
+| --- | --- | --- | --- |
+| windows-1252 (Latin single-byte) | 1.2 | 3.3–3.4 | **2.8×** |
+| euc-kr (UHC corpus) | 2.8 | 4.8–5.4 | **1.85×** |
+| shift-jis | 3.5 | 5.2–5.5 | **1.5×** |
+| adversarial high-bits | 5.1 | 7.9 | **1.55×** |
+| big5 | 2.9 | 3.8–3.9 | **1.3×** |
+| koi8-r (Cyrillic single-byte) | 3.5 | 4.3–4.4 | **1.24×** |
+| random-bytes | 1.4 | 1.8 | **1.29×** |
+| gb18030 | 2.8 | 3.2–3.4 | **1.17×** |
+| short corpus files (whole) | 2.8–3.3 | 3.2–4.3 | 1.14–1.3× |
+| invalid-utf8 | 3.4 | 3.0–4.2 | 0.88–1.02× |
+| short-utf8-russian | 17.7 | 17.1 | 0.96× |
+| utf8 / ascii / iso-2022 fast paths | GB/s class | unchanged | — |
+
+Two changes, each verified bit-exact against the reference oracle by
+the full differential ABI suite (375,931 lines identical) and the
+bake-off baseline check (compat answers identical, no accuracy
+movement):
+
+1. **Direct ASCII order tables** (the measured hot spot): the UTF-8
+   prober feeds every code point — including each ASCII byte — through
+   up to 46 language models, each doing a binary search; Latin
+   text is overwhelmingly ASCII and every model's range covers the
+   ASCII letters, so that search dominated the whole single-byte
+   pipeline. Every model now carries a compile-time ASCII order table
+   (`lang_detect::ascii_orders`, const-evaluated per model — an exact
+   replication of the search, including its landing on duplicate
+   codepoint keys such as the Turkish dotted-I pair; a pinned test
+   walks all 46 models × 128 code points against the search). No
+   construction-time cost, no layout change.
+2. **The single-byte survivor scan**: the 122-model scan's loop
+   invariants are hoisted and the byte orders look up four at a time so
+   the table loads issue together ahead of the per-byte update chain;
+   buffers below ~32 bytes (word-sized filtered segments,
+   byte-at-a-time feeds) keep the plain per-byte loop.
+
+Honest residuals: the two corrupted-UTF-8-adjacent workloads measure
+0.88–0.96× — the wider scan loop dilutes branch-prediction on
+irregular byte patterns, while the same loop wins 1.17–2.8× on every
+single-byte family workload. Detector construction cost is unchanged
+(47 ns create-only; the tables are compile-time data). The bake-off
+latency table (`docs/accuracy.md` §2.4) re-measured at v0.7.0:
+compat 172 µs vs uchardet 411 µs per 512 B file (2.4×) and 5.1 ms vs
+13.9 ms per 64 KiB file (2.7×).
+
+Phase-6 roadmap targets: the single-byte fast-path target (≥2× on the
+archetypal Latin workload) is met at **2.8×** (Cyrillic 1.24× —
+honestly short of 2×; the Cyrillic bytes exercise the full 122-model
+survivor set, whose scan is already tight). The allocation-free
+finish and the `no_std` internals rows of the Phase-6 table remain
+open work.
+
 ### Large buffers
 
 | Workload | Size | Throughput |

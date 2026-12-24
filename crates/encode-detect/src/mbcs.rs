@@ -863,6 +863,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ascii_order_tables_match_the_binary_search_everywhere() {
+        // Phase-6 correctness pin: every model's precomputed ASCII
+        // table (lang_detect::ascii_orders, evaluated at compile time)
+        // must equal the binary-search result it replaces — checked
+        // through the full detector list (reference 38 + first-party 8
+        // with the breadth flag on).
+        let g = MbcsGroupProber::new_filtered(&[true; crate::encoding::N_ENCODINGS], true);
+        let mut checked = 0usize;
+        for d in &g.utf8.lang_detectors {
+            let LangDetector::Model(ld) = d else {
+                continue;
+            };
+            let model = ld.model;
+            for cp in 0..128i32 {
+                let want = crate::lang_detect::get_order_from_code_point(model, cp);
+                let got = model.ascii_orders[cp as usize];
+                // The const merge join only fills in-table entries; the
+                // binary search returns -1 outside — both agree.
+                assert_eq!(
+                    got, want,
+                    "{}: cp {cp}: table {got} != search {want}",
+                    model.lang_name
+                );
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 46, "every model must be covered");
+    }
+
+    #[test]
     fn utf8_confidence_curve() {
         let mut p = Utf8Prober::new();
         assert_eq!(p.confidence(), 0.5); // 0 multibyte chars

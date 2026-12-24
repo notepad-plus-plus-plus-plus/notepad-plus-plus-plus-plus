@@ -303,4 +303,7 @@ pub static RUSSIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.40765948913984873,
     low_freq_order: 29,
     low_freq_ratio: 0.030302616590369,
+    ascii_orders: &RUSSIAN_MODEL_ASCII,
 };
+
+static RUSSIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&RUSSIAN_MODEL);

@@ -174,4 +174,7 @@ pub static LITHUANIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.45060945079854764,
     low_freq_order: 23,
     low_freq_ratio: 0.0315125725614535,
+    ascii_orders: &LITHUANIAN_MODEL_ASCII,
 };
+
+static LITHUANIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&LITHUANIAN_MODEL);

@@ -142,4 +142,7 @@ pub static BELARUSIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.42700225938276326,
     low_freq_order: 26,
     low_freq_ratio: 0.030978960449674565,
+    ascii_orders: &BELARUSIAN_MODEL_ASCII,
 };
+
+static BELARUSIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&BELARUSIAN_MODEL);

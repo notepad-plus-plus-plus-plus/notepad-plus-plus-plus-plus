@@ -215,4 +215,7 @@ pub static ESTONIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.41592966773057316,
     low_freq_order: 18,
     low_freq_ratio: 0.035005595045841234,
+    ascii_orders: &ESTONIAN_MODEL_ASCII,
 };
+
+static ESTONIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&ESTONIAN_MODEL);

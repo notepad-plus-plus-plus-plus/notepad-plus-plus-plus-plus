@@ -143,4 +143,7 @@ pub static TURKISH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4444901594335149,
     low_freq_order: 23,
     low_freq_ratio: 0.03317779168044757,
+    ascii_orders: &TURKISH_MODEL_ASCII,
 };
+
+static TURKISH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&TURKISH_MODEL);

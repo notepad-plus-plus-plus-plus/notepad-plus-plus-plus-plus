@@ -261,4 +261,7 @@ pub static HEBREW_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4412277399275502,
     low_freq_order: 22,
     low_freq_ratio: 0.031037939709794155,
+    ascii_orders: &HEBREW_MODEL_ASCII,
 };
+
+static HEBREW_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&HEBREW_MODEL);

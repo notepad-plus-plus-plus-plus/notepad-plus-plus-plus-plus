@@ -212,4 +212,7 @@ pub static SWEDISH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4423731214253967,
     low_freq_order: 21,
     low_freq_ratio: 0.03064427111061184,
+    ascii_orders: &SWEDISH_MODEL_ASCII,
 };
+
+static SWEDISH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&SWEDISH_MODEL);

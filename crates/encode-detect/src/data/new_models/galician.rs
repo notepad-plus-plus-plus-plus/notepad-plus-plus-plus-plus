@@ -93,4 +93,7 @@ pub static GALICIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.443786454752,
     low_freq_order: 36,
     low_freq_ratio: 0.012964519498,
+    ascii_orders: &GALICIAN_MODEL_ASCII,
 };
+
+static GALICIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&GALICIAN_MODEL);

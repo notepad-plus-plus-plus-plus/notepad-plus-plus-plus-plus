@@ -50,6 +50,24 @@ next real step would be survivor-scan cost (batched order lookups,
 smarter layout), which is pinned bit-exact by the differential suite.
 Kept on record so the idea is not re-litigated.
 
+**Landed as Phase 6's first instalment (2026-12-24, v0.7.0)** — but the
+measurement that decided *where* the survivor-scan cost actually is
+came first: instrumenting the pipeline showed the single-byte
+workloads' dominant cost was **not** the 122-prober scan (4% of a
+windows-1252 detection) but the UTF-8 prober's language models — every
+code point (including every ASCII byte) through up to 46 models, each
+a binary search. The instalment: const-evaluated ASCII order tables
+for every `LanguageModel` (compile-time data, zero construction cost,
+exact replication of the search — including its duplicate-key
+landing, verified by a pinned 46-model test) plus the hoisted,
+four-byte-batched single-byte scan. Measured: windows-1252 2.8×,
+euc-kr 1.85×, shift-jis 1.5×, koi8-r 1.24×, honest 0.88–0.96×
+residuals on two corrupted-UTF-8-adjacent workloads
+(`docs/benchmarks.md`); bit-exact (differential ABI re-run green —
+375,931 lines identical; bake-off baseline check green). Remaining
+Phase 6 rows: allocation-free finish and the `no_std` internals
+swap.
+
 ### Detector creation cost
 
 237 ns vs the reference's 64 ns (both sub-microsecond; low priority).

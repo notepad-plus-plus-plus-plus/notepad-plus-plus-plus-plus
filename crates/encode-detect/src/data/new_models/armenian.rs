@@ -359,4 +359,7 @@ pub static ARMENIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.43894656634,
     low_freq_order: 84,
     low_freq_ratio: 0.011572530717,
+    ascii_orders: &ARMENIAN_MODEL_ASCII,
 };
+
+static ARMENIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&ARMENIAN_MODEL);

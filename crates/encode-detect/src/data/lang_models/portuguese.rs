@@ -205,4 +205,7 @@ pub static PORTUGUESE_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.415799487769479,
     low_freq_order: 21,
     low_freq_ratio: 0.03464523042358283,
+    ascii_orders: &PORTUGUESE_MODEL_ASCII,
 };
+
+static PORTUGUESE_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&PORTUGUESE_MODEL);

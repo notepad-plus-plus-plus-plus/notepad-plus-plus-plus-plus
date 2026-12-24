@@ -109,4 +109,7 @@ pub static ESPERANTO_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4738391266889678,
     low_freq_order: 19,
     low_freq_ratio: 0.0314751196161969,
+    ascii_orders: &ESPERANTO_MODEL_ASCII,
 };
+
+static ESPERANTO_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&ESPERANTO_MODEL);

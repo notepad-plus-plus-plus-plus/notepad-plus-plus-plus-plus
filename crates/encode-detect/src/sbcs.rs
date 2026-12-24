@@ -77,40 +77,94 @@ impl SingleByteCharSetProber {
     }
 
     pub(crate) fn handle_data(&mut self, buf: &[u8]) -> ProbingState {
-        for &b in buf {
-            let order = self.model.char_to_order_map[b as usize];
+        // Phase-6 survivor-scan cost: the model's tables are loop
+        // invariants — hoist them into locals, and look the byte
+        // orders up eight at a time so the table loads pipeline ahead
+        // of the per-byte update chain. The update arithmetic per byte
+        // (and therefore every counter and confidence) is the exact
+        // reference sequence: batching the *lookups* cannot change an
+        // observable value, so compat answers stay bit-exact.
+        let map = self.model.char_to_order_map;
+        let fcc = self.model.freq_char_count;
+        let matrix = self.model.precedence_matrix;
+        let reversed = self.reversed;
 
-            self.total_char += 1;
-            if order == ILL {
-                // Illegal codepoint: this prober is out.
-                self.state = ProbingState::NotMe;
-                break;
-            } else if order == CTR {
-                self.ctrl_char += 1;
-            } else if (order as usize) < self.model.freq_char_count {
-                self.freq_char += 1;
+        // One byte's update, shared by the unrolled batches and the
+        // tail loop. The exit label (`'outer`: an illegal byte ends the
+        // prober) is passed in as a lifetime token — labels do not
+        // cross macro hygiene boundaries.
+        macro_rules! update {
+            ($label:lifetime, $order:expr) => {{
+                let order = $order;
+                self.total_char += 1;
+                if order == ILL {
+                    // Illegal codepoint: this prober is out.
+                    self.state = ProbingState::NotMe;
+                    break $label;
+                } else if order == CTR {
+                    self.ctrl_char += 1;
+                } else if (order as usize) < fcc {
+                    self.freq_char += 1;
 
-                if (self.last_order as usize) < self.model.freq_char_count {
-                    self.total_seqs += 1;
-                    let idx = if !self.reversed {
-                        self.last_order as usize * self.model.freq_char_count + order as usize
-                    } else {
-                        order as usize * self.model.freq_char_count + self.last_order as usize
-                    };
-                    self.seq_counters[self.model.precedence_matrix[idx] as usize] += 1;
-                } else if self.last_order < SYMBOL_CAT_ORDER {
-                    self.seq_counters[NEGATIVE_CAT] += 1;
-                    self.total_seqs += 1;
+                    if (self.last_order as usize) < fcc {
+                        self.total_seqs += 1;
+                        // The matrix is `fcc²` long and both factors are
+                        // `< fcc` here, so the index is in range by
+                        // construction.
+                        let idx = if !reversed {
+                            self.last_order as usize * fcc + order as usize
+                        } else {
+                            order as usize * fcc + self.last_order as usize
+                        };
+                        self.seq_counters[matrix[idx] as usize] += 1;
+                    } else if self.last_order < SYMBOL_CAT_ORDER {
+                        self.seq_counters[NEGATIVE_CAT] += 1;
+                        self.total_seqs += 1;
+                    }
+                } else if order < SYMBOL_CAT_ORDER {
+                    self.out_char += 1;
+
+                    if self.last_order < SYMBOL_CAT_ORDER {
+                        self.total_seqs += 1;
+                        self.seq_counters[NEGATIVE_CAT] += 1;
+                    }
                 }
-            } else if order < SYMBOL_CAT_ORDER {
-                self.out_char += 1;
+                self.last_order = order;
+            }};
+        }
 
-                if self.last_order < SYMBOL_CAT_ORDER {
-                    self.total_seqs += 1;
-                    self.seq_counters[NEGATIVE_CAT] += 1;
+        // A labeled block scopes the exit label over both paths: the
+        // plain per-byte loop for small buffers, the batched scan for
+        // everything else (batch loop plus a short tail).
+        'outer: {
+            // Small buffers (word-sized filtered segments, byte-at-a-time
+            // feeds) keep the plain per-byte loop: the unrolled batch's
+            // extra code costs more than the batched loads save below a
+            // couple of dozen bytes.
+            if buf.len() < 32 {
+                for &b in buf {
+                    update!('outer, map[b as usize]);
+                }
+            } else {
+                let mut pos = 0usize;
+                while pos + 4 <= buf.len() {
+                    let b = &buf[pos..pos + 4];
+                    // The four order lookups, batched so the loads issue
+                    // together ahead of the update chain.
+                    let o0 = map[b[0] as usize];
+                    let o1 = map[b[1] as usize];
+                    let o2 = map[b[2] as usize];
+                    let o3 = map[b[3] as usize];
+                    update!('outer, o0);
+                    update!('outer, o1);
+                    update!('outer, o2);
+                    update!('outer, o3);
+                    pos += 4;
+                }
+                for &b in &buf[pos..] {
+                    update!('outer, map[b as usize]);
                 }
             }
-            self.last_order = order;
         }
 
         if self.state == ProbingState::Detecting && self.total_seqs > SB_ENOUGH_REL_THRESHOLD {

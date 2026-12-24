@@ -111,4 +111,7 @@ pub static BASQUE_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.444033509153,
     low_freq_order: 39,
     low_freq_ratio: 0.016158858207,
+    ascii_orders: &BASQUE_MODEL_ASCII,
 };
+
+static BASQUE_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&BASQUE_MODEL);

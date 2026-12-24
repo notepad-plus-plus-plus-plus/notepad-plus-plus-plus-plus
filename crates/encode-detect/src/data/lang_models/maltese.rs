@@ -111,4 +111,7 @@ pub static MALTESE_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4023184608272577,
     low_freq_order: 23,
     low_freq_ratio: 0.030268103128388086,
+    ascii_orders: &MALTESE_MODEL_ASCII,
 };
+
+static MALTESE_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&MALTESE_MODEL);

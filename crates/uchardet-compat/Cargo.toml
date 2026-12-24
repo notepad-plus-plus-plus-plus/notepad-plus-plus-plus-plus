@@ -31,5 +31,5 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 
 [dependencies]
-encode-detect = { path = "../encode-detect", version = "0.6.0" }
-encode-detect-ffi = { path = "../encode-detect-ffi", version = "0.6.0" }
+encode-detect = { path = "../encode-detect", version = "0.7.0" }
+encode-detect-ffi = { path = "../encode-detect-ffi", version = "0.7.0" }

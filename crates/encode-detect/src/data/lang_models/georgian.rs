@@ -209,4 +209,7 @@ pub static GEORGIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4034647649351511,
     low_freq_order: 33,
     low_freq_ratio: 0.03062631944282519,
+    ascii_orders: &GEORGIAN_MODEL_ASCII,
 };
+
+static GEORGIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&GEORGIAN_MODEL);

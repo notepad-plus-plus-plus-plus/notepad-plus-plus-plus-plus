@@ -240,4 +240,7 @@ pub static CROATIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4525866540568839,
     low_freq_order: 20,
     low_freq_ratio: 0.0303664155164663,
+    ascii_orders: &CROATIAN_MODEL_ASCII,
 };
+
+static CROATIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&CROATIAN_MODEL);

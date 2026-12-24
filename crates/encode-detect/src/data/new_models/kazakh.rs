@@ -122,4 +122,7 @@ pub static KAZAKH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.416853544937,
     low_freq_order: 40,
     low_freq_ratio: 0.011241446725,
+    ascii_orders: &KAZAKH_MODEL_ASCII,
 };
+
+static KAZAKH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&KAZAKH_MODEL);

@@ -135,4 +135,7 @@ pub static GERMAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.41151145287118224,
     low_freq_order: 20,
     low_freq_ratio: 0.031167320677876705,
+    ascii_orders: &GERMAN_MODEL_ASCII,
 };
+
+static GERMAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&GERMAN_MODEL);

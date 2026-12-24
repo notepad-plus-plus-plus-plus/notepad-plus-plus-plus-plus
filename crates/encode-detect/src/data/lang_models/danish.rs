@@ -189,4 +189,7 @@ pub static DANISH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.44984602512589994,
     low_freq_order: 19,
     low_freq_ratio: 0.037218017605308955,
+    ascii_orders: &DANISH_MODEL_ASCII,
 };
+
+static DANISH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&DANISH_MODEL);

@@ -395,4 +395,7 @@ pub static VIETNAMESE_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4477746522151054,
     low_freq_order: 57,
     low_freq_ratio: 0.03172832235321948,
+    ascii_orders: &VIETNAMESE_MODEL_ASCII,
 };
+
+static VIETNAMESE_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&VIETNAMESE_MODEL);

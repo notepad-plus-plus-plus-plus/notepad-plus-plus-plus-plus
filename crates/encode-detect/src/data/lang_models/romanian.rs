@@ -188,4 +188,7 @@ pub static ROMANIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4039034087176214,
     low_freq_order: 21,
     low_freq_ratio: 0.03235169186956807,
+    ascii_orders: &ROMANIAN_MODEL_ASCII,
 };
+
+static ROMANIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&ROMANIAN_MODEL);

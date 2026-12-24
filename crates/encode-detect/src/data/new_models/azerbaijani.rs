@@ -144,4 +144,7 @@ pub static AZERBAIJANI_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.447602641401,
     low_freq_order: 54,
     low_freq_ratio: 0.013092161929,
+    ascii_orders: &AZERBAIJANI_MODEL_ASCII,
 };
+
+static AZERBAIJANI_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&AZERBAIJANI_MODEL);

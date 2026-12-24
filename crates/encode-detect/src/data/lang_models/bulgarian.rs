@@ -197,4 +197,7 @@ pub static BULGARIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4581931350621217,
     low_freq_order: 29,
     low_freq_ratio: 0.03226223199877268,
+    ascii_orders: &BULGARIAN_MODEL_ASCII,
 };
+
+static BULGARIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&BULGARIAN_MODEL);

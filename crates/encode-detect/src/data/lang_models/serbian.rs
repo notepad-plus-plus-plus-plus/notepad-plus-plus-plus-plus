@@ -190,4 +190,7 @@ pub static SERBIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.43028847594635256,
     low_freq_order: 31,
     low_freq_ratio: 0.03130000978968167,
+    ascii_orders: &SERBIAN_MODEL_ASCII,
 };
+
+static SERBIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&SERBIAN_MODEL);

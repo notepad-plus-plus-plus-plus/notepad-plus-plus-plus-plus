@@ -148,4 +148,7 @@ pub static CATALAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4673171467147723,
     low_freq_order: 21,
     low_freq_ratio: 0.03321687585971664,
+    ascii_orders: &CATALAN_MODEL_ASCII,
 };
+
+static CATALAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&CATALAN_MODEL);

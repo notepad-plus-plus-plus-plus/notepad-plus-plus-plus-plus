@@ -236,4 +236,7 @@ pub static FINNISH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4128194501284014,
     low_freq_order: 17,
     low_freq_ratio: 0.03274349583630724,
+    ascii_orders: &FINNISH_MODEL_ASCII,
 };
+
+static FINNISH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&FINNISH_MODEL);

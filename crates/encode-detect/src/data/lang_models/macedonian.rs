@@ -232,4 +232,7 @@ pub static MACEDONIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.41003687343909273,
     low_freq_order: 22,
     low_freq_ratio: 0.03216741519703955,
+    ascii_orders: &MACEDONIAN_MODEL_ASCII,
 };
+
+static MACEDONIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&MACEDONIAN_MODEL);

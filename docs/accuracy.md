@@ -117,21 +117,25 @@ all.
 
 ### 2.4 Median latency per file (µs, same drivers, same files)
 
+Re-measured at v0.7.0 (after the Phase-6 survivor-scan pass; the
+accuracy numbers above are unchanged — the CI baseline gate proves it):
+
 | bucket | compat | modern | uchardet | chardetng |
 | --- | --- | --- | --- | --- |
-| 64 B | 46.0 | 53.6 | 119.2 | 4.3 |
-| 512 B | 271.9 | 310.7 | 414.0 | 24.3 |
-| 4 KiB | 650.6 | 806.1 | 885.9 | 50.7 |
-| 64 KiB | 10 462.9 | 12 960.4 | 13 859.5 | 469.5 |
+| 64 B | 29.6 | 34.3 | 120.8 | 4.4 |
+| 512 B | 172.2 | 189.3 | 411.4 | 24.1 |
+| 4 KiB | 280.8 | 329.6 | 897.0 | 53.0 |
+| 64 KiB | 5 073.5 | 5 991.7 | 13 882.2 | 464.3 |
 
 Interpretation, per the roadmap's same-driver rule: EncodeDetect compat
-is 2.6× faster than the uchardet C oracle at 64 B and 1.3× at 64 KiB
-(consistent with `docs/benchmarks.md`); modern costs ~1.25× over compat
-(calibration and the richer candidate stage) and is still faster than
-uchardet at every size. chardetng is 5–10× faster than modern — and
-answers 55% of the same files correctly: that is the speed/accuracy
-frontier point the Phase-6 fast path attacks (make modern faster, not
-less accurate).
+is 4.1× faster than the uchardet C oracle at 64 B, 2.4× at 512 B and
+2.7× at 64 KiB (consistent with `docs/benchmarks.md`, whose Phase-6
+pass lifted the single-byte pipeline 1.2–2.8×); modern costs ~1.1×
+over compat (the trackers and the richer candidate finish) and is still
+faster than uchardet at every size. chardetng is 4–10× faster than
+modern — and answers 55% of the same files correctly: that is the
+speed/accuracy frontier point the Phase-6 fast path attacks (make
+modern faster, not less accurate).
 
 ---
 

@@ -187,4 +187,7 @@ pub static NORWEGIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.46653705344193663,
     low_freq_order: 19,
     low_freq_ratio: 0.03238135555572977,
+    ascii_orders: &NORWEGIAN_MODEL_ASCII,
 };
+
+static NORWEGIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&NORWEGIAN_MODEL);

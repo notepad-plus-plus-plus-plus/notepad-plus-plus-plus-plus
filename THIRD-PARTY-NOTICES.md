@@ -180,6 +180,17 @@ collected through the Wikimedia API by the committed
   published in the charset registries; consumed through Python's
   standard codecs) — the same factual-data category as §5.
 
+### 7b. Derived ASCII order tables — Phase-6 layout transformation
+
+The `ascii_orders: &'static [i32; 128]` tables now present in every
+model file under `src/data/lang_models/` and `src/data/new_models/`
+are a **compile-time layout transformation of the §1 tables**: each
+entry is the binary-search result for that ASCII code point in the
+same file's `char_order_table` (see `lang_detect::ascii_orders`). No
+new values are introduced — the transformation is deterministic,
+verified by a pinned test over every model and every ASCII code point
+— and the MPL-1.1 notices and isolation of §1 cover them unchanged.
+
 ### 8. Dev-time comparison oracles — uchardet and chardetng
 
 The Phase-5 accuracy bake-off (`tools/detect-bench/`, results in

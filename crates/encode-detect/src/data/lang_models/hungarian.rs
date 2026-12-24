@@ -136,4 +136,7 @@ pub static HUNGARIAN_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4436196326698296,
     low_freq_order: 25,
     low_freq_ratio: 0.03548460884537605,
+    ascii_orders: &HUNGARIAN_MODEL_ASCII,
 };
+
+static HUNGARIAN_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&HUNGARIAN_MODEL);

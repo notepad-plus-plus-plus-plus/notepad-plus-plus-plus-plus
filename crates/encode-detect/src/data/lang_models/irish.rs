@@ -189,4 +189,7 @@ pub static IRISH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.41512943556580745,
     low_freq_order: 19,
     low_freq_ratio: 0.038838485225387374,
+    ascii_orders: &IRISH_MODEL_ASCII,
 };
+
+static IRISH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&IRISH_MODEL);

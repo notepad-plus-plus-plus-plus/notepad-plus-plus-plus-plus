@@ -5,6 +5,63 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 project is pre-1.0, so minor-version bumps may carry breaking Rust API
 changes (the C ABI never breaks additively-see below).
 
+## [0.7.0] — 2026-12-24
+
+Phase 6 of the mastery roadmap
+([`docs/roadmap-strongest.md`](docs/roadmap-strongest.md)): **the
+performance program, first instalment** — the single-byte survivor-scan
+fast path, measured and bit-exact.
+
+### Changed
+
+- **Direct ASCII order tables** (the measured hot spot of the whole
+  single-byte pipeline): the UTF-8 prober feeds every code point —
+  including each ASCII byte — through up to 46 language models, each
+  doing a binary search over its sorted codepoint table; Latin-language
+  text is overwhelmingly ASCII and every model's range covers the ASCII
+  letters, so those searches dominated. Every `LanguageModel` now
+  carries `ascii_orders: &'static [i32; 128]`, const-evaluated at
+  compile time by `lang_detect::ascii_orders` — an exact replication of
+  the binary search (including its landing on duplicate codepoint keys
+  such as the Turkish dotted-I pair, a subtlety the pinned
+  verification test caught). The runtime hot loop indexes the table
+  for code points below 128; construction cost is unchanged (the tables
+  are compile-time data; detector create-only stays at 47 ns).
+- **The single-byte survivor scan tightens**: the 122-model scan's
+  loop invariants are hoisted and the byte orders look up four at a
+  time so the table loads issue together ahead of the per-byte update
+  chain; buffers below ~32 bytes keep the plain per-byte loop (the
+  batch code costs more than it saves there).
+
+### Measured (same harness, same machine — `docs/benchmarks.md`)
+
+windows-1252 (the archetypal Latin single-byte workload) **1.2 →
+3.3–3.4 MB/s (2.8×)**; euc-kr 1.85×; shift-jis 1.5×; adversarial
+1.55×; big5 1.3×; koi8-r 1.24×; gb18030 1.17×; random 1.29×; short
+corpus files 1.14–1.3×. Honest residuals: the corrupted-UTF-8-adjacent
+workloads (invalid-utf8 at 64 KiB, short-utf8-russian) measure
+0.88–0.96× — branch-prediction dilution on irregular byte patterns,
+documented alongside. The bake-off latency re-measured: compat vs
+uchardet is now 4.1× at 64 B / 2.7× at 64 KiB per file
+(`docs/accuracy.md` §2.4).
+
+### Verification
+
+Bit-exactness held through the hot-loop changes: the differential ABI
+oracle re-run — corpus **375,931 lines IDENTICAL**, all native
+consumers green; the bake-off baseline check green (compat answers
+identical, no accuracy movement); fmt + clippy `-D warnings` clean;
+207 tests + 18 doctests green (both feature states); zero new
+dependencies. A pinned test walks all 46 models × 128 ASCII code
+points asserting the tables equal the binary search they replace.
+
+### Notes
+
+- The Phase-6 rows *allocation-free finish* (fixed-capacity candidate
+  storage) and *no_std-ready internals* (the `HashMap` weights swap)
+  remain open; this instalment is the measured fast path the roadmap's
+  ≥2× single-byte target was about.
+
 ## [0.6.0] — 2026-12-24
 
 Phase 5 of the mastery roadmap

@@ -165,4 +165,7 @@ pub static SPANISH_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.4006610130808832,
     low_freq_order: 20,
     low_freq_ratio: 0.03251280941750342,
+    ascii_orders: &SPANISH_MODEL_ASCII,
 };
+
+static SPANISH_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&SPANISH_MODEL);

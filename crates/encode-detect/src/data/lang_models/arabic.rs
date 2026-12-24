@@ -235,4 +235,7 @@ pub static ARABIC_MODEL: LanguageModel = LanguageModel {
     very_freq_ratio: 0.40059675552120994,
     low_freq_order: 29,
     low_freq_ratio: 0.033261237094477154,
+    ascii_orders: &ARABIC_MODEL_ASCII,
 };
+
+static ARABIC_MODEL_ASCII: [i32; 128] = crate::lang_detect::ascii_orders(&ARABIC_MODEL);
