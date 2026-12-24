@@ -356,6 +356,14 @@ fn transform_conformance_run() {
     assert_eq!(info.first_cmd_id, ID_PLUGINS_CMD);
     plugins.notify_ready();
 
+    // The caret starts at the end of "hello world" (the fresh
+    // host's selection sits at 0; the widget's sits where the user
+    // left it — here, the document end).
+    host.selection = SelectionSnapshot {
+        caret: 11,
+        anchor: 11,
+    };
+
     // 1. The user types "!" at the end of "hello world".
     let batch = host.type_char(0x21, b"!");
     core.observe_widget_edits(&mut plugins, ViewId::Main, &batch);
