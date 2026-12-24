@@ -31,7 +31,11 @@ fn main() {
     numeric.resize(4, 0);
 
     let mut resource = winresource::WindowsResource::new();
-    resource.set_icon("assets/icons/notepad.ico");
+    // rc.exe runs with the toolkit's working directory, so the icon
+    // reference must be absolute to resolve.
+    let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("cargo sets the manifest dir");
+    let icon = std::path::Path::new(&manifest_dir).join("assets/icons/notepad.ico");
+    resource.set_icon(icon.to_str().expect("the icon path is valid UTF-8"));
     resource.set("FileDescription", "Notepad");
     resource.set("ProductName", "Notepad");
     resource.set("CompanyName", "notepadrust contributors");
