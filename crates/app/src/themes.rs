@@ -141,7 +141,6 @@ pub fn gallery() -> &'static [GalleryTheme] {
         [
             for_name("OLED Black", Theme::OledBlack),
             for_name("Fluent", Theme::Fluent),
-            for_name("Spatial", Theme::Spatial),
             for_name("Glass", Theme::Glass),
         ]
         .into_iter()
@@ -171,14 +170,17 @@ pub fn apply_theme(theme: Theme, cx: &mut App) {
         Theme::Dark => return UiTheme::change(ThemeMode::Dark, None, cx),
         Theme::OledBlack => "OLED Black",
         Theme::Fluent => "Fluent",
-        Theme::Spatial => "Spatial",
+        // Spatial was retired from the gallery (the reference dropped
+        // it); a preference that still names it wears OLED Black, its
+        // closest dark cousin, rather than nothing.
+        Theme::Spatial => "OLED Black",
         Theme::Glass => "Glass",
     };
     let Some(config) = ThemeRegistry::global(cx).themes().get(name).cloned() else {
         // A missing registration falls back to the mode's default so a
         // hand-edited preference cannot start a colourless window.
         eprintln!("theme {name:?} is not registered; the default applies");
-        let mode = if matches!(theme, Theme::OledBlack | Theme::Spatial) {
+        let mode = if matches!(theme, Theme::OledBlack) {
             ThemeMode::Dark
         } else {
             ThemeMode::Light
@@ -194,7 +196,8 @@ pub fn registry_name_for(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::OledBlack => Some("OLED Black"),
         Theme::Fluent => Some("Fluent"),
-        Theme::Spatial => Some("Spatial"),
+        // The retired scheme maps onto its closest dark cousin.
+        Theme::Spatial => Some("OLED Black"),
         Theme::Glass => Some("Glass"),
         _ => None,
     }
@@ -205,7 +208,6 @@ fn description_for(name: &str) -> &'static str {
     match name {
         "OLED Black" => "Pure black surfaces; easy on OLED screens",
         "Fluent" => "The light Windows desktop look",
-        "Spatial" => "Warm dark studio tones",
         "Glass" => "Airy light surfaces with soft indigo",
         _ => "",
     }
@@ -220,7 +222,7 @@ mod tests {
         let set = serde_json::from_str::<RawThemeSet>(THEME_SET_JSON)
             .expect("the embedded theme set is valid");
         let names: Vec<&str> = set.themes.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["OLED Black", "Fluent", "Spatial", "Glass"]);
+        assert_eq!(names, ["OLED Black", "Fluent", "Glass"]);
         // Every scheme defines the surfaces the gallery preview paints.
         for theme in &set.themes {
             for key in [
@@ -239,10 +241,15 @@ mod tests {
     fn the_gallery_covers_every_named_scheme() {
         let gallery = gallery();
         let names: Vec<&str> = gallery.iter().map(|t| t.name).collect();
-        assert_eq!(names, ["OLED Black", "Fluent", "Spatial", "Glass"]);
+        assert_eq!(names, ["OLED Black", "Fluent", "Glass"]);
         for theme in gallery {
             assert!(registry_name_for(theme.settings).is_some());
         }
+    }
+
+    #[test]
+    fn the_retired_spatial_preference_maps_onto_oled_black() {
+        assert_eq!(registry_name_for(Theme::Spatial), Some("OLED Black"));
     }
 
     #[test]
