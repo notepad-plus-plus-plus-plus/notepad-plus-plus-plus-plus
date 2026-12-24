@@ -303,6 +303,100 @@ jobs:
             exit 1
           }
 
+      - name: Install NSIS
+        # The installer compiles with makensis; the runner's Chocolatey
+        # feed carries the current NSIS (3.10 or newer, which the
+        # template's ManifestDPIAwareness needs). Unpinned on purpose:
+        # an exact pin risks a stale feed version failing every release.
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "PATH=C:\Program Files (x86)\NSIS" | Add-Content -Path $env:GITHUB_ENV
+          makensis /VERSION
+
+      - name: Build the Windows installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          & makensis /V2 `
+            /DVERSION=$v `
+            /DDISPLAYVERSION=$v `
+            /DHOMEPAGE=https://github.com/notepadrust/notepadrust `
+            /DMAINBINPATH=target\release `
+            /DICON=assets\icons\notepad.ico `
+            /DOUTFILE=dist\Notepad_${v}_x64-setup.exe `
+            packaging\windows\notepad-installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Smoke the silent installation
+        shell: pwsh
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          $setup = "dist\Notepad_${v}_x64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke"
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList "/S", "/D=$dir"
+          if ($p.ExitCode -ne 0) { Write-Error "the silent install exited $($p.ExitCode)"; exit 1 }
+          foreach ($f in "notepad.exe", "notepad-updater.exe", "uninstall.exe") {
+            if (-not (Test-Path (Join-Path $dir $f))) { Write-Error "$f is missing after the install"; exit 1 }
+          }
+          $key = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad"
+          if ($key.DisplayVersion -ne $v) { Write-Error "DisplayVersion is $($key.DisplayVersion), expected $v"; exit 1 }
+          if ($key.Publisher -ne "notepadrust contributors") { Write-Error "Publisher is $($key.Publisher)"; exit 1 }
+          if (-not $key.UninstallString) { Write-Error "UninstallString is missing"; exit 1 }
+          if (-not $key.EstimatedSize) { Write-Error "EstimatedSize is missing"; exit 1 }
+          $lnk = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Notepad.lnk"
+          if (-not (Test-Path $lnk)) { Write-Error "the Start Menu shortcut is missing"; exit 1 }
+          $exe = Get-Item (Join-Path $dir "notepad.exe")
+          if ($exe.VersionInfo.ProductName -ne "Notepad") { Write-Error "ProductName is $($exe.VersionInfo.ProductName)"; exit 1 }
+          if ($exe.VersionInfo.ProductVersion -ne $v) { Write-Error "ProductVersion is $($exe.VersionInfo.ProductVersion), expected $v"; exit 1 }
+
+      - name: Smoke the reinstall path with data preservation
+        shell: pwsh
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          $setup = "dist\Notepad_${v}_x64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke"
+          $appdata = Join-Path $env:APPDATA "notepadrust"
+          New-Item -ItemType Directory -Path $appdata -Force | Out-Null
+          Set-Content -Path (Join-Path $appdata "settings.toml") -Value "schema_version = 1"
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList "/S", "/D=$dir"
+          if ($p.ExitCode -ne 0) { Write-Error "the reinstall exited $($p.ExitCode)"; exit 1 }
+          if (-not (Test-Path (Join-Path $appdata "settings.toml"))) { Write-Error "the reinstall destroyed the user's settings"; exit 1 }
+          $key = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad"
+          if ($key.DisplayVersion -ne $v) { Write-Error "the reinstall changed DisplayVersion to $($key.DisplayVersion)"; exit 1 }
+
+      - name: Smoke the downgrade guard
+        shell: pwsh
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          $setup = "dist\Notepad_${v}_x64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke"
+          Set-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad" -Name DisplayVersion -Value "9.9.9"
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList "/S", "/D=$dir"
+          if ($p.ExitCode -ne 165) { Write-Error "the downgrade guard did not refuse (exit $($p.ExitCode))"; exit 1 }
+          Set-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad" -Name DisplayVersion -Value $v
+
+      - name: Smoke the uninstaller
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke"
+          $appdata = Join-Path $env:APPDATA "notepadrust"
+          $p = Start-Process -Wait -PassThru -FilePath (Join-Path $dir "uninstall.exe") -ArgumentList "/S", "_?=$dir"
+          if ($p.ExitCode -ne 0) { Write-Error "the uninstaller exited $($p.ExitCode)"; exit 1 }
+          $deadline = (Get-Date).AddSeconds(60)
+          $gone = $false
+          while (-not $gone -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 2
+            $gone = (-not (Test-Path (Join-Path $dir "notepad.exe"))) -and
+                    (-not (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad"))
+          }
+          if (-not $gone) { Write-Error "the uninstaller did not remove the installation"; exit 1 }
+          if (-not (Test-Path (Join-Path $appdata "settings.toml"))) { Write-Error "the uninstaller destroyed the user's settings"; exit 1 }
+
       - name: Package the release binaries
         shell: pwsh
         run: |
@@ -312,6 +406,14 @@ jobs:
           Compress-Archive -Path dist/notepad.exe,dist/notepad-updater.exe -DestinationPath notepad-x86_64-pc-windows-msvc.zip
           $hash = (Get-FileHash -Algorithm SHA256 notepad-x86_64-pc-windows-msvc.zip).Hash.ToLower()
           "$hash  notepad-x86_64-pc-windows-msvc.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+
+      - name: Package the installer
+        shell: pwsh
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          Copy-Item "dist\Notepad_${v}_x64-setup.exe" .
+          $hash = (Get-FileHash -Algorithm SHA256 "Notepad_${v}_x64-setup.exe").Hash.ToLower()
+          "$hash  Notepad_${v}_x64-setup.exe" | Out-File -Encoding ascii -Append SHA256SUMS.txt
 
       - name: Build the signing tool
         run: cargo build --release -p npp-updater --bin release-sign
@@ -356,13 +458,16 @@ jobs:
       - name: Create the development prerelease
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: pwsh
         run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
           gh release create "${{ steps.tag.outputs.tag }}" `
             --target "$env:GITHUB_SHA" `
             --prerelease `
             --title "Notepad ${{ steps.tag.outputs.tag }}" `
             --generate-notes `
             notepad-x86_64-pc-windows-msvc.zip `
+            "Notepad_${v}_x64-setup.exe" `
             SHA256SUMS.txt `
             update-manifest.json `
             update-manifest.sig `
@@ -455,6 +560,100 @@ jobs:
             exit 1
           }
 
+      - name: Install NSIS
+        # The installer compiles with makensis; the runner's Chocolatey
+        # feed carries the current NSIS (3.10 or newer, which the
+        # template's ManifestDPIAwareness needs). Unpinned on purpose:
+        # an exact pin risks a stale feed version failing every release.
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "PATH=C:\Program Files (x86)\NSIS" | Add-Content -Path $env:GITHUB_ENV
+          makensis /VERSION
+
+      - name: Build the Windows installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          & makensis /V2 `
+            /DVERSION=$v `
+            /DDISPLAYVERSION=$v `
+            /DHOMEPAGE=https://github.com/notepadrust/notepadrust `
+            /DMAINBINPATH=target\release `
+            /DICON=assets\icons\notepad.ico `
+            /DOUTFILE=dist\Notepad_${v}_x64-setup.exe `
+            packaging\windows\notepad-installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Smoke the silent installation
+        shell: pwsh
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          $setup = "dist\Notepad_${v}_x64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke"
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList "/S", "/D=$dir"
+          if ($p.ExitCode -ne 0) { Write-Error "the silent install exited $($p.ExitCode)"; exit 1 }
+          foreach ($f in "notepad.exe", "notepad-updater.exe", "uninstall.exe") {
+            if (-not (Test-Path (Join-Path $dir $f))) { Write-Error "$f is missing after the install"; exit 1 }
+          }
+          $key = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad"
+          if ($key.DisplayVersion -ne $v) { Write-Error "DisplayVersion is $($key.DisplayVersion), expected $v"; exit 1 }
+          if ($key.Publisher -ne "notepadrust contributors") { Write-Error "Publisher is $($key.Publisher)"; exit 1 }
+          if (-not $key.UninstallString) { Write-Error "UninstallString is missing"; exit 1 }
+          if (-not $key.EstimatedSize) { Write-Error "EstimatedSize is missing"; exit 1 }
+          $lnk = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Notepad.lnk"
+          if (-not (Test-Path $lnk)) { Write-Error "the Start Menu shortcut is missing"; exit 1 }
+          $exe = Get-Item (Join-Path $dir "notepad.exe")
+          if ($exe.VersionInfo.ProductName -ne "Notepad") { Write-Error "ProductName is $($exe.VersionInfo.ProductName)"; exit 1 }
+          if ($exe.VersionInfo.ProductVersion -ne $v) { Write-Error "ProductVersion is $($exe.VersionInfo.ProductVersion), expected $v"; exit 1 }
+
+      - name: Smoke the reinstall path with data preservation
+        shell: pwsh
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          $setup = "dist\Notepad_${v}_x64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke"
+          $appdata = Join-Path $env:APPDATA "notepadrust"
+          New-Item -ItemType Directory -Path $appdata -Force | Out-Null
+          Set-Content -Path (Join-Path $appdata "settings.toml") -Value "schema_version = 1"
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList "/S", "/D=$dir"
+          if ($p.ExitCode -ne 0) { Write-Error "the reinstall exited $($p.ExitCode)"; exit 1 }
+          if (-not (Test-Path (Join-Path $appdata "settings.toml"))) { Write-Error "the reinstall destroyed the user's settings"; exit 1 }
+          $key = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad"
+          if ($key.DisplayVersion -ne $v) { Write-Error "the reinstall changed DisplayVersion to $($key.DisplayVersion)"; exit 1 }
+
+      - name: Smoke the downgrade guard
+        shell: pwsh
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          $setup = "dist\Notepad_${v}_x64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke"
+          Set-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad" -Name DisplayVersion -Value "9.9.9"
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList "/S", "/D=$dir"
+          if ($p.ExitCode -ne 165) { Write-Error "the downgrade guard did not refuse (exit $($p.ExitCode))"; exit 1 }
+          Set-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad" -Name DisplayVersion -Value $v
+
+      - name: Smoke the uninstaller
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke"
+          $appdata = Join-Path $env:APPDATA "notepadrust"
+          $p = Start-Process -Wait -PassThru -FilePath (Join-Path $dir "uninstall.exe") -ArgumentList "/S", "_?=$dir"
+          if ($p.ExitCode -ne 0) { Write-Error "the uninstaller exited $($p.ExitCode)"; exit 1 }
+          $deadline = (Get-Date).AddSeconds(60)
+          $gone = $false
+          while (-not $gone -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 2
+            $gone = (-not (Test-Path (Join-Path $dir "notepad.exe"))) -and
+                    (-not (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad"))
+          }
+          if (-not $gone) { Write-Error "the uninstaller did not remove the installation"; exit 1 }
+          if (-not (Test-Path (Join-Path $appdata "settings.toml"))) { Write-Error "the uninstaller destroyed the user's settings"; exit 1 }
+
       - name: Package the release binaries
         shell: pwsh
         run: |
@@ -464,6 +663,14 @@ jobs:
           Compress-Archive -Path dist/notepad.exe,dist/notepad-updater.exe -DestinationPath notepad-x86_64-pc-windows-msvc.zip
           $hash = (Get-FileHash -Algorithm SHA256 notepad-x86_64-pc-windows-msvc.zip).Hash.ToLower()
           "$hash  notepad-x86_64-pc-windows-msvc.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+
+      - name: Package the installer
+        shell: pwsh
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          Copy-Item "dist\Notepad_${v}_x64-setup.exe" .
+          $hash = (Get-FileHash -Algorithm SHA256 "Notepad_${v}_x64-setup.exe").Hash.ToLower()
+          "$hash  Notepad_${v}_x64-setup.exe" | Out-File -Encoding ascii -Append SHA256SUMS.txt
 
       - name: Build the signing tool
         run: cargo build --release -p npp-updater --bin release-sign
@@ -495,13 +702,16 @@ jobs:
       - name: Create the stable release
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: pwsh
         run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
           gh release create "${{ steps.tag.outputs.tag }}" `
             --target "$env:GITHUB_SHA" `
             --latest `
             --title "Notepad ${{ steps.tag.outputs.tag }}" `
             --generate-notes `
             notepad-x86_64-pc-windows-msvc.zip `
+            "Notepad_${v}_x64-setup.exe" `
             SHA256SUMS.txt `
             update-manifest.json `
             update-manifest.sig `
