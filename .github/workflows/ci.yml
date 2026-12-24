@@ -188,14 +188,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
   macos-test:
-    name: macOS build, lint, and test (${{ matrix.runner }})
+    name: macOS build, lint, and test (${{ matrix.label }})
     strategy:
       fail-fast: false
       matrix:
-        # aarch64 (Apple silicon) + x86_64 (Intel)
-        runner: [macos-latest, macos-13]
-    runs-on: ${{ matrix.runner }}
+        # aarch64 natively; x86_64 via cross-compilation on the same
+        # Apple-silicon runner (GitHub's dedicated Intel images are
+        # retired) — Rosetta runs the produced binaries.
+        include:
+          - label: aarch64
+            rust-target: ""
+          - label: x86_64
+            rust-target: "x86_64-apple-darwin"
+    runs-on: macos-latest
     timeout-minutes: 30
+    env:
+      RUST_TARGET: ${{ matrix.rust-target }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
@@ -204,27 +212,43 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
+          if [ -n "$RUST_TARGET" ]; then rustup target add "$RUST_TARGET"; fi
 
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
 
       - name: cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets ${{ matrix.rust-target && format('--target {0}', matrix.rust-target) }} -- -D warnings
 
       - name: cargo test
-        run: cargo test --workspace
+        run: |
+          if [ -n "$RUST_TARGET" ]; then
+            cargo test --workspace --target "$RUST_TARGET"
+          else
+            cargo test --workspace
+          fi
 
       - name: Edit integration (pinned Git dependency)
         run: |
-          cargo test --workspace --features edit
-          cargo clippy --workspace --all-targets --features edit -- -D warnings
+          if [ -n "$RUST_TARGET" ]; then
+            cargo test --workspace --features edit --target "$RUST_TARGET"
+          else
+            cargo test --workspace --features edit
+          fi
+          cargo clippy --workspace --all-targets --features edit ${{ matrix.rust-target && format('--target {0}', matrix.rust-target) }} -- -D warnings
 
       - name: Build the Lexilla shared library
-        run: cargo build -p notepadrust-syntax-cabi
+        run: |
+          if [ -n "$RUST_TARGET" ]; then
+            cargo build -p notepadrust-syntax-cabi --target "$RUST_TARGET"
+          else
+            cargo build -p notepadrust-syntax-cabi
+          fi
 
       - name: Verify Lexilla exports
         run: |
-          nm -gU target/debug/libLexilla.dylib > exports.txt
+          dylib=$(ls -1 target/$RUST_TARGET/debug/libLexilla.dylib target/debug/libLexilla.dylib 2>/dev/null | head -1)
+          nm -gU "$dylib" > exports.txt
           for symbol in CreateLexer GetLexerCount GetLexerName GetLexerFactory \
                         LexerNameFromID GetLibraryPropertyNames SetLibraryProperty \
                         GetNameSpace; do
@@ -238,8 +262,19 @@ jobs:
 
       - name: C++ host round-trip
         run: |
-          clang++ -std=c++17 -Wall -Wextra crates/syntax-cabi/host/host_roundtrip.cxx -o host_roundtrip
-          ./host_roundtrip target/debug/libLexilla.dylib
+          arch_flags=""
+          if [ "$RUST_TARGET" = "x86_64-apple-darwin" ]; then
+            arch_flags="-arch x86_64"
+          fi
+          clang++ -std=c++17 -Wall -Wextra $arch_flags \
+            crates/syntax-cabi/host/host_roundtrip.cxx -o host_roundtrip
+          dylib=$(ls -1 target/$RUST_TARGET/debug/libLexilla.dylib target/debug/libLexilla.dylib 2>/dev/null | head -1)
+          ./host_roundtrip "$dylib"
 
       - name: no_std engine builds (alloc-only, std feature off)
-        run: cargo build -p notepadrust-syntax --no-default-features
+        run: |
+          if [ -n "$RUST_TARGET" ]; then
+            cargo build -p notepadrust-syntax --no-default-features --target "$RUST_TARGET"
+          else
+            cargo build -p notepadrust-syntax --no-default-features
+          fi
