@@ -45,6 +45,7 @@ Var NotepadPText
 Var NotepadPFont
 Var NotepadPInk
 Var NotepadPChecked
+Var NotepadPWeight ; the font weight a constructor uses, in $NotepadPX units
 
 Var NotepadLogo            ; the logo STATIC handle
 Var NotepadTitle           ; the hero/title STATIC handle
@@ -71,6 +72,15 @@ Var NotepadCompare         ; the installed version's relation to this build
 ; ---------------------------------------------------------------------------
 ; Strings
 ; ---------------------------------------------------------------------------
+
+; This file is included before !insertmacro MUI_LANGUAGE populates the
+; language table, so the ${LANG_ENGLISH} token cannot resolve yet and
+; every LangString would warn 7025 on its way to the same 1033 default.
+; Declaring the id here — the same number the toolkit's language table
+; maps English to — keeps the strings resolvable at declaration time.
+!ifndef LANG_ENGLISH
+  !define LANG_ENGLISH 1033
+!endif
 
 LangString NotepadTagline ${LANG_ENGLISH} "A fast, focused text editor for Windows"
 LangString NotepadStatusFresh ${LANG_ENGLISH} "Notepad ${DISPLAYVERSION} will be installed on this PC."
