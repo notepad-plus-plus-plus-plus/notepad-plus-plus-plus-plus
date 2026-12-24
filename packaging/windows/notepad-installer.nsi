@@ -52,9 +52,9 @@ Page custom NotepadPageFinish NotepadPageFinishLeave
 
 ; Uninstaller pages.
 !define MUI_UNPAGE_CUSTOMFUNCTION_SHOW un.NotepadPageProgressShow
-UninstallPage custom un.NotepadPageConfirm
+UninstPage custom un.NotepadPageConfirm
 !insertmacro MUI_UNPAGE_INSTFILES
-UninstallPage custom un.NotepadPageDone
+UninstPage custom un.NotepadPageDone
 
 !insertmacro MUI_LANGUAGE "English"
 
@@ -171,7 +171,7 @@ FunctionEnd
 ; installation untouched (the registry is only written after the files
 ; land).
 Function .onInstFailed
-  GetLastError $R9
+  GetErrorLevel $R9
   MessageBox MB_ICONEXCLAMATION "$(NotepadFailed)"
 FunctionEnd
 
@@ -252,14 +252,14 @@ SectionEnd
 ; ---------------------------------------------------------------------------
 
 Section "Uninstall"
-  ${NotepadAppRunning} "${NOTEPAD_MAIN_IMAGE}" $0
+  ${NotepadUnAppRunning} "${NOTEPAD_MAIN_IMAGE}" $0
   ${If} $0 > 0
     ${If} ${Silent}
-      ${NotepadAppShutdown} "${NOTEPAD_MAIN_IMAGE}"
+      ${NotepadUnAppShutdown} "${NOTEPAD_MAIN_IMAGE}"
     ${Else}
       MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(NotepadAppRunning)" IDOK notepad_un_ok IDCANCEL notepad_un_stop
       notepad_un_ok:
-      ${NotepadAppShutdown} "${NOTEPAD_MAIN_IMAGE}"
+      ${NotepadUnAppShutdown} "${NOTEPAD_MAIN_IMAGE}"
       Goto notepad_un_done
       notepad_un_stop:
       Abort
@@ -276,7 +276,7 @@ Section "Uninstall"
   ; it points at this installation.
   Delete "$SMPROGRAMS\Notepad.lnk"
   ${If} ${FileExists} "$DESKTOP\Notepad.lnk"
-    ${NotepadShortcutTargets} "$DESKTOP\Notepad.lnk" "$INSTDIR\notepad.exe" $0
+    ${NotepadUnShortcutTargets} "$DESKTOP\Notepad.lnk" "$INSTDIR\notepad.exe" $0
     ${If} $0 == "1"
       Delete "$DESKTOP\Notepad.lnk"
     ${EndIf}

@@ -146,11 +146,22 @@ FunctionEnd
   Call NotepadAppRunning
   Pop ${OUT}
 !macroend
+!macro NotepadUnAppRunningMacro IMAGE OUT
+  Push "${IMAGE}"
+  Call un.NotepadAppRunning
+  Pop ${OUT}
+!macroend
 !define NotepadAppRunning "!insertmacro NotepadAppRunningMacro"
+!define NotepadUnAppRunning "!insertmacro NotepadUnAppRunningMacro"
 
 !define NOTEPAD_RM_BUFFER 16384
 
-Function NotepadAppRunning
+; The helpers below exist once per context: NSIS only accepts calls to
+; "un."-prefixed functions from the uninstall section, so each function
+; is generated from the same body for the installer ("") and the
+; uninstaller ("un.").
+!macro NotepadAppRunningFunc PREFIX
+Function ${PREFIX}NotepadAppRunning
   Exch $R0 ; image name
   Push $R1 ; session handle
   Push $R2 ; session key / process buffer
@@ -209,6 +220,9 @@ _notepad_rm_done:
   Pop $R0
   Push $R8 ; the running count
 FunctionEnd
+!macroend
+!insertmacro NotepadAppRunningFunc ""
+!insertmacro NotepadAppRunningFunc "un."
 
 ; ---------------------------------------------------------------------------
 ; Running-instance shutdown
@@ -224,9 +238,15 @@ FunctionEnd
   Push "${IMAGE}"
   Call NotepadAppShutdown
 !macroend
+!macro NotepadUnAppShutdownMacro IMAGE
+  Push "${IMAGE}"
+  Call un.NotepadAppShutdown
+!macroend
 !define NotepadAppShutdown "!insertmacro NotepadAppShutdownMacro"
+!define NotepadUnAppShutdown "!insertmacro NotepadUnAppShutdownMacro"
 
-Function NotepadAppShutdown
+!macro NotepadAppShutdownFunc PREFIX
+Function ${PREFIX}NotepadAppShutdown
   Exch $R0 ; image name
   Push $R1 ; session handle
   Push $R2 ; session key / process buffer
@@ -281,6 +301,9 @@ _notepad_rm_shutdown_done:
   Pop $R1
   Pop $R0
 FunctionEnd
+!macroend
+!insertmacro NotepadAppShutdownFunc ""
+!insertmacro NotepadAppShutdownFunc "un."
 
 ; ---------------------------------------------------------------------------
 ; Shortcut target inspection
@@ -298,9 +321,17 @@ FunctionEnd
   Call NotepadShortcutTargets
   Pop ${OUT}
 !macroend
+!macro NotepadUnShortcutTargetsMacro LNK IMAGE OUT
+  Push "${LNK}"
+  Push "${IMAGE}"
+  Call un.NotepadShortcutTargets
+  Pop ${OUT}
+!macroend
 !define NotepadShortcutTargets "!insertmacro NotepadShortcutTargetsMacro"
+!define NotepadUnShortcutTargets "!insertmacro NotepadUnShortcutTargetsMacro"
 
-Function NotepadShortcutTargets
+!macro NotepadShortcutTargetsFunc PREFIX
+Function ${PREFIX}NotepadShortcutTargets
   ; Entry stack (top to bottom): lnk path, image path.
   Exch $R0 ; R0 = lnk path
   Exch
@@ -362,6 +393,9 @@ _notepad_lnk_done:
   Pop $R0
   Push $R9 ; 1 when the shortcut targets the image
 FunctionEnd
+!macroend
+!insertmacro NotepadShortcutTargetsFunc ""
+!insertmacro NotepadShortcutTargetsFunc "un."
 
 ; ---------------------------------------------------------------------------
 ; Install size accounting
