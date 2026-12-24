@@ -60,7 +60,7 @@ pub fn detect_reader<R: Read>(mut reader: R) -> io::Result<Vec<Candidate>> {
         detector.feed(&buffer[..n]);
     }
     detector.finish();
-    Ok(detector.candidates)
+    Ok(detector.candidates().to_vec())
 }
 
 /// An [`io::Read`](Read) adapter that detects the encoding of the bytes

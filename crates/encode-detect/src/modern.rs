@@ -572,31 +572,50 @@ pub(crate) fn apply_tie_breaks(candidates: &mut [Candidate], seen: &SeenBytes) {
         }
     }
 
-    // Cyrillic language evidence, per charset.
-    let charsets: Vec<&str> = LANG_HINTS.iter().map(|(cs, _, _)| *cs).collect();
-    for cs in charsets {
-        let in_charset: Vec<&str> = candidates
-            .iter()
-            .filter(|c| c.encoding == cs)
-            .filter_map(|c| c.language)
-            .collect();
+    // Cyrillic language evidence, per charset. Allocation-free since
+    // the Phase-6 instalment: the languages and the fired hints are
+    // collected into fixed stack arrays (bounded by LANG_HINTS and the
+    // possible language count), never heap `Vec`s.
+    const MAX_LANGS: usize = 8;
+    let mut charsets: [&str; MAX_LANGS] = [""; MAX_LANGS];
+    let mut n_charsets = 0;
+    for (cs, _, _) in LANG_HINTS {
+        if !charsets[..n_charsets].contains(cs) {
+            charsets[n_charsets] = cs;
+            n_charsets += 1;
+        }
+    }
+    for &cs in charsets[..n_charsets].iter() {
+        let mut in_charset: [&str; MAX_LANGS] = [""; MAX_LANGS];
+        let mut n_langs = 0;
+        for c in candidates.iter().filter(|c| c.encoding == cs) {
+            if let Some(l) = c.language
+                && !in_charset[..n_langs].contains(&l)
+            {
+                in_charset[n_langs] = l;
+                n_langs += 1;
+            }
+        }
         // Nothing to disambiguate with a single language present.
-        if in_charset.len() < 2 {
+        if n_langs < 2 {
             continue;
         }
-        let fired: Vec<&str> = LANG_HINTS
-            .iter()
-            .filter(|(hcs, _, bytes)| *hcs == cs && seen.saw_any(bytes))
-            .map(|(_, lang, _)| *lang)
-            .collect();
-        if fired.is_empty() {
+        let mut fired: [&str; MAX_LANGS] = [""; MAX_LANGS];
+        let mut n_fired = 0;
+        for (hcs, lang, bytes) in LANG_HINTS {
+            if *hcs == cs && seen.saw_any(bytes) && !fired[..n_fired].contains(lang) {
+                fired[n_fired] = lang;
+                n_fired += 1;
+            }
+        }
+        if n_fired == 0 {
             continue;
         }
         for c in candidates.iter_mut() {
             if c.encoding != cs {
                 continue;
             }
-            let hinted = c.language.is_some_and(|l| fired.contains(&l));
+            let hinted = c.language.is_some_and(|l| fired[..n_fired].contains(&l));
             if hinted {
                 c.confidence = (c.confidence * 1.06).min(1.0);
             } else {

@@ -212,6 +212,24 @@ answer, pinned in `tests/modern.rs`). The honest residuals:
   `baseline-v1.json`: compat answers identical, no accuracy
   aggregate regression, manifest hash pinned (re-baselining is a
   deliberate reviewed act).
+- ~~Phase-6 performance program, instalment 2 (allocation-free finish,
+  no_std-ready internals)~~ — **done (2026-12-24, v0.8.0)**: the
+  candidate pipeline's `Vec`s became lazily boxed 64-slot fixed
+  buffers (capacity = the static model-table arithmetic; corpus maxima
+  pinned at compat 37/43, modern 51), the Modern tie-break tables
+  collect into stack arrays, the single-byte modern ranking is
+  top-K-by-insertion (no driftsort scratch), and `enter_high_byte`
+  retains the escape prober — the steady state is allocation-free
+  end-to-end, pinned by the single-test counting-allocator suite in
+  `encode-detect-ffi/tests/` (one test per binary: the global counter
+  must see exactly the engine). The `HashMap<String, f32>` language
+  weights became the fixed 49-slot store over the engine's static
+  language table (`src/weights.rs`) — the core's last
+  `std::collections` use; the remaining `no_std` surface is the
+  `io`-adapter gating, which is Phase 7's `std` feature. Throughput
+  unchanged within noise (documented honestly in
+  `docs/benchmarks.md`); bit-exactness held (differential oracle
+  IDENTICAL, bake-off baseline green).
 - More language models / encodings as independently generated data
   (the data-table pipeline is generator-driven; new tables must come
   with provenance and licence review) — the Phase-4 set is done; the

@@ -153,6 +153,7 @@
 #![forbid(unsafe_code)]
 
 mod calibration;
+mod candbuf;
 mod chardist;
 mod data;
 mod encoding;
@@ -171,11 +172,20 @@ mod sbcs;
 mod sm;
 mod stream;
 mod universal;
+mod weights;
 
-use std::collections::HashMap;
-
+use crate::candbuf::FixedBuf;
+use crate::weights::WeightStore;
 use prober::Candidate as InternalCandidate;
 use universal::UniversalDetector;
+
+/// The fill value for lazily created candidate buffers.
+const EMPTY_CANDIDATE: Candidate = Candidate {
+    encoding: Encoding::Ascii,
+    language: None,
+    confidence: 0.0,
+    method: Method::Statistical,
+};
 
 pub use encoding::{Encoding, Family};
 pub use hints::{Hints, Iso2022JpPolicy, Region, Utf8Policy};
@@ -258,9 +268,18 @@ impl Candidate {
 pub struct Detector {
     inner: UniversalDetector,
     mode: Mode,
-    candidates: Vec<Candidate>,
-    weighed: Vec<Candidate>,
-    weights: HashMap<String, f32>,
+    /// The reported candidates of the finished detection, in a
+    /// lazily boxed fixed-capacity buffer (the Phase-6
+    /// allocation-free finish: allocated at the first detection,
+    /// reused by every later cycle).
+    candidates: Option<Box<FixedBuf<Candidate>>>,
+    /// The weighed ranking view (active only while language weights
+    /// are set), in its own lazily boxed fixed-capacity buffer.
+    weighed: Option<Box<FixedBuf<Candidate>>>,
+    /// The language weights, in the fixed store over the engine's
+    /// static language-name table (the `HashMap<String, f32>` of the
+    /// pre-0.8 API, allocation-free in the steady state).
+    weights: WeightStore,
     default_weight: f32,
 }
 
@@ -274,8 +293,10 @@ impl std::fmt::Debug for Detector {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Detector")
             .field("mode", &self.mode)
-            .field("n_candidates", &self.candidates.len())
-            .field("weights", &self.weights)
+            .field(
+                "n_candidates",
+                &self.candidates.as_ref().map_or(0, |b| b.len()),
+            )
             .field("default_weight", &self.default_weight)
             .finish()
     }
@@ -287,9 +308,9 @@ impl Detector {
         Detector {
             inner: UniversalDetector::new(),
             mode: Mode::Compat,
-            candidates: Vec::new(),
-            weighed: Vec::new(),
-            weights: HashMap::new(),
+            candidates: None,
+            weighed: None,
+            weights: WeightStore::new(),
             default_weight: 1.0,
         }
     }
@@ -318,9 +339,9 @@ impl Detector {
         Detector {
             inner: UniversalDetector::modern(),
             mode: Mode::Modern,
-            candidates: Vec::new(),
-            weighed: Vec::new(),
-            weights: HashMap::new(),
+            candidates: None,
+            weighed: None,
+            weights: WeightStore::new(),
             default_weight: 1.0,
         }
     }
@@ -353,18 +374,21 @@ impl Detector {
         let mut detector = Detector {
             inner: UniversalDetector::modern(),
             mode: Mode::Modern,
-            candidates: Vec::new(),
-            weighed: Vec::new(),
-            weights: HashMap::new(),
+            candidates: None,
+            weighed: None,
+            weights: WeightStore::new(),
             default_weight: 1.0,
         };
         // Region profile languages first, explicit weights after, so
-        // the caller's word wins for that language.
+        // the caller's word wins for that language (the fixed store
+        // replaces the old hash map; unknown names activate the
+        // weighed view but can never match a candidate, exactly like
+        // the reference's unreachable hash entries).
         for (lang, weight) in resolved.region_language_weights {
-            detector.weights.insert(lang.to_string(), *weight);
+            detector.weights.set(lang, *weight);
         }
         for (lang, weight) in &hints.language_weights {
-            detector.weights.insert(lang.clone(), *weight);
+            detector.weights.set(lang, *weight);
         }
         detector
             .inner
@@ -436,9 +460,12 @@ impl Detector {
     /// Calling `finish` again without new data is idempotent for the
     /// reported results.
     pub fn finish(&mut self) {
-        for c in self.inner.data_end() {
+        self.inner.data_end();
+        for i in 0..self.inner.n_candidates() {
+            let c = self.inner.candidate_at(i);
             self.report(c);
         }
+        self.inner.clear_candidates();
     }
 
     /// Resets the detector for reuse on new input: the next
@@ -456,7 +483,9 @@ impl Detector {
     /// a reset.
     pub fn reset(&mut self) {
         self.inner.reset();
-        self.candidates.clear();
+        if let Some(b) = self.candidates.as_mut() {
+            b.clear();
+        }
     }
 
     /// The ranked candidate list of the finished detection: sorted by
@@ -467,10 +496,10 @@ impl Detector {
     /// While language weights are active this is the *weighed*
     /// ranking (see [`weigh_language`](Self::weigh_language)).
     pub fn candidates(&self) -> &[Candidate] {
-        if self.weights.is_empty() {
-            &self.candidates
+        if !self.weights.is_active() {
+            self.candidates.as_ref().map_or(&[], |b| b.as_slice())
         } else {
-            &self.weighed
+            self.weighed.as_ref().map_or(&[], |b| b.as_slice())
         }
     }
 
@@ -487,7 +516,7 @@ impl Detector {
     /// `n_candidates()` already reports `0` (reference behaviour,
     /// see [`reset`](Self::reset)).
     pub fn n_candidates(&self) -> usize {
-        self.candidates.len()
+        self.candidates.as_ref().map_or(0, |b| b.len())
     }
 
     /// Weighs a language: candidates in that language get their
@@ -498,7 +527,7 @@ impl Detector {
     /// (a reference behaviour). Weights survive
     /// [`reset()`](Self::reset).
     pub fn weigh_language(&mut self, language: &str, weight: f32) {
-        self.weights.insert(language.to_string(), weight);
+        self.weights.set(language, weight);
         self.weigh_candidates();
     }
 
@@ -525,22 +554,25 @@ impl Detector {
         // the whole corpus).
         let encoding = Encoding::from_name(cand.encoding)
             .expect("internal candidate name is in the encoding registry");
-        for i in 0..self.candidates.len() {
-            let c = &self.candidates[i];
+        let cands = self
+            .candidates
+            .get_or_insert_with(|| Box::new(FixedBuf::filled(EMPTY_CANDIDATE)));
+        for i in 0..cands.len() {
+            let c = cands.at(i);
             if c.encoding == encoding
                 && c.language.is_some()
                 && cand.language.is_some()
                 && c.language == cand.language
             {
                 if cand.confidence > c.confidence {
-                    self.candidates.remove(i);
+                    cands.remove_at(i);
                     break;
                 }
                 return;
             }
         }
-        let pos = self
-            .candidates
+        let pos = cands
+            .as_slice()
             .iter()
             .position(|c| c.confidence < cand.confidence);
         let new = Candidate {
@@ -550,10 +582,10 @@ impl Detector {
             method: cand.method,
         };
         match pos {
-            Some(p) => self.candidates.insert(p, new),
-            None => self.candidates.push(new),
+            Some(p) => cands.insert_at(p, new),
+            None => cands.push(new),
         }
-        if !self.weights.is_empty() {
+        if self.weights.is_active() {
             self.weigh_candidates();
         }
     }
@@ -561,26 +593,42 @@ impl Detector {
     /// Re-rank with language weights (port of the reference's
     /// `WeighCandidates`).
     fn weigh_candidates(&mut self) {
-        self.weighed.clear();
-        for c in &self.candidates {
-            let mut confidence = c.confidence * self.default_weight;
-            if let Some(lang) = c.language
-                && let Some(w) = self.weights.get(lang)
-            {
-                confidence = *w * c.confidence;
-            }
-            let new = Candidate {
-                encoding: c.encoding,
-                language: c.language,
-                confidence,
-                method: c.method,
-            };
-            let pos = self.weighed.iter().position(|w| w.confidence < confidence);
-            match pos {
-                Some(p) => self.weighed.insert(p, new),
-                None => self.weighed.push(new),
+        let default_weight = self.default_weight;
+        // Take both buffers out of `self` so the weight lookups and
+        // the writes cannot conflict.
+        let cands_box = self.candidates.take();
+        let mut weighed = self
+            .weighed
+            .take()
+            .unwrap_or_else(|| Box::new(FixedBuf::filled(EMPTY_CANDIDATE)));
+        weighed.clear();
+        if let Some(cands) = cands_box.as_ref() {
+            for i in 0..cands.len() {
+                let c = cands.at(i);
+                let mut confidence = c.confidence * default_weight;
+                if let Some(lang) = c.language
+                    && let Some(w) = self.weights.get(lang)
+                {
+                    confidence = w * c.confidence;
+                }
+                let new = Candidate {
+                    encoding: c.encoding,
+                    language: c.language,
+                    confidence,
+                    method: c.method,
+                };
+                let pos = weighed
+                    .as_slice()
+                    .iter()
+                    .position(|w| w.confidence < confidence);
+                match pos {
+                    Some(p) => weighed.insert_at(p, new),
+                    None => weighed.push(new),
+                }
             }
         }
+        self.candidates = cands_box;
+        self.weighed = Some(weighed);
     }
 }
 
@@ -592,7 +640,7 @@ pub fn detect(data: &[u8]) -> Vec<Candidate> {
     let mut d = Detector::new();
     d.feed(data);
     d.finish();
-    d.candidates
+    d.candidates().to_vec()
 }
 
 /// One-shot convenience: the encoding of the best candidate, or

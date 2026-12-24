@@ -69,8 +69,10 @@ any input, and the same bytes always produce the same answer.
 - **Language weighting.** Know the text is probably Russian? Weight the
   language and the ranking follows.
 - **Reusable detectors.** Reset and feed again — no reallocation.
-- **Small and deterministic.** A detector instance is about 1 KiB with
-  no per-byte allocations.
+- **Small, deterministic, allocation-free.** A detector instance is
+  about 1.4 KiB, allocates nothing per byte, and after the first
+  detection cycles feed/finish/reset at zero heap cost (pinned by the
+  counting-allocator suite).
 - **C and C++ support.** The same engine ships as a native library with
   a clean C API, plus a compatibility interface for existing
   `uchardet_*` users (see below).

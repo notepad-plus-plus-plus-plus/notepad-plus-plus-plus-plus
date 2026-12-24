@@ -6,9 +6,9 @@ version = 4
 name = "alloc-bench"
 version = "0.1.0"
 dependencies = [
- "textdetect",
+ "encode-detect",
 ]
 
 [[package]]
 name = "encode-detect"
-version = "0.1.0"
+version = "0.7.0"

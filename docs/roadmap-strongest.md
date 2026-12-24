@@ -603,7 +603,26 @@ re-run green, 375,931 lines identical; bake-off baseline check green
 1.85×, shift-jis 1.5×, koi8-r 1.24×, honest 0.88–0.96× residuals on
 two corrupted-UTF-8-adjacent workloads (`docs/benchmarks.md`); the
 allocation-free finish and the no_std internals rows remain open.
-Phases 6 (remainder)–9 remain ahead.
+**Phase 6's second instalment landed in the 0.8.0 change: the
+allocation-free finish and the no_std-ready internals** — every
+candidate list in the pipeline moved from `Vec`s to lazily boxed
+64-slot fixed buffers (capacity justified by the static model-table
+arithmetic and pinned against the observed corpus maxima: compat 37
+/ 43 with `full-breadth`, modern 51), the Modern tie-break tables
+collect into stack arrays, the single-byte modern ranking is
+top-K-by-insertion (no driftsort scratch), `enter_high_byte` retains
+the escape prober, and the `HashMap<String, f32>` language weights
+became a fixed 49-slot store over the engine's static language table
+(`src/weights.rs`) — the core's last `std::collections` dependency is
+gone. The steady state is allocation-free end-to-end: after the first
+detection primes the buffers, feed/finish/reset cycles allocate zero
+times, pinned by the single-test counting-allocator suite
+(`encode-detect-ffi/tests/engine_alloc_free.rs`) across eleven
+workloads in four modes. Bit-exact through both instalments
+(differential ABI oracle IDENTICAL at 375,931 lines; bake-off
+baseline green); throughput unchanged within noise, the honest
+allocation table re-measured in `docs/benchmarks.md`. Phase 6 is
+complete. Phases 7–9 remain ahead.
 
 ### Phase 0 — hygiene and baselines (immediate; landed 2026-12)
 
@@ -663,7 +682,7 @@ Phases 6 (remainder)–9 remain ahead.
 | Publication | `docs/accuracy.md` with methodology + results tables, regenerated per release; CI job runs the bake-off on the committed manifest and fails on regression against the recorded baseline |
 | Acceptance | the bake-off exists, runs in CI, and the first published table answers: where do we lead, where do we tie, where do we trail and why |
 
-### Phase 6 — performance program (closes #6 SBCS throughput; first instalment landed 2026-12, v0.7.0)
+### Phase 6 — performance program (closes #6 SBCS throughput; instalments 1–2 landed 2026-12, v0.7.0–v0.8.0)
 
 | Task | Detail |
 | --- | --- |

@@ -136,9 +136,47 @@ compat 172 µs vs uchardet 411 µs per 512 B file (2.4×) and 5.1 ms vs
 Phase-6 roadmap targets: the single-byte fast-path target (≥2× on the
 archetypal Latin workload) is met at **2.8×** (Cyrillic 1.24× —
 honestly short of 2×; the Cyrillic bytes exercise the full 122-model
-survivor set, whose scan is already tight). The allocation-free
-finish and the `no_std` internals rows of the Phase-6 table remain
-open work.
+survivor set, whose scan is already tight).
+
+## The Phase-6 allocation-free finish (v0.8.0)
+
+The remaining two Phase-6 rows — the allocation-free finish and the
+`no_std`-ready internals — landed as the second instalment. The
+changes (each verified bit-exact against the reference oracle by the
+full differential ABI suite, 375,931 lines identical, and the
+bake-off baseline check green):
+
+1. **Fixed-capacity candidate storage** (`src/candbuf.rs`): the
+   candidate lists — the engine's output buffer, the detector's
+   reported store and its weighed view — moved from `Vec`s to
+   lazily boxed 64-slot buffers. The capacity is the static
+   model-table arithmetic (47 UTF-8 language detectors + 7 MBCS
+   probers + the single-byte group's 8 modern entries + winner +
+   shortcut), unit-tested against the sum and pinned against the
+   observed corpus maxima (compat 37 / 43 with `full-breadth`,
+   modern 51 — `tests/capacity.rs`).
+2. **The fixed language-weight store** (`src/weights.rs`): the
+   `HashMap<String, f32>` became a flat 49-slot store over the
+   engine's static language-name table (46 model languages + the CJK
+   names) — no `std::collections` dependency, the last `no_std`
+   blocker in the core. Semantics preserved and pinned: unknown
+   languages activate the weighed view but never match, exactly like
+   the reference's unreachable hash entries.
+3. **Allocation-free finish paths**: the Modern tie-break tables
+   collect into fixed stack arrays instead of `Vec<&str>`s; the
+   single-byte modern ranking selects its top 7 by insertion instead
+   of a full `sort_by` (the driftsort scratch was the last per-cycle
+   heap allocation); `enter_high_byte` resets and retains the escape
+   prober instead of dropping it, so workload switches on a warm
+   detector never reconstruct it.
+
+Throughput is unchanged within noise (A/B on the same harness at the
+same commit pair: utf8-russian 6 899 → 6 921 MB/s, ascii 13 597 →
+13 543, euc-jp 4 322 → 4 233, the single-byte family 3.3–5.5 →
+3.2–5.5): the finish path runs once per buffer, so removing its
+allocations does not move whole-buffer throughput — the win is the
+zero-allocation steady state itself and the bounded memory profile,
+which streaming and server reuse patterns pay for directly.
 
 ### Large buffers
 
@@ -174,23 +212,35 @@ precise value.
 
 ## Allocations and memory
 
-From the counting allocator (`examples/alloc-bench`):
+From the counting allocator (`examples/alloc-bench`, re-measured at
+v0.8.0):
 
 | Stage | Allocations |
 | --- | --- |
-| `Detector::new()` | 0 |
+| `Detector::new()` | 1 (196 B — the fixed language-weight store) |
 | feed, steady state (any size) | 0 |
-| feed 1 MiB UTF-8, first call (lazy prober init) | 9 |
-| `finish()` | 6 (candidate vectors) |
+| feed 1 MiB UTF-8, first call (lazy prober init) | 10 |
+| `finish()`, first detection | 4 (4.1 KB — the two candidate buffers, lazily boxed) |
+| `finish()`, every later detection | **0** |
 | `candidates()` / `n_candidates()` / `reset()` | 0 |
-| one-shot `detect()` over 1 MiB UTF-8, total | 15 (12.5 KB) |
-| 1 MiB fed byte-at-a-time, total | 11 (previously 575) |
+| switch workload on a warm detector (first time) | ≤7 (buffer growth to the new workload's size) |
+| one-shot `detect()` over 1 MiB UTF-8, total | 16 |
+| 1 MiB fed byte-at-a-time, total | 11 |
 | 1 MiB fed in 64-byte chunks, total | 18 |
 
-`size_of::<Detector>()` is 1,080 bytes; detector state is bounded and
-input-independent. The 2026-12 optimization pass removed the filter's
-per-chunk allocation, which is what makes incremental feeding
-allocation-free after the first chunk.
+`size_of::<Detector>()` is 1,472 bytes; detector state is bounded and
+input-independent. The v0.8.0 instalment (the fixed-capacity candidate
+buffers over the static model-table bound, the fixed weight store, the
+top-K selection replacing the sorting `Vec`s, and the retained
+escape prober) makes the steady state **allocation-free end-to-end**:
+after the first detection cycle primes the lazily boxed buffers, any
+number of feed/finish/reset cycles on a warm detector allocate zero
+times — pinned by the single-test counting-allocator suite
+(`crates/encode-detect-ffi/tests/engine_alloc_free.rs`, one test per
+binary so the global counter sees exactly the engine's allocations)
+across eleven workloads in all four modes (compat, modern, hinted,
+weighed). The one-shot `detect()` API pays for a fresh detector's
+construction plus its result `Vec` by design.
 
 ## C ABI versus the reference implementation
 

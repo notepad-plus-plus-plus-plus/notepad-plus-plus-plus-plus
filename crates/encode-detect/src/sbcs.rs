@@ -2,6 +2,7 @@
 //! logical/visual prober, and the group that runs every model (ports of
 //! `nsSBCharSetProber`, `nsHebrewProber`, `nsSBCSGroupProber`).
 
+use crate::candbuf::FixedBuf;
 use crate::modern::Method;
 use crate::prober::{Candidate, ProbingState, filter_without_english_letters_into};
 
@@ -381,6 +382,10 @@ pub(crate) struct SbcsGroupProber {
     state: ProbingState,
     /// Reused filter scratch so feeding does not allocate.
     filter_buf: Vec<u8>,
+    /// Reused ranking scratch for the modern candidate list (cleared
+    /// per call, capacity retained — no allocation in the steady
+    /// state).
+    rows_buf: Vec<(usize, f32, &'static str, &'static str)>,
 }
 
 macro_rules! model {
@@ -662,6 +667,7 @@ impl SbcsGroupProber {
             best_guess: -1,
             state: ProbingState::Detecting,
             filter_buf: Vec::new(),
+            rows_buf: Vec::new(),
         }
     }
 
@@ -857,7 +863,7 @@ impl SbcsGroupProber {
     /// winner are visible to callers and available to the
     /// byte-evidence tie-breaks. Equal confidences keep prober-slot
     /// order — exactly the order the compat winner scan would pick.
-    pub(crate) fn candidates_modern(&mut self) -> Vec<Candidate> {
+    pub(crate) fn candidates_modern_into(&mut self, out: &mut FixedBuf<Candidate>) {
         const SBCS_MODERN_CANDIDATES: usize = 8;
         // Resolve `best_guess` exactly like `candidate()` so the
         // winner and its group-level confidence match compat.
@@ -873,8 +879,10 @@ impl SbcsGroupProber {
 
         // Collect the active model entries in prober-slot order with
         // their per-entry names (Hebrew naming resolved through the
-        // name prober, mirroring `candidate()`).
-        let mut rows: Vec<(usize, f32, &'static str, &'static str)> = Vec::new();
+        // name prober, mirroring `candidate()`). `rows_buf` is the
+        // reused scratch (cleared per call, capacity retained — the
+        // Phase-6 allocation-free finish).
+        self.rows_buf.clear();
         for i in 0..self.entries.len() {
             if !self.is_active[i] || i == winner {
                 continue;
@@ -882,12 +890,36 @@ impl SbcsGroupProber {
             let (name, lang) = self.entry_name(i);
             let conf = self.entry_confidence(i);
             if conf > 0.0 {
-                rows.push((i, conf, name, lang));
+                self.rows_buf.push((i, conf, name, lang));
             }
         }
-        rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+        // Top-K selection instead of a full sort: the ranking only
+        // needs the best SBCS_MODERN_CANDIDATES-1 rows, and a full
+        // `sort_by` allocates driftsort scratch on every call (the
+        // Phase-6 allocation-free finish). The ordering contract is
+        // the old sort's: confidence descending, then prober-slot
+        // ascending on ties.
+        type Row = (usize, f32, &'static str, &'static str);
+        const TOP_K: usize = SBCS_MODERN_CANDIDATES - 1;
+        let mut top: [Option<Row>; TOP_K] = [None; TOP_K];
+        let is_better = |a: &Row, b: &Row| a.1 > b.1 || (a.1 == b.1 && a.0 < b.0);
+        for &row in self.rows_buf.iter() {
+            let mut j = 0;
+            while j < TOP_K && top[j].is_some() && is_better(top[j].as_ref().unwrap(), &row) {
+                j += 1;
+            }
+            if j == TOP_K {
+                continue; // the row is worse than the whole top-K
+            }
+            // shift the tail right and place the row
+            let mut k = TOP_K - 1;
+            while k > j {
+                top[k] = top[k - 1];
+                k -= 1;
+            }
+            top[j] = Some(row);
+        }
 
-        let mut out = Vec::with_capacity(SBCS_MODERN_CANDIDATES);
         let (winner_name, winner_lang) = self.entry_name(winner);
         out.push(Candidate {
             encoding: winner_name,
@@ -895,7 +927,8 @@ impl SbcsGroupProber {
             confidence: winner_conf,
             method: Method::Statistical,
         });
-        for &(_, conf, name, lang) in rows.iter().take(SBCS_MODERN_CANDIDATES - 1) {
+        for slot in top.iter().flatten() {
+            let (_, conf, name, lang) = *slot;
             out.push(Candidate {
                 encoding: name,
                 language: Some(lang),
@@ -903,7 +936,6 @@ impl SbcsGroupProber {
                 method: Method::Statistical,
             });
         }
-        out
     }
 
     /// The (charset name, language) an entry would report, with the

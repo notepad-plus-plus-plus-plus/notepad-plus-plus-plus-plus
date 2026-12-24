@@ -2,6 +2,7 @@
 //! `nsEUCJPProber`, `nsEUCKRProber`, `nsGB18030Prober`, `nsBig5Prober`,
 //! `nsEUCTWProber`, `nsJohabProber` and `nsMBCSGroupProber`).
 
+use crate::candbuf::FixedBuf;
 use crate::chardist::{CharDistributionAnalysis, DistributionKind};
 use crate::data::lang_models::*;
 use crate::data::sm::{
@@ -12,6 +13,14 @@ use crate::jpcntx::{ContextKind, JapaneseContextAnalysis};
 use crate::lang_detect::{CjkDetector, LanguageDetector};
 use crate::modern::Method;
 use crate::prober::Candidate;
+
+#[cfg(test)]
+const TEST_EMPTY: Candidate = Candidate {
+    encoding: "",
+    language: None,
+    confidence: 0.0,
+    method: Method::Statistical,
+};
 use crate::prober::ProbingState;
 use crate::sm::{CodingStateMachine, E_ITS_ME, E_START};
 
@@ -777,13 +786,22 @@ impl MbcsGroupProber {
         self.state
     }
 
-    /// Compute and return the candidate list (upstream `CheckCandidates`
-    /// plus the enumeration in `GetCandidates`/`GetConfidence`).
+    /// Test/oracle helper: the candidate list as a `Vec` (the
+    /// production path fills the reusable fixed-capacity buffer).
+    #[cfg(test)]
     pub(crate) fn candidates(&mut self) -> Vec<Candidate> {
+        let mut buf = FixedBuf::filled(TEST_EMPTY);
+        self.candidates_into(&mut buf);
+        buf.as_slice().to_vec()
+    }
+
+    /// Compute the candidate list (upstream `CheckCandidates` plus the
+    /// enumeration in `GetCandidates`/`GetConfidence`) into the
+    /// reusable fixed-capacity output buffer — the Phase-6
+    /// allocation-free finish (no `Vec` is built here anymore).
+    pub(crate) fn candidates_into(&mut self, out: &mut FixedBuf<Candidate>) {
         // Process any remaining language data first.
         self.flush_language_data();
-
-        let mut out = Vec::new();
 
         // UTF-8: one candidate per language whose combined confidence
         // passes the threshold (only when the slot runs).
@@ -854,7 +872,6 @@ impl MbcsGroupProber {
                 });
             }
         }
-        out
     }
 }
 

@@ -5,6 +5,70 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 project is pre-1.0, so minor-version bumps may carry breaking Rust API
 changes (the C ABI never breaks additively-see below).
 
+## [0.8.0] — 2026-12-24
+
+Phase 6 of the mastery roadmap
+([`docs/roadmap-strongest.md`](docs/roadmap-strongest.md)): **the
+performance program, second instalment** — the allocation-free finish
+and the `no_std`-ready internals, measured and bit-exact.
+
+### Changed
+
+- **Fixed-capacity candidate storage** (`src/candbuf.rs`): every
+  candidate list in the pipeline — the engine's output buffer, the
+  detector's reported store and its weighed view — moved from `Vec`s
+  to lazily boxed 64-slot buffers, capacity justified by the static
+  model-table arithmetic (47 language detectors + 7 MBCS probers +
+  the single-byte group's 8 modern entries + winner + shortcut;
+  unit-tested against the sum, and pinned against the observed corpus
+  maxima: compat 37 (43 with `full-breadth`), modern 51). After the
+  first detection primes the buffers, any number of
+  feed/finish/reset cycles allocate **zero times** — pinned by the
+  single-test counting-allocator suite
+  (`encode-detect-ffi/tests/engine_alloc_free.rs`, deliberately one
+  test per binary so the global counter sees exactly the engine) across
+  eleven workloads in four modes (compat, modern, hinted, weighed).
+- **The fixed language-weight store** (`src/weights.rs`): the
+  `HashMap<String, f32>` weights became a flat 49-slot store over the
+  engine's static language-name table — the `no_std` core's last
+  `std::collections` dependency is gone. Reference semantics pinned:
+  unknown languages activate the weighed view but never match a
+  candidate (the unreachable-hash-entry behaviour), `set_default_weight`
+  alone never activates it, weights survive resets.
+- **Allocation-free finish paths**: the Modern tie-break tables collect
+  into fixed stack arrays (the old `Vec<&str>`s were four heap
+  allocations per Modern finish); the single-byte modern ranking
+  selects its top entries by insertion instead of a full `sort_by`
+  (the driftsort scratch was the last per-cycle heap allocation, 6 KB
+  per finish on single-byte workloads); `enter_high_byte` resets and
+  retains the escape prober instead of dropping it, so warm detectors
+  switching between escape-containing and high-byte workloads never
+  reconstruct it.
+- `Detector::new()` now performs one construction allocation (196 B,
+  the fixed weight store) where the empty `HashMap` allocated none;
+  documented in `docs/benchmarks.md` alongside the full re-measured
+  allocation table. `size_of::<Detector>()` is 1,472 bytes.
+
+### Measured
+
+Throughput unchanged within run-to-run noise (same-harness A/B at
+0.7.0 vs 0.8.0: utf8-russian 6 899 → 6 921 MB/s, ascii
+13 597 → 13 543, euc-jp 4 322 → 4 233; the finish path runs once per
+buffer, so its de-allocation does not move whole-buffer numbers). The
+win is the steady state: zero allocations per cycle, bounded and
+input-independent memory, and the streaming-reuse pattern
+(feed/finish/reset forever) at no heap cost. See
+`docs/benchmarks.md` — "The Phase-6 allocation-free finish".
+
+### Verification
+
+Bit-exactness held through every change: the differential ABI oracle
+re-run — synthetic 6,141 / samples 33,957 / corpus 375,931 lines
+IDENTICAL, all native consumers green; the bake-off baseline check
+green (compat answers identical, no accuracy movement); fmt + clippy
+`-D warnings` clean; **219 tests** (both feature states) + 18
+doctests green; zero new dependencies.
+
 ## [0.7.0] — 2026-12-24
 
 Phase 6 of the mastery roadmap

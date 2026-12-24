@@ -3,6 +3,7 @@
 //! `DataEnd` decision. Modern mode layers the Unicode-stage correctness
 //! decisions on top of the same core.
 
+use crate::candbuf::FixedBuf;
 use crate::encoding::{Encoding, N_ENCODINGS};
 use crate::esc::EscCharsetProber;
 use crate::mbcs::MbcsGroupProber;
@@ -124,6 +125,44 @@ pub(crate) struct UniversalDetector {
     mbcs_group: Option<MbcsGroupProber>,
     sbcs_group: Option<SbcsGroupProber>,
     esc_prober: Option<EscCharsetProber>,
+    /// The reusable fixed-capacity output buffer: lazily boxed at the
+    /// first `data_end`, reused by every later detection cycle (the
+    /// Phase-6 allocation-free finish). Cleared to zero candidates on
+    /// `reset`.
+    out_buf: Option<Box<FixedBuf<Candidate>>>,
+}
+
+/// The internal candidate used to fill the reusable buffer.
+const EMPTY_CANDIDATE: Candidate = Candidate {
+    encoding: "",
+    language: None,
+    confidence: 0.0,
+    method: crate::modern::Method::Statistical,
+};
+
+/// Applies the region encoding priors to the statistical ranking:
+/// each candidate whose encoding the profile names gets its
+/// confidence multiplied, then the descending-confidence contract is
+/// restored. Multipliers are mild by design (a prior tilts a close
+/// ranking; it must not manufacture certainty).
+///
+/// Priors apply to the statistical decision path only — the
+/// provenance-certain answers (BOM, validated UTF-8) outrank and are
+/// not multiplied.
+fn apply_encoding_priors(encoding_weights: &'static [(Encoding, f32)], out: &mut [Candidate]) {
+    if encoding_weights.is_empty() {
+        return;
+    }
+    for c in out.iter_mut() {
+        if let Some(w) = encoding_weights
+            .iter()
+            .find(|(e, _)| e.name() == c.encoding)
+            .map(|(_, w)| *w)
+        {
+            c.confidence = (c.confidence * w).min(1.0);
+        }
+    }
+    out.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap());
 }
 
 impl UniversalDetector {
@@ -147,6 +186,7 @@ impl UniversalDetector {
             mbcs_group: None,
             sbcs_group: None,
             esc_prober: None,
+            out_buf: None,
         }
     }
 
@@ -205,6 +245,9 @@ impl UniversalDetector {
         }
         if let Some(p) = self.mbcs_group.as_mut() {
             p.reset();
+        }
+        if let Some(b) = self.out_buf.as_mut() {
+            b.clear();
         }
         if let Some(p) = self.sbcs_group.as_mut() {
             p.reset();
@@ -376,7 +419,15 @@ impl UniversalDetector {
     /// the construction is exactly the unhinted one).
     fn enter_high_byte(&mut self) {
         self.input_state = InputState::HighByte;
-        self.esc_prober = None;
+        // Upstream frees the escape prober here; we keep the
+        // allocation and reset it, so a detector that cycles between
+        // escape-containing and high-byte workloads never reallocates
+        // (the Phase-6 allocation-free steady state). The prober is
+        // not consulted in HighByte state, and the reset restores the
+        // construction state for a possible later escape sequence.
+        if let Some(p) = self.esc_prober.as_mut() {
+            p.reset();
+        }
         if self.mbcs_group.is_none() {
             let mask = self.allowed;
             self.mbcs_group = Some(MbcsGroupProber::new_filtered(&mask, self.full_breadth));
@@ -389,17 +440,56 @@ impl UniversalDetector {
         // upstream.
     }
 
-    /// End-of-input notification. Returns the candidates to report.
-    pub(crate) fn data_end(&mut self) -> Vec<Candidate> {
+    /// End-of-input notification. Fills the reusable fixed-capacity
+    /// output buffer; the caller drains it through
+    /// [`candidate_at`](Self::candidate_at) /
+    /// [`n_candidates`](Self::n_candidates) and clears it with
+    /// [`clear_candidates`](Self::clear_candidates) when done (the
+    /// Phase-6 allocation-free finish: the boxed buffer is allocated
+    /// once, at the first detection, and reused by every later cycle).
+    pub(crate) fn data_end(&mut self) {
+        self.out_clear();
         if !self.got_data {
             // No data at all: report nothing (callers sometimes call
             // DataEnd before any data has been sent).
-            return Vec::new();
+            return;
         }
         if self.modern.is_some() {
-            self.modern_data_end()
+            self.modern_data_end();
         } else {
-            self.compat_data_end()
+            self.compat_data_end();
+        }
+    }
+
+    /// The number of candidates in the output buffer.
+    pub(crate) fn n_candidates(&self) -> usize {
+        self.out_buf.as_ref().map_or(0, |b| b.len())
+    }
+
+    /// Copies the candidate at `index` (the internal candidate is
+    /// `Copy`) out of the output buffer.
+    pub(crate) fn candidate_at(&self, index: usize) -> Candidate {
+        self.out_buf
+            .as_ref()
+            .map(|b| b.at(index))
+            .unwrap_or(EMPTY_CANDIDATE)
+    }
+
+    /// Clears the output buffer (the boxed storage is retained).
+    pub(crate) fn clear_candidates(&mut self) {
+        if let Some(b) = self.out_buf.as_mut() {
+            b.clear();
+        }
+    }
+
+    fn out(&mut self) -> &mut FixedBuf<Candidate> {
+        self.out_buf
+            .get_or_insert_with(|| Box::new(FixedBuf::filled(EMPTY_CANDIDATE)))
+    }
+
+    fn out_clear(&mut self) {
+        if let Some(b) = self.out_buf.as_mut() {
+            b.clear();
         }
     }
 
@@ -432,19 +522,25 @@ impl UniversalDetector {
     /// An input that validates as UTF-8 with too little evidence
     /// (fewer than [`MIN_UTF8_SEQUENCES`] sequences) deliberately
     /// falls through to the statistical ranking instead of guessing.
-    fn modern_data_end(&mut self) -> Vec<Candidate> {
+    fn modern_data_end(&mut self) {
         // 1. BOM / escape shortcut, provenance already recorded.
         // (check_bom and the escape machines already consulted the
         // mask when they fired; this branch is unreachable for a
         // denied encoding.)
         if let Some(cs) = self.shortcut_charset {
             self.done = true;
-            return vec![Candidate {
+            let (lang, conf, method) = (
+                self.shortcut_language,
+                self.shortcut_confidence,
+                self.shortcut_method,
+            );
+            self.out().push(Candidate {
                 encoding: cs,
-                language: self.shortcut_language,
-                confidence: self.shortcut_confidence,
-                method: self.shortcut_method,
-            }];
+                language: lang,
+                confidence: conf,
+                method,
+            });
+            return;
         }
 
         // 2. BOM-less UTF-16/32 heuristic (opt-in), when its answer
@@ -457,12 +553,14 @@ impl UniversalDetector {
                 .filter(|(encoding, _)| self.allows(*encoding))
         {
             self.done = true;
-            return vec![Candidate {
-                encoding: encoding.name(),
+            let name = encoding.name();
+            self.out().push(Candidate {
+                encoding: name,
                 language: None,
                 confidence,
                 method: Method::Heuristic,
-            }];
+            });
+            return;
         }
 
         // 3. ASCII-state answers (the compat state-based shortcuts,
@@ -474,12 +572,13 @@ impl UniversalDetector {
             if self.nbsp_found {
                 if self.allows(Encoding::Iso8859_1) {
                     self.done = true;
-                    return vec![Candidate {
+                    self.out().push(Candidate {
                         encoding: "ISO-8859-1",
                         language: None,
                         confidence: 0.99,
                         method: Method::Heuristic,
-                    }];
+                    });
+                    return;
                 }
             } else if self.allows(Encoding::Ascii) {
                 // Pure 7-bit input validates as ASCII; input with
@@ -491,12 +590,13 @@ impl UniversalDetector {
                 } else {
                     Method::Heuristic
                 };
-                return vec![Candidate {
+                self.out().push(Candidate {
                     encoding: "ASCII",
                     language: None,
                     confidence: 0.99,
                     method,
-                }];
+                });
+                return;
             }
         }
 
@@ -508,112 +608,95 @@ impl UniversalDetector {
             });
         if validated {
             self.done = true;
-            let mut out = vec![Candidate {
+            // The validated answer occupies slot 0; the statistical
+            // candidates follow. The buffer is taken out of `self`
+            // for the post-processing passes so the group probers,
+            // the tie-break tables and the priors can be consulted
+            // without borrow conflicts, then put back.
+            self.out().push(Candidate {
                 encoding: "UTF-8",
                 language: None,
                 confidence: 0.99,
                 method: Method::ValidatedUtf8,
-            }];
-            let mut stats = self.group_candidates(true);
+            });
+            self.group_candidates_into(true);
+            let mut buf = self.take_out();
             // The below-list obeys the mask (denied encodings are
-            // never reported, even as alternatives).
-            self.mask_filter(&mut stats);
+            // never reported, even as alternatives) — applied to the
+            // statistics region only, the validated answer stays.
+            let allowed = self.allowed;
+            buf.retain_from(1, |c| {
+                Encoding::from_name(c.encoding).is_some_and(|e| allowed[e as usize])
+            });
             // Adopt the best UTF-8 language onto the validated answer
             // (the statistical UTF-8 probers keep their own candidate
             // below; the collector's dedup merges the pair).
-            let best_lang = stats
+            let best_lang = buf.as_slice()[1..]
                 .iter()
                 .filter(|c| c.encoding == "UTF-8" && c.language.is_some())
                 .max_by(|a, b| a.confidence.partial_cmp(&b.confidence).unwrap())
                 .and_then(|c| c.language);
-            out[0].language = best_lang;
-            out.extend(stats);
-            return out;
+            buf.as_mut_slice()[0].language = best_lang;
+            self.put_back(buf);
+            return;
         }
 
         // 5. Statistical ranking + byte-evidence tie-breaks + the
         // hint encoding priors + the answer-level filter.
-        let mut out = self.group_candidates(true);
+        self.group_candidates_into(true);
+        let mut buf = self.take_out();
         if let Some(m) = self.modern.as_ref() {
-            crate::modern::apply_tie_breaks(&mut out, m.seen());
+            crate::modern::apply_tie_breaks(buf.as_mut_slice(), m.seen());
         }
-        self.apply_encoding_priors(&mut out);
-        self.mask_filter(&mut out);
-        out
+        let encoding_weights = self.encoding_weights;
+        apply_encoding_priors(encoding_weights, buf.as_mut_slice());
+        let allowed = self.allowed;
+        buf.retain(|c| Encoding::from_name(c.encoding).is_some_and(|e| allowed[e as usize]));
+        self.put_back(buf);
     }
 
-    /// Applies the region encoding priors to the statistical
-    /// ranking: each candidate whose encoding the profile names gets
-    /// its confidence multiplied, then the descending-confidence
-    /// contract is restored. Multipliers are mild by design (a prior
-    /// tilts a close ranking; it must not manufacture certainty).
-    ///
-    /// Priors apply to the statistical decision path only — the
-    /// provenance-certain answers (BOM, validated UTF-8) outrank and
-    /// are not multiplied.
-    fn apply_encoding_priors(&mut self, out: &mut [Candidate]) {
-        if self.encoding_weights.is_empty() {
-            return;
-        }
-        for c in out.iter_mut() {
-            if let Some(w) = self
-                .encoding_weights
-                .iter()
-                .find(|(e, _)| e.name() == c.encoding)
-                .map(|(_, w)| *w)
-            {
-                c.confidence = (c.confidence * w).min(1.0);
-            }
-        }
-        out.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap());
+    /// Takes the output buffer out of `self` for a processing pass
+    /// (allocating it on first use).
+    fn take_out(&mut self) -> Box<FixedBuf<Candidate>> {
+        self.out_buf
+            .take()
+            .unwrap_or_else(|| Box::new(FixedBuf::filled(EMPTY_CANDIDATE)))
     }
 
-    /// The answer-level filter: candidates whose encoding the mask
-    /// denies are dropped from the list. The prober-construction
-    /// filter already prevents denied probers from scoring, but names
-    /// resolved at decision time (the Hebrew logical/visual choice,
-    /// the tie-break promotions) can land on denied encodings — this
-    /// pass is the guarantee that none of them is ever reported.
-    /// With the default all-true mask this is a no-op.
-    fn mask_filter(&self, out: &mut Vec<Candidate>) {
-        if self.allowed.iter().all(|a| *a) {
-            return;
-        }
-        out.retain(|c| Encoding::from_name(c.encoding).is_some_and(|e| self.allows(e)));
+    /// Puts the output buffer back after a processing pass.
+    fn put_back(&mut self, buf: Box<FixedBuf<Candidate>>) {
+        self.out_buf = Some(buf);
     }
 
     /// The group-prober candidate collection shared by both modes:
     /// MBCS group candidates first, then the single-byte group's.
     /// Compat mode takes the SBCS group's single winner; Modern mode
     /// its top entries.
-    fn group_candidates(&mut self, modern_sbcs: bool) -> Vec<Candidate> {
-        let mut out = Vec::new();
+    /// The group-prober candidate collection shared by both modes:
+    /// MBCS group candidates first, then the single-byte group's.
+    /// Compat mode takes the SBCS group's single winner; Modern mode
+    /// its top entries. The output buffer is taken out of `self` so
+    /// the group probers can fill it without borrow conflicts.
+    fn group_candidates_into(&mut self, modern_sbcs: bool) {
+        let mut buf = self.take_out();
         if let Some(p) = self.mbcs_group.as_mut() {
-            for c in p.candidates() {
-                if c.confidence > MINIMUM_THRESHOLD {
-                    out.push(c);
-                }
-            }
+            p.candidates_into(&mut buf);
         }
         if let Some(p) = self.sbcs_group.as_mut() {
             if modern_sbcs {
-                for c in p.candidates_modern() {
-                    if c.confidence > MINIMUM_THRESHOLD {
-                        out.push(c);
-                    }
-                }
+                p.candidates_modern_into(&mut buf);
             } else {
                 let c = p.candidate();
                 if c.confidence > MINIMUM_THRESHOLD {
-                    out.push(c);
+                    buf.push(c);
                 }
             }
         }
-        out
+        self.put_back(buf);
     }
 
     /// The compat `DataEnd`: the reference decision tree, byte for byte.
-    fn compat_data_end(&mut self) -> Vec<Candidate> {
+    fn compat_data_end(&mut self) {
         if self.shortcut_charset.is_none() {
             match self.input_state {
                 InputState::EscAscii | InputState::PureAscii => {
@@ -639,22 +722,27 @@ impl UniversalDetector {
 
         if let Some(cs) = self.shortcut_charset {
             self.done = true;
-            return vec![Candidate {
+            let (lang, conf, method) = (
+                self.shortcut_language,
+                self.shortcut_confidence,
+                self.shortcut_method,
+            );
+            self.out().push(Candidate {
                 encoding: cs,
-                language: self.shortcut_language,
-                confidence: self.shortcut_confidence,
-                method: self.shortcut_method,
-            }];
+                language: lang,
+                confidence: conf,
+                method,
+            });
+            return;
         }
 
         if self.input_state == InputState::HighByte {
-            return self.group_candidates(false);
+            self.group_candidates_into(false);
         }
 
         // eEscAscii with no detection and no shortcut falls through to
         // nothing here; upstream's second switch has an empty eEscAscii
         // case (the ASCII/ISO-8859-1 shortcut above already covered it).
-        Vec::new()
     }
 
     /// Records a positive escape-prober answer as the shortcut result.
