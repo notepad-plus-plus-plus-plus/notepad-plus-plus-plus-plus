@@ -236,7 +236,9 @@ mod tests {
         let set = serde_json::from_str::<RawThemeSet>(THEME_SET_JSON)
             .expect("the embedded theme set is valid");
         let names: Vec<&str> = set.themes.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["OLED Black", "Fluent", "Glass"]);
+        // The gallery schemes in v2.2 prototype order, then the Light and
+        // Dark mode schemes the toolkit's mode switch wears.
+        assert_eq!(names, ["OLED Black", "Fluent", "Glass", "Light", "Dark"]);
         // Every scheme defines the surfaces the gallery preview paints.
         for theme in &set.themes {
             for key in [
