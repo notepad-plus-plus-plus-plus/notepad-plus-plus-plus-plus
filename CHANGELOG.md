@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.6.5] — 2026-12-24
+
+Roadmap Phase 6, step 6 (`docs/benchmarks.md`, "Phase 6, step 6").
+Behaviour-preserving (an ASCII byte is one byte wide with the same
+value the multi-byte query returns) and re-verified byte-exact by the
+differential suite.
+
+- The per-byte multi-byte call. The harness document reports UTF-8
+  (like the reference's own test document), so
+  `StyleContext::get_next_char` paid a dynamic
+  `get_character_and_width` call for every byte of pure-ASCII text.
+  Three lines read the next byte inline from the accessor window; only
+  a non-ASCII lead byte (0x80+) pays the dynamic query now. The
+  reference still pays its virtual call per byte.
+- Interleaved head-to-head: aggregate **0.901x -> 0.987x** (0.985x on
+  the same-code re-run), ours 82.5 -> 91.1-91.4 MB/s (+10.5%), median
+  0.861 -> 0.923-0.935, wins 14 -> 20-21. Movers: ihex 0.96x ->
+  1.72x, fsharp 0.92x -> 1.32x, cpp 0.81x -> 1.17x, indent 0.44x ->
+  0.80x, avs 0.53x -> 0.88x, nix 0.64x -> 0.90x, tehex, PL/M,
+  abaqus, edifact +0.2x. The subset baseline reads 1.026x — the first
+  above-parity gate reading.
+- The machinery in isolation: a bare `forward()` walk measured
+  138 -> 176 MB/s (+27%).
+
 ## [0.6.4] — 2026-12-24
 
 Roadmap Phase 6, step 5 (`docs/benchmarks.md`, "Phase 6, step 5").

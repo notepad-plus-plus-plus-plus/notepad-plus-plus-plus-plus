@@ -141,12 +141,22 @@ impl<'a> StyleContext<'a> {
     #[inline]
     fn get_next_char(&mut self) {
         if self.multi_byte_access {
-            let mut width_next = 1;
-            self.ch_next = self.styler.character_and_width_at(
-                self.current_pos as SciPosition + self.width,
-                Some(&mut width_next),
-            );
-            self.width_next = width_next;
+            let position = self.current_pos as SciPosition + self.width;
+            // ASCII fast path: the reference harness documents UTF-8
+            // documents, and every ASCII byte is one byte wide with the
+            // same value the multi-byte query would return - so only
+            // non-ASCII lead bytes pay the dyn call.
+            let next = self.styler.safe_get_char_at(position, 0);
+            if next < 0x80 {
+                self.ch_next = i32::from(next);
+                self.width_next = 1;
+            } else {
+                let mut width_next = 1;
+                self.ch_next = self
+                    .styler
+                    .character_and_width_at(position, Some(&mut width_next));
+                self.width_next = width_next;
+            }
         } else {
             let char_next = self
                 .styler
