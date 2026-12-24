@@ -38,7 +38,14 @@ fn main() {
     resource.set("LegalCopyright", "Copyright (c) notepadrust contributors");
     resource.set("OriginalFilename", "notepad.exe");
     resource.set("InternalName", "notepad");
-    resource.set("FileVersion", &numeric.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("."));
+    resource.set(
+        "FileVersion",
+        &numeric
+            .iter()
+            .map(|f| f.to_string())
+            .collect::<Vec<_>>()
+            .join("."),
+    );
     resource.set("ProductVersion", &display_version);
     resource
         .compile()
