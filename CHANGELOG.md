@@ -4,6 +4,110 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] — 2026-12-24
+
+Roadmap Phase 4 convergence: the property campaign runs GREEN over all
+139 lexers — 4896 deterministic cases, every invariant check executed
+(no-panic, determinism, per-line restart x2, sliding window, CRLF),
+zero violations (`PROPERTY_COLLECT=1` re-verification), ~4 s in a
+debug build. Four genuine port bugs fixed on the way (all
+probe-verified against the compiled reference, all differentially
+byte-unchanged), one new port bug pinned with a repro, two campaign
+harness bugs fixed, and the exemption ledger rebuilt from the
+campaign's own configured cases.
+
+Engine fixes (each verified against the compiled Lexilla 5.6.0):
+
+- **`edifact` on truncated documents panicked** (campaign case
+  `edifact:14`, an 8-byte `UNA:+.? ` EOF-truncation). Root cause: the
+  Phase 6 step 2 right-sized style buffer still discriminated
+  `colour_to`'s two write paths with the fixed 4000-byte
+  `BUFFER_SIZE`, so a 9-byte UNA run on a short document overflowed
+  the right-sized buffer. `colour_to` now checks the actual buffer
+  capacity, and the direct-write path FLUSHES the pending bytes first —
+  without that flush the direct write landed at the document's stale
+  `end_styled` and repainted the document from the last flush
+  position (this second defect corrupted every whole-file run with a
+  single run longer than the remaining buffer — it masqueraded as 22
+  `nimrod` restart violations before the flush was added).
+- **`x12` styling aborted on negative lengths.** The port faithfully
+  reproduces the reference's `pos_finish - t.pos` arithmetic, which
+  goes negative when a re-lex window ends before the scanned ISA
+  header; the reference's `std::string::replace` then throws
+  `std::length_error` and ABORTS the reference harness (measured:
+  `probe_per_line` exit SIGABRT — a reference self-defect). The
+  ready-made host now keeps OUR no-panic promise: negative lengths
+  write nothing, positive lengths clamp at the document end exactly
+  like the reference's growable string.
+- **`nncrontab` desynchronised on `%`/string transitions.** Three C++
+  `break`s (exit the switch, fall to the loop's `i++`) had been
+  translated as bare `continue`s in a `while` loop whose `i += 1` is
+  the tail — each `continue` consumed a character without advancing
+  `i`, shifting every subsequent style position. The whole-file run
+  styled the second `%`-environment of the campaign's `nncrontab:4`
+  document as default where the reference (and our fixed port) styles
+  it as environment. The differential fixture battery caught the
+  regression immediately and pinned the correct bytes.
+- **`lot` folds missed the `LexerModule::Fold` rewind.** The
+  reference's classic-module fold wrapper moves the fold span back
+  one line before calling the folder; the LOT port was the one
+  classic-with-folder lexer of the 64 missing it (a per-line re-fold
+  of a document whose last line has no terminator left the last
+  line's fold level at base while the whole-file run left it one
+  level deep — campaign case `lot:20`, probe-verified stable in the
+  reference exactly because of the rewind).
+
+Campaign harness fixes (the campaign is part of the shipped test
+surface, so its own bugs are test-suite bugs):
+
+- **`make_config` could hang the campaign forever** on a lexer that
+  declares exactly one property (`lua`, `dart`, `diff`, `escseq`,
+  `markdown`, `nix`, `x12`, `zig`): the "1-2 random declared
+  properties" draw demands `n` DISTINCT indices from a one-element
+  pool whenever the coin comes up 2. First hit: `lua:11`, which
+  silently blocked every collect-mode enumeration from lexer #68 on
+  (the watchdog's progress made it look like a `lua:10` hang). The
+  draw is now clamped AFTER the `below(2)` flip, preserving the rng
+  stream and every previously-generated document byte-for-byte.
+- The collect-mode summary honours `PROPERTY_SHOW` (default 12).
+- `PROPERTY_LEXER_RANGE=<from>:<to>` bisects prefix-dependent
+  behaviour without running all 139 lexers.
+- `PROPERTY_TRACE` line-level tracing removed (the watchdog's
+  progress plus `PROPERTY_CASE` pinpoint hangs better).
+
+New pinned port bug (tracked, not yet fixed):
+
+- `raku:8` — a whole-vs-per-line-restart divergence at exactly one
+  byte (a word classified FUNCTION in the per-line run, DEFAULT in
+  the whole run) where the reference is stable. The repro also
+  documented the diagnostic lead: the divergence is order-dependent
+  (a second run of the identical case in the same process passes),
+  pointing at shared state in the raku/word-list path.
+
+Probe tooling (committed, built against the vendored 5.6.0):
+
+- `tools/probe_per_line.cxx` and `tools/probe_window.cxx` now accept
+  the campaign's full configuration (up to 9 word-list slots, the
+  property string) and respect a `fold=` property when present
+  instead of force-setting `fold=1`.
+- `tools/probe_levels.cxx` (new): runs the reference whole-file and
+  per-line and prints both fold-level arrays unconditionally — the
+  tool that exposed the reference's `LexerModule::Fold`
+  one-line-back wrapper as the reason its per-line protocol is
+  stable where a naive reading of `FoldLotDoc` says it should not
+  be.
+
+Exemption ledger rebuilt from measured evidence: every exemption in
+`CRLF_SPLIT_EXEMPT_LEXERS` (58 lexers), `RESTART_EXEMPT_LEXERS` (60),
+`FOLD_LEVEL_EXEMPT_LEXERS` (abaqus, indent), `WINDOW_EXEMPT_LEXERS`
+(cpp, cppnocase, latex) now carries the 2026-12-24 classification
+round: every failing campaign case was re-run against the compiled
+reference with the campaign's exact document, CRLF twin, word lists
+and properties. 406 of the 438 originally-collected violations were
+measured reference-faithful instabilities; 22 were port bugs (4 fixed
+in this release, 1 pinned, the rest dissolved once the accessor
+flush defect was repaired); 10 were the reference's own abort class.
+
 ## [0.6.6] — 2026-12-24
 
 Roadmap Phase 6, step 7 (`docs/benchmarks.md`, "Phase 6, step 7").

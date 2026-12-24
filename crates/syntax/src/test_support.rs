@@ -274,17 +274,53 @@ impl Document for TestDocument {
     }
 
     fn set_style_for(&mut self, length: SciPosition, style: u8) -> bool {
-        let start = self.end_styled as usize;
-        let end = start + length as usize;
-        self.text_styles[start..end].fill(style);
+        // The reference `TestDocument` backs styles with a `std::string`
+        // whose `replace` both grows past the document end (NDEBUG
+        // `ColourTo` runs: edifact colours its 9-byte UNA segment over
+        // a truncated document, `end_styled` moves past `Length()`) and
+        // THROWS on a negative length — x12's `pos_finish - t.pos`
+        // goes negative when a per-line re-lex window ends before the
+        // scanned ISA header position, and the compiled reference
+        // aborts there (`std::length_error`, measured with
+        // `tools/probe_per_line.cxx`, exit SIGABRT). The ready-made
+        // host keeps the no-panic promise instead: bytes beyond the
+        // text are never observable (every accessor pins to the text
+        // length), so positive lengths clamp the write but keep the
+        // full `end_styled` advance exactly like the reference's
+        // string growth; negative lengths write nothing and leave
+        // `end_styled` where it is (the reference's own observable
+        // behaviour there is process death, so nothing is broken).
+        if length <= 0 {
+            return true;
+        }
+        let start = self.end_styled.max(0) as usize;
+        let clamped_end = start
+            .saturating_add(length as usize)
+            .min(self.text_styles.len());
+        if start < clamped_end {
+            self.text_styles[start..clamped_end].fill(style);
+        }
         self.end_styled += length;
         true
     }
 
     fn set_styles(&mut self, length: SciPosition, styles: &[u8]) -> bool {
-        let start = self.end_styled as usize;
-        self.text_styles[start..start + length as usize]
-            .copy_from_slice(&styles[..length as usize]);
+        // Same past-the-end discipline as `set_style_for` (the
+        // reference's `std::string` grows, the extra bytes never
+        // become observable, and a negative length aborts it — see
+        // there): clamp the write, advance `end_styled` by the full
+        // positive length, never panic.
+        if length <= 0 {
+            return true;
+        }
+        let start = self.end_styled.max(0) as usize;
+        let clamped_end = start
+            .saturating_add(length as usize)
+            .min(self.text_styles.len());
+        if start < clamped_end {
+            let take = clamped_end - start;
+            self.text_styles[start..clamped_end].copy_from_slice(&styles[..take]);
+        }
         self.end_styled += length;
         true
     }

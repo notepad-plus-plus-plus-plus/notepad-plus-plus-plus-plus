@@ -21,8 +21,13 @@
 #include "Lexilla.h"
 #include "TestDocument.h"
 
-static void apply_config(ILexer5 *plexer, char **argv, int &i) {
-        for (int wl = 0; wl < 4; wl++) {
+
+static bool props_has_fold(const char *arg) {
+	return arg && strstr(arg, "fold=");
+}
+
+static void apply_config(ILexer5 *plexer, char **argv, int &i, int word_lists) {
+        for (int wl = 0; wl < word_lists; wl++) {
                 if (strcmp(argv[i], "-") != 0) {
                         plexer->WordListSet(wl, argv[i]);
                 }
@@ -45,11 +50,13 @@ static void apply_config(ILexer5 *plexer, char **argv, int &i) {
 }
 
 int main(int argc, char *argv[]) {
-        if (argc != 8) {
+        const int word_lists = (argc == 13) ? 9 : 4;
+        if (argc != 8 && argc != 13) {
                 fprintf(stderr, "usage: %s <lexer> <kw0> <kw1> <kw2> <kw3> <props> <text-file>\n", argv[0]);
+                fprintf(stderr, "   or: %s <lexer> <kw0> ... <kw8> <props> <text-file>\n", argv[0]);
                 return 1;
         }
-        std::ifstream f(argv[7], std::ios::binary);
+        std::ifstream f(argv[word_lists == 9 ? 12 : 7], std::ios::binary);
         std::stringstream ss;
         ss << f.rdbuf();
         const std::string text = ss.str();
@@ -58,21 +65,21 @@ int main(int argc, char *argv[]) {
         ILexer5 *whole = CreateLexer(argv[1]);
         {
                 int i = 2;
-                apply_config(whole, argv, i);
+                apply_config(whole, argv, i, word_lists);
         }
         TestDocument docWhole;
         docWhole.Set(text);
         whole->Lex(0, text.size(), 0, &docWhole);
-        whole->PropertySet("fold", "1");
+        if (!props_has_fold(argv[argc - 2])) { whole->PropertySet("fold", "1"); }
         whole->Fold(0, text.size(), 0, &docWhole);
 
         // Per-line run (fresh document, fresh lexer).
         ILexer5 *perLine = CreateLexer(argv[1]);
         {
                 int i = 2;
-                apply_config(perLine, argv, i);
+                apply_config(perLine, argv, i, word_lists);
         }
-        perLine->PropertySet("fold", "1");
+        if (!props_has_fold(argv[argc - 2])) { perLine->PropertySet("fold", "1"); }
         TestDocument docLines;
         docLines.Set(text);
         const Sci_Position lines = docLines.LineFromPosition(text.size());

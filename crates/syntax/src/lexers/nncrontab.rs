@@ -159,17 +159,26 @@ impl LexerNncrontab {
                         state = SCE_NNCRONTAB_ENVIRONMENT;
                         inside_string = true;
                         styler.colour_to((i - 1) as usize, SCE_NNCRONTAB_STRING);
-                        continue;
+                        // The reference `break`s out of the switch here and
+                        // falls through to the loop's `i++`; a bare
+                        // `continue` in this `while` loop skips the tail
+                        // `i += 1` and desynchronises `i` from the byte
+                        // stream (a genuine port bug, caught by the
+                        // campaign's nncrontab:4 whole-vs-per-line case).
+                        // The `%` itself stays unstyled here — the
+                        // ENVIRONMENT state styles it on the next pass.
+                    } else {
+                        // if we find the end of a string char, we simply go
+                        // to default state, else we're still dealing with a
+                        // string
+                        if (ch == b'"' && styler.safe_get_char_at(i - 1, b'\0') != b'\\')
+                            || ch == b'\n'
+                            || ch == b'\r'
+                        {
+                            state = SCE_NNCRONTAB_DEFAULT;
+                        }
+                        styler.colour_to(i as usize, SCE_NNCRONTAB_STRING);
                     }
-                    // if we find the end of a string char, we simply go to
-                    // default state, else we're still dealing with a string
-                    if (ch == b'"' && styler.safe_get_char_at(i - 1, b'\0') != b'\\')
-                        || ch == b'\n'
-                        || ch == b'\r'
-                    {
-                        state = SCE_NNCRONTAB_DEFAULT;
-                    }
-                    styler.colour_to(i as usize, SCE_NNCRONTAB_STRING);
                 }
 
                 SCE_NNCRONTAB_ENVIRONMENT => {
@@ -178,18 +187,22 @@ impl LexerNncrontab {
                     if ch == b'%' && inside_string {
                         state = SCE_NNCRONTAB_STRING;
                         inside_string = false;
-                        continue;
-                    }
-                    if (ch == b'%' && styler.safe_get_char_at(i - 1, b'\0') != b'\\')
+                        // `break` in the reference, not `continue` (see the
+                        // STRING state's note: `continue` skips the tail
+                        // `i += 1`). The byte itself stays unstyled here —
+                        // the STRING state styles it on the next pass.
+                    } else if (ch == b'%' && styler.safe_get_char_at(i - 1, b'\0') != b'\\')
                         || ch == b'\n'
                         || ch == b'\r'
                         || ch == b'>'
                     {
                         state = SCE_NNCRONTAB_DEFAULT;
                         styler.colour_to(i as usize, SCE_NNCRONTAB_ENVIRONMENT);
-                        continue;
+                        // `break` in the reference, not `continue` (same
+                        // desynchronisation as above).
+                    } else {
+                        styler.colour_to((i + 1) as usize, SCE_NNCRONTAB_ENVIRONMENT);
                     }
-                    styler.colour_to((i + 1) as usize, SCE_NNCRONTAB_ENVIRONMENT);
                 }
 
                 SCE_NNCRONTAB_IDENTIFIER => {

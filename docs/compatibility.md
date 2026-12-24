@@ -16,6 +16,66 @@ difference between them is a **ledger row** in this file:
 
 Rows are numbered and stable once published; new rows are appended.
 
+## 0.7.0: the campaign convergence round (2026-12-24)
+
+Four port bugs fixed, all probe-verified against the compiled
+Lexilla 5.6.0 reference and all byte-unchanged on the 559-fixture
+differential battery:
+
+1. **edifact / the accessor's two write paths.** Phase 6 step 2
+   right-sized `LexAccessor`'s style buffer but left `colour_to`
+   discriminating its buffered fill vs direct write with the fixed
+   `BUFFER_SIZE`: any single style run longer than the remaining
+   document overflowed the buffer (a panic — campaign case
+   `edifact:14`) or, with the first repair attempt, landed the
+   direct write at a stale `end_styled` and repainted the document
+   from the last flush position. The direct-write path now flushes
+   the pending bytes first, restoring the reference's invariant that
+   the direct write always runs with an empty buffer.
+2. **x12 / negative style lengths.** The reference's
+   `SetStyleFor(pos_finish - t.pos, ...)` arithmetic goes negative on
+   re-lex windows that end before the scanned ISA header, and its
+   `std::string::replace` then aborts the harness with
+   `std::length_error` (measured — a reference self-defect, like the
+   `bib` self-recursion). Our ready-made host keeps the no-panic
+   promise: negative lengths write nothing, positive lengths clamp at
+   the document end like the reference's growable string. The
+   observable contract on such inputs is OUR deterministic output;
+   the reference has none to match.
+3. **nncrontab / `continue` vs `break`.** Three C++ `break`s in
+   `ColouriseNncrontabDoc`'s STRING/ENVIRONMENT states were ported as
+   bare `continue`s in a `while` loop whose `i += 1` is the tail —
+   each one consumed a character without advancing `i`, desyncing
+   every later style position. The differential battery caught the
+   fix's correctness at the byte level (`%`-environments inside
+   strings, `expected` byte 154).
+4. **lot / the classic fold-span rewind.** `LexerModule::Fold` moves
+   the fold span back one line before calling the folder; LOT was the
+   one classic-with-folder lexer of 64 whose port lacked the
+   `fold_rewind_span` wrapper (and the `fold` property gate). Its
+   per-line restart now reproduces the reference's stability.
+
+New measured facts about the reference (probe tools committed):
+
+- `LexerModule::Fold`'s one-line-back wrapper is why the reference's
+  per-line protocol is fold-stable for lexers whose folder's last
+  action depends on the following line: the line-4 call's epilogue
+  styles line 5, and the line-5 call re-folds from line 4 (exposed by
+  `tools/probe_levels.cxx` on `lot`).
+- The reference's `LengthToNonWordChar` sizes its word buffer with
+  `sizeof(s)` where `s` is a `char *` — 7 bytes, not the 100 the
+  callers allocate. Our raku port uses the real buffer size; the
+  difference is observable only for classification of words longer
+  than 7 bytes and needs a measured decision (the campaign's raku
+  findings are pinned separately).
+- With filled word lists the reference's own instability surface is
+  much wider than the earlier six-soup survey measured: 406 of 438
+  collected campaign violations reproduced in the reference, across
+  37 lexers. The exemption ledger (`docs` in
+  `tests/property_engine.rs`) now records the campaign-configured
+  evidence per lexer.
+
+
 ## Ledger
 
 ### L1 — `bib` value-scan recursion (fixed outright; active since 0.2.0)

@@ -760,6 +760,20 @@ impl LexerLot {
 
     /// `FoldLotDoc`.
     fn fold(&mut self, start_pos: usize, length: isize, _init_style: i32, doc: &mut dyn Document) {
+        // Upstream LexerSimple::Fold is gated on the `fold` property, and
+        // LexerModule::Fold moves the fold span back one line in case
+        // deletion wrecked the current line's fold state — without the
+        // rewind, a per-line re-fold of a document whose last line has no
+        // terminator leaves that line at the base level while the
+        // whole-file run leaves it one level deep (the campaign's
+        // lot:20 case; probe-verified against the compiled reference,
+        // whose per-line protocol is stable exactly because of the
+        // wrapper's rewind).
+        if self.props.get_int("fold", 0) == 0 {
+            return;
+        }
+        let (start_pos, length) = crate::lexers::shared::fold_rewind_span(doc, start_pos, length);
+
         let mut styler = LexAccessor::new(doc);
         let fold_compact = self.props.get_int("fold.compact", 0) != 0;
         let end_pos = start_pos as isize + length;

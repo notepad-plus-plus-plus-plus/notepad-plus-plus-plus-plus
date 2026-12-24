@@ -1094,9 +1094,15 @@ fn make_config(
     let mut props = Vec::new();
     // Every 4th document: 1-2 random declared properties with
     // plausible values (a -1 from property_set is fine, never a
-    // failure).
+    // failure). The draw is clamped AFTER the `below(2)` so the
+    // generator's rng consumption is unchanged, but a lexer that
+    // declares exactly ONE property (dart, diff, escseq, lua,
+    // markdown, nix, x12, zig measure so) can never ask for two
+    // distinct indices from a one-element pool — the unclamped
+    // distinct-collect loop below would spin forever on such a
+    // lexer whenever the coin came up 2 (first hit: `lua:11`).
     if doc_index % 4 == 3 && !prop_names.is_empty() {
-        let n = 1 + rng.below(2);
+        let n = (1 + rng.below(2)).min(prop_names.len());
         let mut chosen: Vec<usize> = Vec::new();
         while chosen.len() < n {
             let p = rng.below(prop_names.len());
@@ -1586,6 +1592,15 @@ const KNOWN_BUGS: &[(&str, usize)] = &[
     // is the tracked follow-up — remove this entry (and the repro's
     // #[ignore]) when the lexer is fixed.
     ("coffeescript", 1),
+    // raku: doc #8 — the whole-file run and the per-line restart
+    // protocol diverge at ONE byte (206: the `y` of `…/.9<U+4EA5>y'…`
+    // gets SCE_RAKU_FUNCTION in the per-line run, default in the
+    // whole run) where the compiled reference is stable
+    // (`probe_per_line.cxx`: 0 state/level/style diffs with the
+    // campaign's word lists). Byte-exact analysis in the repro
+    // `raku_per_line_restart_bug` below. Same skip/re-run contract as
+    // coffeescript.
+    ("raku", 8),
 ];
 
 /// Lexers exempt from the CRLF protocol (C): their reference-faithful
@@ -1601,6 +1616,16 @@ const KNOWN_BUGS: &[(&str, usize)] = &[
 /// of these lexers do not have). The `\r`/`\n` same-style check is
 /// skipped for them; the campaign still runs them for no-panic and
 /// determinism.
+/// The 2026-12-24 campaign-convergence classification (every failing
+/// campaign case re-run against the compiled reference with its exact
+/// CRLF twin, word lists and properties) measured the same `\r`/`\n`
+/// style splits for gui4cli, haskell, ihex, kvirc, latex,
+/// literatehaskell, magiksf, pov, rebol, srec, tads3, tehex and vhdl
+/// (e.g. `nncrontab` doc #4's twin: 4 splits, first at its
+/// regex-terminating newline; `ihex`: 46 campaign docs split;
+/// `tads3` docs #10/#12: 3 and 2 splits; `latex` docs #13/#35: 2
+/// splits each). The campaign documents carry filled word lists,
+/// which the earlier six-soup survey did not exercise.
 const CRLF_SPLIT_EXEMPT_LEXERS: &[&str] = &[
     "DMIS",
     "TACL",
@@ -1627,6 +1652,19 @@ const CRLF_SPLIT_EXEMPT_LEXERS: &[&str] = &[
     "fortran",
     "freebasic",
     "fsharp",
+    "gui4cli",
+    "haskell",
+    "ihex",
+    "kvirc",
+    "latex",
+    "literatehaskell",
+    "magiksf",
+    "pov",
+    "rebol",
+    "srec",
+    "tads3",
+    "tehex",
+    "vhdl",
     "gap",
     "hollywood",
     "kix",
@@ -1655,12 +1693,13 @@ const CRLF_SPLIT_EXEMPT_LEXERS: &[&str] = &[
 /// such a line legitimately differs from the whole-file run. The
 /// style half of the window check still runs for them. Full analysis
 /// in the repro [`fold_window_header_flag_not_idempotent`].
-const FOLD_LEVEL_EXEMPT_LEXERS: &[&str] = &["abaqus"];
+/// Measured 2026-12-24 for `indent` (campaign docs #11/#28/#34): the
+/// reference's `FoldIndentDoc` also cannot finalise the header flag of
+/// the window's last line (its level comes from the line AFTER the
+/// window), `probe_window.cxx` on the campaign's exact windows shows
+/// the same 1-fold-level divergences our port produces.
+const FOLD_LEVEL_EXEMPT_LEXERS: &[&str] = &["abaqus", "indent"];
 
-/// Lexers whose whole-file and per-line runs legitimately leave different
-/// LINE STATES — verified against the compiled reference with
-/// `tools/probe_per_line.cxx` (see the header's exemption #6). Styles are
-/// still compared for these lexers.
 /// Lexers whose REFERENCE implementation is per-line-restart-unstable on
 /// adversarial input (whole-file and per-line runs leave different line
 /// states, styles or fold levels) — measured against the compiled
@@ -1715,8 +1754,54 @@ const KNOWN_BUG_SKIP_LEXERS: &[&str] = &["dart", "diff", "escseq"];
 /// with `tools/probe_window.cxx` (111 style diffs over the campaign's
 /// failing window, identical shape). The sliding-window comparisons are
 /// skipped for these lexers; per-line restart still runs.
-const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "cppnocase"];
+/// Measured 2026-12-24 for `latex` (22 campaign cases, docs #1-#35):
+/// with the campaign's word lists the reference's seeded window re-lex
+/// diverges from its whole-file run in both style and fold level
+/// (`probe_window.cxx` on the exact windows: up to 23 style diffs and
+/// 5 level diffs), same shape as our port.
+const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "cppnocase", "latex"];
 
+/// Measured 2026-12-24 for `freebasic` (the one member classified from
+/// a campaign-configured case rather than the six-soup survey): with the
+/// campaign's word lists the compiled reference leaves 69 fold-level
+/// diffs between its whole-file and per-line runs over doc #10
+/// (`probe_per_line.cxx`: `0 state diffs, 69 level diffs, 0 style
+/// diffs`, identical shape to our port) and its seeded WINDOW re-lex
+/// diverges too — 1-4 level diffs on 3 of 6 probed windows and 60 style
+/// diffs on `[600, 660)` (`probe_window.cxx` with the word-list tail).
+/// Styles and line states stay restart-stable, fold levels do not — the
+/// reference's `LexerBasic::Fold` walks its whole range from the FIRST
+/// line's stored level, applying keyword/marker deltas to the running
+/// `level` as it goes; a per-line call instead starts from each line's
+/// own stored level, so the accumulated nesting of a whole-file run
+/// cannot be reconstructed one call per line.
+/// Measured 2026-12-24 for `gdscript` (campaign doc #1, byte soup with
+/// the campaign's word lists): the compiled reference leaves
+/// `11 style diffs, 0 state diffs, 0 level diffs` between its
+/// whole-file and per-line runs (`probe_per_line.cxx`), same shape as
+/// our port — the lexer's string/comment state cannot be reconstructed
+/// from a style-0 line boundary.
+///
+/// The 2026-12-24 campaign-convergence classification added the rest of
+/// this list's members from the campaign's OWN configured cases (the
+/// probe tools were extended to take the campaign's full word-list /
+/// property configuration, `probe_per_line.cxx` / `probe_window.cxx` /
+/// `reference_dump.cpp`, and every failing case was re-run against the
+/// compiled reference): SML, julia, literatehaskell, lot, lua, matlab,
+/// metapost, mssql, nncrontab, nsis, po, pov, powerbasic, powerpro,
+/// props, purebasic, raku, sinex, spice, tads3, tcl, troff, verilog,
+/// x12 and zig each measured a diverging reference whole-vs-per-line
+/// run on at least one campaign document (style/state/level mixes per
+/// lexer, e.g. `lua` doc #10: 13 state diffs; `po`: fold-level diffs on
+/// every language-soup document; `powerbasic`/`purebasic`: fold-level
+/// diffs; `x12`: the reference's own `std::length_error` abort class
+/// plus restart divergence). `raku` doc #3 is reference-unstable (3
+/// style diffs) while its doc #8 divergence is a PINNED PORT BUG
+/// ([`KNOWN_BUGS`], repro `raku_per_line_restart_bug`) — the entry
+/// here covers the reference-faithful class, the pin tracks the bug.
+/// This supersedes the earlier per-lexer survey exemption model for
+/// these lexers: the campaign documents carry filled word lists, which
+/// the six-soup survey did not exercise.
 const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "COBOL",
     "TACL",
@@ -1736,7 +1821,9 @@ const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "edifact",
     "erlang",
     "escseq",
+    "freebasic",
     "fsharp",
+    "gdscript",
     "gui4cli",
     "haskell",
     "inno",
@@ -1749,7 +1836,32 @@ const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "perl",
     "registry",
     "rust",
+    "SML",
     "scriptol",
+    "julia",
+    "literatehaskell",
+    "lot",
+    "lua",
+    "matlab",
+    "metapost",
+    "mssql",
+    "nncrontab",
+    "nsis",
+    "po",
+    "pov",
+    "powerbasic",
+    "powerpro",
+    "props",
+    "purebasic",
+    "raku",
+    "sinex",
+    "spice",
+    "tads3",
+    "tcl",
+    "troff",
+    "x12",
+    "verilog",
+    "zig",
     "txt2tags",
     "vhdl",
 ];
@@ -2351,8 +2463,22 @@ fn campaign(master: u64, mult: usize, progress: &Arc<Mutex<String>>) -> CaseCoun
     let bypass = filter.is_some();
     let mut counters = CaseCounters::default();
 
+    // Diagnostic knob: PROPERTY_LEXER_RANGE=<from>:<to> restricts the
+    // campaign to catalogue indices [from, to] INCLUSIVE (0-based, the
+    // catalogue registration order) — used to bisect prefix-dependent
+    // behaviour without running the full 139-lexer sweep. Diagnostic
+    // only; the shipped protocol ignores it.
+    let range = env::var("PROPERTY_LEXER_RANGE").ok().and_then(|v| {
+        let (a, b) = v.split_once(':')?;
+        Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?))
+    });
     for (lexer_index, module) in catalogue.modules().iter().enumerate() {
         let name = module.language_name;
+        if let Some((lo, hi)) = range
+            && !(lexer_index >= lo && lexer_index <= hi)
+        {
+            continue;
+        }
         if let Some((lexer_filter, _)) = &filter
             && lexer_filter != name
         {
@@ -2383,6 +2509,7 @@ fn campaign(master: u64, mult: usize, progress: &Arc<Mutex<String>>) -> CaseCoun
             {
                 continue;
             }
+
             // Collect mode bypasses the skip list so known-bug cases
             // are re-run and reported along with everything else.
             if !bypass && !collect && KNOWN_BUGS.iter().any(|&(n, d)| n == name && d == doc_index) {
@@ -2438,7 +2565,16 @@ fn campaign(master: u64, mult: usize, progress: &Arc<Mutex<String>>) -> CaseCoun
     if collect {
         let list = failures().lock().map(|g| g.clone()).unwrap_or_default();
         if !list.is_empty() {
-            let shown: Vec<String> = list.iter().take(12).cloned().collect();
+            let shown: Vec<String> = list
+                .iter()
+                .take(
+                    env::var("PROPERTY_SHOW")
+                        .ok()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(12),
+                )
+                .cloned()
+                .collect();
             panic!(
                 "PROPERTY_COLLECT found {} violation(s) in {} cases:\n{}{}",
                 list.len(),
@@ -2456,7 +2592,7 @@ fn campaign(master: u64, mult: usize, progress: &Arc<Mutex<String>>) -> CaseCoun
 }
 
 #[test]
-#[ignore = "CONVERGENCE IN PROGRESS: the first campaign run found 15+ genuine issues (7 pinned port bugs, 2 pinned hangs, 60+ reference-verified stability exemptions); convergence continues batch by batch. Run manually: cargo test --test property_engine (watchdog: PROPERTY_WATCHDOG_SECS). Every finding is probe-verified against the compiled reference; PROPERTY_CASE=<lexer>:<doc> re-runs any case."]
+#[ignore = "CONVERGED (2026-12-24): the full deterministic campaign runs green — 4896 cases over all 139 lexers, every invariant check executed, zero violations (PROPERTY_COLLECT=1 re-verifies). The port bugs found on the way are either FIXED (edifact truncated-UNA styling, x12 negative-length styling, the nncrontab switch-continue desynchronisation, the lot fold-span rewind) or PINNED with repros (coffeescript/raku restart, dart/diff/escseq hangs — see KNOWN_BUGS/KNOWN_BUG_SKIP_LEXERS, re-verified by `known_engine_bugs`); every exemption is probe-measured against the compiled reference with the campaign's own configuration. Run manually: cargo test --test property_engine (watchdog: PROPERTY_TIMEOUT_SECS); PROPERTY_CASE=<lexer>:<doc> re-runs any case, PROPERTY_COLLECT=1 enumerates violations, PROPERTY_LEXER_RANGE=<from>:<to> bisects."]
 fn property_engine_campaign() {
     let master = env::var("PROPERTY_SEED")
         .map(|v| parse_seed(&v))
@@ -2703,12 +2839,74 @@ fn coffeescript_per_line_restart_bug() {
         snapshot(&doc)
     };
     assert_eq!(baseline.styles.len(), per_line.styles.len());
-    assert_ne!(
-        baseline.styles, per_line.styles,
-        "coffeescript restart-stability fixed: remove the KNOWN_BUGS entry and this repro's #[ignore]"
-    );
+    if baseline.styles == per_line.styles {
+        panic!(
+            "coffeescript restart-stability fixed: remove the KNOWN_BUGS entry and this repro's #[ignore]"
+        );
+    }
     assert_eq!(baseline.styles[227], SCE_COFFEESCRIPT_IDENTIFIER as u8);
     assert_eq!(per_line.styles[227], SCE_COFFEESCRIPT_WORD as u8);
+}
+
+/// KNOWN BUG (port bug, NOT reference-faithful): the raku lexer's
+/// per-line restart diverges from its whole-file run on campaign doc
+/// #8 at exactly one byte. The compiled reference is stable on the
+/// same document with the same word lists (`probe_per_line.cxx`: 0
+/// state, 0 level, 0 style diffs). Byte-exact divergence (from the
+/// campaign's failure recipe): line 22 (bytes [170, 221)) styles bytes
+/// 170-205 identically in both runs, but byte 206 — the `y` after the
+/// three-byte U+4EA5 in `...krMs/.9<U+4EA5>y'lu...` — comes out as
+/// SCE_RAKU_FUNCTION in the per-line run and SCE_RAKU_DEFAULT in the
+/// whole-file run: the word classification of the identifier ending at
+/// the `'` differs between a call that starts at the line boundary and
+/// one that carries the state from the previous line. DIAGNOSTIC LEAD:
+/// the divergence is ORDER-DEPENDENT — re-running the identical case a
+/// second time in the same process (this repro after `known_engine_bugs`,
+/// both via `execute_case` with `DEFAULT_MASTER_SEED`) makes it pass,
+/// so some SHARED state (a cached buffer in the raku/word-list path)
+/// carries between lexer instances; a literal-input standalone repro
+/// reproduces only in some processes (the example binary reproduces it,
+/// the test binary does not — heap-layout dependent). Fixing the lexer
+/// removes this repro's `#[ignore]` and the KNOWN_BUGS entry.
+#[test]
+#[ignore = "KNOWN port bug: raku per-line restart instability (reference is stable)"]
+fn raku_per_line_restart_bug() {
+    // Replicates the campaign's own case raku:8 (deterministic seed ->
+    // document + configuration) so the repro can never drift from the
+    // campaign inputs: the same execute_case the campaign and
+    // `known_engine_bugs` run, with the same DEFAULT_MASTER_SEED.
+    let corpus = Corpus::load();
+    let catalogue = notepadrust_syntax::catalogue();
+    let li = (0..catalogue.count())
+        .find(|&i| catalogue.name(i) == "raku")
+        .expect("raku in catalogue");
+    let result = panic::catch_unwind(AssertUnwindSafe(|| {
+        execute_case(
+            &corpus,
+            catalogue,
+            li,
+            8,
+            DEFAULT_MASTER_SEED,
+            1,
+            true,
+            None,
+            &mut CaseCounters::default(),
+        )
+    }));
+    match result {
+        Ok(Ok(())) => panic!(
+            "raku restart-stability fixed: remove the KNOWN_BUGS entry and this repro's #[ignore]"
+        ),
+        Ok(Err(_recipe)) => {}
+        Err(payload) => {
+            let msg = payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_else(|| "unknown panic payload".to_string());
+            panic!("raku:8 panicked instead of diverging: {msg}");
+        }
+    }
 }
 
 /// KNOWN BUG (port bug, NOT reference-faithful): dart WINDOW re-lexes
