@@ -10,7 +10,7 @@
 use std::env;
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets/icons/notepad.ico");
+    println!("cargo:rerun-if-changed=../../assets/icons/notepad.ico");
     println!("cargo:rerun-if-env-changed=NOTEPAD_BUILD_PRERELEASE");
     println!("cargo:rerun-if-env-changed=NOTEPAD_OFFICIAL_BUILD");
 
@@ -32,10 +32,21 @@ fn main() {
 
     let mut resource = winresource::WindowsResource::new();
     // rc.exe runs with the toolkit's working directory, so the icon
-    // reference must be absolute to resolve.
+    // reference must be absolute to resolve, and the resource compiler
+    // only understands Windows-style backslash separators. The icon
+    // lives with the workspace's shared assets, not inside the crate.
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("cargo sets the manifest dir");
-    let icon = std::path::Path::new(&manifest_dir).join("assets/icons/notepad.ico");
-    resource.set_icon(icon.to_str().expect("the icon path is valid UTF-8"));
+    let icon = std::path::Path::new(&manifest_dir)
+        .join("..")
+        .join("..")
+        .join("assets")
+        .join("icons")
+        .join("notepad.ico");
+    let icon = icon
+        .to_str()
+        .expect("the icon path is valid UTF-8")
+        .replace('/', "\\");
+    resource.set_icon(&icon);
     resource.set("FileDescription", "Notepad");
     resource.set("ProductName", "Notepad");
     resource.set("CompanyName", "notepadrust contributors");
