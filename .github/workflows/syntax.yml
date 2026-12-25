@@ -305,11 +305,11 @@ jobs:
 
       - name: C++ host round-trip
         run: |
-          arch_flags=""
+          arch_flags=()
           if [ "$RUST_TARGET" = "x86_64-apple-darwin" ]; then
-            arch_flags="-arch x86_64"
+            arch_flags=(-arch x86_64)
           fi
-          clang++ -std=c++17 -Wall -Wextra $arch_flags \
+          clang++ -std=c++17 -Wall -Wextra "${arch_flags[@]}" \
             crates/syntax/crates/syntax-cabi/host/host_roundtrip.cxx -o host_roundtrip
           dylib=""
           for candidate in "target/$RUST_TARGET/debug/libLexilla.dylib" "target/debug/libLexilla.dylib"; do
