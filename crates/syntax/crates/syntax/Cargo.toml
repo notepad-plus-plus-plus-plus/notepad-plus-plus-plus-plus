@@ -2,10 +2,10 @@
 name = "notepadrust-syntax"
 description = "Syntax: a standalone Rust lexical analysis and syntax-highlighting engine designed to work with Edit"
 license = "MIT OR Apache-2.0"
-version.workspace = true
-edition.workspace = true
-authors.workspace = true
-repository.workspace = true
+version = "0.13.0"
+edition = "2024"
+authors = ["notepadrust contributors"]
+repository = "https://github.com/notepadrust/notepadrust"
 
 [features]
 default = ["std"]
@@ -21,7 +21,7 @@ edit = ["std", "dep:notepadrust-edit"]
 extended = []
 
 [dependencies]
-notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "0643ed21af099c5ce5e5f5b3f3f0374ddad5c5d8", optional = true }
+notepadrust-edit = { path = "../../../edit/crates/edit", optional = true }
 
 [lints]
 workspace = true

@@ -1,9 +1,9 @@
 [package]
 name = "notepadrust-syntax-wasm"
-version.workspace = true
-edition.workspace = true
-authors.workspace = true
-repository.workspace = true
+version = "0.13.0"
+edition = "2024"
+authors = ["notepadrust contributors"]
+repository = "https://github.com/notepadrust/notepadrust"
 description = "Minimal WASM highlighting example: the no_std engine on wasm32-unknown-unknown, host-parity-verified"
 publish = false
 

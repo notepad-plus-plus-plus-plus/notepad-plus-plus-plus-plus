@@ -24,9 +24,9 @@ struct_excessive_bools = "allow"
 tempfile = "3"
 # The gateway tests script engine events and drain the pump's
 # sources; same pinned revision as the main dependency.
-notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "3751371d5af6eb4b6be7eb9c198e1ea620df7671" }
+notepadrust-edit = { path = "../edit/crates/edit" }
 
 [dependencies]
 # The Scintilla-shaped engine the sci gateway drives (design §5.4):
 # same pinned revision as the workspace's other consumers.
-notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "3751371d5af6eb4b6be7eb9c198e1ea620df7671" }
+notepadrust-edit = { path = "../edit/crates/edit" }

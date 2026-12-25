@@ -8,7 +8,25 @@ members = [
     "crates/search",
     "crates/settings",
     "crates/updater",
+    # Edit component (imported from notepadrust/Edit).
+    "crates/edit/crates/edit",
+    # Syntax component (imported from notepadrust/Syntax).
+    "crates/syntax/crates/syntax",
+    "crates/syntax/crates/syntax-cabi",
+    "crates/syntax/crates/syntax-wasm",
+    "crates/syntax/examples/rust-host",
+    # EncodeDetect component (imported from notepadrust/EncodeDetect).
+    "crates/encodedetect/crates/encode-detect",
+    "crates/encodedetect/crates/encode-detect-ffi",
+    "crates/encodedetect/crates/encode-detect-capi",
+    "crates/encodedetect/crates/uchardet-compat",
+    "crates/encodedetect/crates/encode-detect-encoding-rs",
 ]
+# Bare `cargo build`/`cargo test` build the application (the historical
+# default); the component crates above build with `--workspace` or `-p`.
+# Keeping the app as the only default member also keeps the EncodeDetect
+# zero-runtime-dependency invariant: the encoding_rs bridge is a member
+# but never enters a default build, exactly as in its own repository.
 default-members = ["crates/app"]
 
 [workspace.package]
@@ -25,4 +43,12 @@ unsafe_code = "forbid"
 # while keeping the target directory tractable.
 [profile.dev]
 debug = "line-tables-only"
+
+# Thin LTO is the release profile the Syntax and EncodeDetect components
+# shipped with in their own repositories; their committed performance and
+# accuracy gates (head-to-head, bake-off) are calibrated against it.
+# Cargo profiles are workspace-root scoped, so this also applies to the
+# application's release builds.
+[profile.release]
+lto = "thin"
 

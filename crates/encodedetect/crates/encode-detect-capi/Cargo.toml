@@ -1,11 +1,11 @@
 [package]
 name = "encode-detect-capi"
 description = "Primary native C library of EncodeDetect (libtextdetect.so / textdetect.dll): the textdetect_* C API plus the uchardet_* compatibility symbols over the same engine"
-version.workspace = true
-edition.workspace = true
+version = "1.0.0"
+edition = "2024"
 license = "MIT OR Apache-2.0"
-authors.workspace = true
-repository.workspace = true
+authors = ["notepadrust contributors"]
+repository = "https://github.com/notepadrust/notepadrust"
 readme = "../../README.md"
 keywords = ["ffi", "encoding", "charsets", "encodedetect", "cdylib"]
 categories = ["text-processing", "external-ffi-bindings"]

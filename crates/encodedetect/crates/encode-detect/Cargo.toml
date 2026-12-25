@@ -1,8 +1,8 @@
 [package]
 name = "encode-detect"
 description = "EncodeDetect: character encoding detection for byte streams: Unicode, CJK multibyte, legacy single-byte and escape encodings, with per-candidate confidence"
-version.workspace = true
-edition.workspace = true
+version = "1.0.0"
+edition = "2024"
 # Verified: builds and passes all tests with 1.88.0 (let-chains are used);
 # 1.85.0 does not compile them.
 rust-version = "1.88"
@@ -10,8 +10,8 @@ rust-version = "1.88"
 # src/data/ are MPL-1.1 (elected from the upstream Mozilla
 # tri-license; see THIRD-PARTY-NOTICES.md).
 license = "(MIT OR Apache-2.0) AND MPL-1.1"
-authors.workspace = true
-repository.workspace = true
+authors = ["notepadrust contributors"]
+repository = "https://github.com/notepadrust/notepadrust"
 readme = "../../README.md"
 keywords = ["encoding", "charset", "detection", "unicode", "encodedetect"]
 categories = ["text-processing", "encoding", "parser-implementations"]

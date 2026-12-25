@@ -1,9 +1,9 @@
 [package]
 name = "notepadrust-edit"
-version.workspace = true
-edition.workspace = true
-authors.workspace = true
-repository.workspace = true
+version = "0.2.0"
+edition = "2024"
+authors = ["notepadrust contributors"]
+repository = "https://github.com/notepadrust/notepadrust"
 rust-version = "1.85"
 description = "Edit: an independent, embeddable Rust text-editing engine (document model, undo, selections, markers, folding, styling, search, message interface)"
 license = "MIT OR Apache-2.0"

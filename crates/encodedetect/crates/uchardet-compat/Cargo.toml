@@ -1,11 +1,11 @@
 [package]
 name = "uchardet-compat"
 description = "Drop-in uchardet-compatible native library (libuchardet.so.0 / uchardet.dll) exporting exactly upstream uchardet's twelve public symbols, powered by the EncodeDetect engine"
-version.workspace = true
-edition.workspace = true
+version = "1.0.0"
+edition = "2024"
 license = "MIT OR Apache-2.0"
-authors.workspace = true
-repository.workspace = true
+authors = ["notepadrust contributors"]
+repository = "https://github.com/notepadrust/notepadrust"
 readme = "../../README.md"
 keywords = ["uchardet", "encoding", "ffi", "cdylib", "charsets"]
 categories = ["text-processing", "external-ffi-bindings"]

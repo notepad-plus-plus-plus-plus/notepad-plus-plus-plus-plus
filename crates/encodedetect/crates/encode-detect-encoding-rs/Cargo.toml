@@ -1,11 +1,11 @@
 [package]
 name = "encode-detect-encoding-rs"
 description = "Optional EncodeDetect bridge to encoding_rs: detected encodings convert to encoding_rs::Encoding, and decoding delegates to encoding_rs — detection stays ours, conversion stays theirs"
-version.workspace = true
-edition.workspace = true
+version = "1.0.0"
+edition = "2024"
 license = "MIT OR Apache-2.0"
-authors.workspace = true
-repository.workspace = true
+authors = ["notepadrust contributors"]
+repository = "https://github.com/notepadrust/notepadrust"
 readme = "../../README.md"
 keywords = ["encoding", "charset", "detection", "encoding_rs", "encodedetect"]
 categories = ["text-processing", "encoding"]
