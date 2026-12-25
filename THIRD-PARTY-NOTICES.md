@@ -23,6 +23,7 @@ whole.
 | Charset-difference byte sets (factual data) | `crates/encode-detect/src/modern.rs` (tie-break byte sets only) | factual data, permissive sources — see §5 |
 | TLD→region and region-profile data (factual data + first-party editorial) | `crates/encode-detect/src/hints.rs` (the `TLD_REGIONS` table and region profiles only) | factual data, permissive sources — see §6 |
 | First-party generated models + their corpus samples | `crates/encode-detect/src/data/new_models/**`, `tools/corpus-src/**`, the Phase-4 corpus files in `tests/corpus/**` | derived statistics MIT OR Apache-2.0; source text CC-BY-SA 4.0 — see §7 |
+| `encoding_rs` (runtime dependency of the optional bridge crate) | `crates/encode-detect-encoding-rs/Cargo.toml` (pinned `=0.8.44`, registry) | Apache-2.0 OR MIT, Mozilla — see §9 |
 
 The Mozilla Public License 1.1 text is in
 [LICENSE-MPL-1.1](LICENSE-MPL-1.1).
@@ -213,6 +214,34 @@ EncodeDetect artifact:
 
 The roadmap §11 invariant holds: comparison harnesses are dev-time
 tooling, never engine dependencies.
+
+### 9. The optional `encoding_rs` bridge dependency
+
+The Phase-8 interop bridge crate
+(`crates/encode-detect-encoding-rs`, roadmap §9) is the one place a
+carried runtime dependency exists: `encoding_rs` 0.8.44 (by Mozilla,
+Apache-2.0 OR MIT), the Rust implementation of the WHATWG Encoding
+Standard, pinned exactly (`"=0.8.44"`) in the bridge's manifest and
+reviewed against that version's published source.
+
+The isolation guarantees:
+
+* The bridge is a workspace member but **not** a default member —
+  the engine, the FFI crates and every default workspace build link
+  no third-party code; `encoding_rs` is pulled in only when the
+  bridge crate is named explicitly or the full `--workspace` is
+  built.
+* No `encoding_rs` code is copied into this repository; the crate is
+  consumed as a registry dependency. The behavioural reference for
+  the mapping is the WHATWG Encoding Standard itself (label tables,
+  decoder algorithms) — factual specification data.
+* The published C ABI artifacts (`libtextdetect`, `libuchardet`, the
+  CLI) do not depend on the bridge: no binary distribution links
+  `encoding_rs`.
+* `encoding_rs` carries its own licence and notice headers (WHATWG
+  label data under its own terms inside that crate); users of the
+  bridge crate are responsible for that crate's terms, as with any
+  Rust dependency.
 
 ## About the engine
 

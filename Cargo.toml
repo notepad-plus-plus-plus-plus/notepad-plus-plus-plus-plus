@@ -5,6 +5,7 @@ members = [
     "crates/encode-detect-ffi",
     "crates/encode-detect-capi",
     "crates/uchardet-compat",
+    "crates/encode-detect-encoding-rs",
 ]
 default-members = [
     "crates/encode-detect",
@@ -19,8 +20,14 @@ default-members = [
 # both are excluded from the workspace.
 exclude = ["examples/rust", "examples/alloc-bench", "examples/wasm"]
 
+# The encoding_rs bridge is a workspace member but NOT a default member
+# (Phase 8 of the mastery roadmap): default builds (`cargo build` at the
+# root) never link encoding_rs — the engine's zero-runtime-dependency
+# invariant is untouched; the bridge builds only when explicitly named
+# (`cargo build -p encode-detect-encoding-rs`) or via --workspace.
+
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 authors = ["notepadrust contributors"]
 repository = "https://github.com/notepadrust/EncodeDetect"

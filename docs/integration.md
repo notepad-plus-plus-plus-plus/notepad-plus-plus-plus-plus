@@ -185,6 +185,54 @@ encode-detect = { git = "https://github.com/notepadrust/EncodeDetect", rev = "<r
 Standalone example project: [`examples/rust`](../examples/rust) —
 shows how an external crate depends on `encode-detect`.
 
+## From Rust, decoding through the `encoding_rs` bridge
+
+Detection is EncodeDetect's; conversion can be somebody else's. The
+optional `encode-detect-encoding-rs` crate (a workspace member but
+**not** a default member — it links a reviewed, pinned
+`encoding_rs` 0.8.44 dependency and never touches the engine's
+zero-dependency core) maps the typed answers onto the WHATWG
+encodings and delegates the actual byte-to-text conversion to
+`encoding_rs`'s decoders:
+
+```toml
+# default workspace builds link no third-party code; the bridge is
+# pulled in only when you name it:
+encode-detect-encoding-rs = { git = "https://github.com/notepadrust/EncodeDetect", rev = "<commit>" }
+```
+
+```rust
+use encode_detect::detect_encoding;
+use encode_detect_encoding_rs::{decode, EncodingRsExt};
+
+let detected = detect_encoding(bytes).expect("the engine always answers");
+
+// The typed answer converts to the WHATWG world — `Some` for the
+// shared subset, explicit `None` for the extras the WHATWG Encoding
+// Standard does not define (EUC-TW, Johab, VISCII, the IBM DOS code
+// pages, Georgian, endianness-unspecified UTF-16/32, ...):
+let whatwg = detected.to_encoding_rs();
+assert_eq!(whatwg.map(|e| e.name()), Some("windows-1251"));
+
+// Or go straight to decoded text — the WHATWG `decode` semantics
+// (a BOM overrides the detection, malformed input becomes U+FFFD
+// and sets the returned flag):
+let (text, actual, had_errors) = decode(detected, bytes).unwrap();
+```
+
+The reverse direction — an `encoding_rs` encoding (from a header,
+another detector, a label lookup) back to the engine's registry —
+is `from_encoding_rs`, feeding the engine's own APIs (hint allow and
+deny lists, for example). The full workflow — file bytes → `detect()`
+→ typed `Encoding` → bridge → decode → display — runs as a committed
+example: `examples/decode-file.rs` in the crate
+(`cargo run -p encode-detect-encoding-rs --example decode-file -- <file>`).
+
+The bridge itself builds `no_std` (over `core` + `alloc`, like the
+engine; `encoding_rs` is `no_std` with its default `alloc` feature)
+and cross-compiles to `wasm32-unknown-unknown`; CI runs its tests in
+both configurations on both operating systems.
+
 ## Rust without std (`no_std`, embedded)
 
 The engine builds with `default-features = false` as a `#![no_std]`

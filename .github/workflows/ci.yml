@@ -47,11 +47,17 @@ jobs:
       - name: Tests (no_std configuration)
         run: cargo test -p encode-detect --no-default-features --all-targets
 
+      - name: Tests (bridge no_std configuration)
+        run: cargo test -p encode-detect-encoding-rs --no-default-features --all-targets
+
       - name: wasm32 build (no_std cross-compile proof)
         if: runner.os == 'Linux'
         run: |
           rustup target add wasm32-unknown-unknown
           cargo build -p encode-detect --no-default-features --release --target wasm32-unknown-unknown
+          # The optional encoding_rs bridge cross-compiles to wasm32 as
+          # well (no_std + encoding_rs's own no_std build):
+          cargo build -p encode-detect-encoding-rs --no-default-features --release --target wasm32-unknown-unknown
 
       - name: Release build
         run: cargo build --workspace --release

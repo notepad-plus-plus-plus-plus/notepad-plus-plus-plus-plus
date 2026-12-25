@@ -12,11 +12,16 @@ trap 'rm -rf "$WORK"' EXIT
 # Expose them in the cargo target dir so rpath-linked test binaries
 # resolve to OUR libraries — CI runners may have an older system
 # libuchardet that would otherwise satisfy the soname first.
-if [ ! -e target/release/libtextdetect.so.0 ]; then
-    ln -s libtextdetect.so target/release/libtextdetect.so.0
+# `ln -sfn` is idempotent and replaces stale (possibly dangling)
+# links left in a locally reused target dir by a previous run; the
+# guard skips when the cdylib itself is missing so the failure
+# surfaces at the link step with its clear "cannot find -ltextdetect"
+# (build the release libraries first — the abi.yml workflow does).
+if [ -e target/release/libtextdetect.so ]; then
+    ln -sfn libtextdetect.so target/release/libtextdetect.so.0
 fi
-if [ ! -e target/release/libuchardet.so.0 ]; then
-    ln -s libuchardet.so target/release/libuchardet.so.0
+if [ -e target/release/libuchardet.so ]; then
+    ln -sfn libuchardet.so target/release/libuchardet.so.0
 fi
 
 echo "== Primary C consumer (gcc, textdetect_* API) =="

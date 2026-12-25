@@ -294,7 +294,7 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable (role).
 | --- | --- | --- | --- | --- |
 | Implementation language | Rust | C++ | Rust | Rust |
 | Memory safety of hot paths | `#![forbid(unsafe_code)]` engine; unsafe confined to audited FFI | C++ (4 fixed overflow/leak bugs in history) | `core::arch` SSE2 `unsafe` intrinsics in hot path | `unsafe` around intrinsics/decoders, audited |
-| Runtime deps (engine/detector) | 0 | (libc++ link) | encoding_rs, memchr, cfg-if (+ optional rayon, arrayvec) | cfg-if, simdutf8, multiversion, … |
+| Runtime deps (engine/detector) | 0 for the engine; the optional Phase-8 bridge adds pinned encoding_rs (non-default member) | (libc++ link) | encoding_rs, memchr, cfg-if (+ optional rayon, arrayvec) | cfg-if, simdutf8, multiversion, … |
 | Single-byte encodings | 35 | 35 | ~19 | (registry ~20, no detection) |
 | Multi-byte CJK | 7 (SJIS, EUC-JP, GB18030, UHC, BIG5, EUC-TW, Johab) | 7 | 5 (GBK, EUC-JP, EUC-KR, Shift_JIS, Big5) | (registry) |
 | Escape encodings | 4 + HZ (ISO-2022-JP/-CN/-KR, HZ-GB-2312) | same | ISO-2022-JP only, opt-in | (registry: ISO-2022-JP only) |
@@ -377,7 +377,15 @@ in Modern mode.
    (modern fast path).
 7. **std-only engine**; no WASM/embedded story. → Phase 7.
    → landed 0.9.0.
-8. **No encoding_rs interop bridge**. → Phase 8.
+8. ~~**No encoding_rs interop bridge**~~ → **closed by Phase 8
+   (v0.10.0)**: `crates/encode-detect-encoding-rs`, an optional
+   non-default workspace member, converts the typed answers to the
+   WHATWG encodings (`Some` for the shared subset, explicit `None` for
+   the engine's extras), decodes through a reviewed, pinned
+   `encoding_rs` 0.8.44 (the WHATWG `decode` semantics), and maps
+   their encodings back to the registry — with a committed example,
+   doctests, and the dependency review in
+   `THIRD-PARTY-NOTICES.md` §9.
 9. ~~**Provenance-limited model pipeline** — tables are ports of upstream
    generated data (MPL-1.1, noticed); we have no first-party generator to
    produce new, licence-clean models.~~ → **closed by Phase 4 (v0.5.0)**:
@@ -466,7 +474,7 @@ impl Encoding {
   iconv aliases of our extra encodings (EUC-TW, Johab, VISCII, Georgian,
   IBM code pages — gathered from public charset registries, recorded).
 - No dependency on `encoding_rs` — the bridge is a separate optional crate
-  (Phase 8).
+  (Phase 8; landed 0.10.0).
 
 ### 8.3 The hint system (Phase 3)
 
@@ -497,9 +505,14 @@ crates/encode-detect-capi           libtextdetect: textdetect_* v1 ABI
                                     seven `textdetect2_*` exports, ids
                                     + one-shot + lookups)
 crates/uchardet-compat              libuchardet drop-in (frozen, as today)
-crates/encode-detect-encoding-rs    OPTIONAL bridge crate (Phase 8):
-                                    Encoding ↔ encoding_rs::Encoding +
-                                    decode_with(detected, bytes) helper
+crates/encode-detect-encoding-rs    OPTIONAL bridge crate (Phase 8,
+                                    landed 0.10.0: a non-default
+                                    workspace member — Encoding ↔
+                                    encoding_rs::Encoding via
+                                    `EncodingRsExt`/`to_encoding_rs`/
+                                    `from_encoding_rs` + the `decode`/
+                                    `decode_with` delegation to
+                                    reviewed, pinned encoding_rs)
 tools/detect-bench                  bake-off harness (Phase 5; dev-only
                                     deps allowed: chardetng + the
                                     upstream uchardet oracle already
@@ -648,7 +661,26 @@ both native pipelines, the SONAME policy decided (stays `.so.0` while
 purely additive), and `docs/compatibility.md`/`docs/integration.md`
 documenting the full contract. The compat answer set is untouched —
 the differential ABI oracle re-run IDENTICAL and the bake-off
-baseline green. Phases 8–9 remain ahead.
+baseline green. **Phase 8 landed in the 0.10.0 change: the interop
+bridge** — `crates/encode-detect-encoding-rs`, a workspace member
+but not a default one, so default builds link no third-party code
+and the engine's zero-dependency invariant is untouched. The typed
+answers convert to the WHATWG encodings (`EncodingRsExt::to_encoding_rs`
+and the free function — `Some` for the shared
+subset, explicit `None` for the extras: EUC-TW, Johab, VISCII, the
+IBM DOS pages, Georgian, endianness-unspecified UTF-16/32, the
+legacy escape suites), `decode`/`decode_with` delegate conversion
+to reviewed, pinned `encoding_rs` =0.8.44 (WHATWG semantics: BOM
+sniffing wins, malformed input becomes U+FFFD with the returned
+flag), and `from_encoding_rs` maps their encodings back to the
+registry's canonical owners. The conversion match is exhaustively
+pinned to the registry (no wildcard — a registry change is a
+compile error in the bridge), the reverse table is verified against
+`encoding_rs`'s own label data, the roadmap's example workflow runs
+as a committed example (`examples/decode-file.rs` in the crate) and
+doctests, the bridge itself builds `no_std` and cross-compiles to
+`wasm32-unknown-unknown`, and CI runs its tests in both
+configurations on both OSes. Phase 9 remains ahead.
 
 ### Phase 0 — hygiene and baselines (immediate; landed 2026-12)
 
@@ -727,13 +759,13 @@ baseline green. Phases 8–9 remain ahead.
 | C ABI v2 | Additive `textdetect2_*` symbols: typed IDs, mode/hints, one-shot batch API; versioned in `symbols.txt`, ABI tests extended (`c-tests/`), SONAME policy documented; existing 24 symbols untouched |
 | Consumer docs | `docs/integration.md` updated for no_std, WASM and ABI v2 consumers |
 
-### Phase 8 — the interop bridge (closes #8)
+### Phase 8 — the interop bridge (closes #8; landed 2026-12-25, v0.10.0)
 
 | Task | Detail |
 | --- | --- |
-| `crates/encode-detect-encoding-rs` | Optional crate (not a workspace default member): `impl From<Encoding> for &'static encoding_rs::Encoding` (total for the shared subset; explicit `None` for our extras), plus a `decode(detection, bytes)` convenience that delegates conversion to encoding_rs — detection stays ours, conversion stays theirs |
-| Dependency review | The bridge depends on `encoding_rs` by name/version, reviewed and pinned; it is opt-in and isolated so the engine invariants are untouched |
-| Example workflow | file bytes → `detect()` → typed `Encoding` → bridge → decode → display; committed example + doctest |
+| `crates/encode-detect-encoding-rs` | Optional crate (not a workspace default member): `impl From<Encoding> for &'static encoding_rs::Encoding` (total for the shared subset; explicit `None` for our extras), plus a `decode(detection, bytes)` convenience that delegates conversion to encoding_rs — detection stays ours, conversion stays theirs. Landed as the `EncodingRsExt` extension trait (`to_encoding_rs`/`decode_with`) plus the free functions `to_encoding_rs`/`decode` — the literal `From` impl is barred by coherence (a foreign trait with a trait-object return type is not expressible from this crate); the mapping itself is exactly the specified one |
+| Dependency review | The bridge depends on `encoding_rs` by name/version, reviewed and pinned; it is opt-in and isolated so the engine invariants are untouched. Landed: `encoding_rs = "=0.8.44"`, a non-default workspace member — default builds link no third-party code; review recorded in `THIRD-PARTY-NOTICES.md` §9 |
+| Example workflow | file bytes → `detect()` → typed `Encoding` → bridge → decode → display; committed example + doctest. Landed: `examples/decode-file.rs` in the crate plus four doctests; CI runs the bridge's tests (std and no_std, both OSes) and the wasm32 cross-compile |
 
 ### Phase 9 — release discipline: EncodeDetect 1.0
 

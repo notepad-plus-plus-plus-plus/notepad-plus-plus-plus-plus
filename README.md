@@ -89,6 +89,16 @@ any input, and the same bytes always produce the same answer.
   (`textdetect2_*`: stable integer encoding ids, one-shot batch
   detection with Modern-mode flags, name/label lookups) for what v1
   cannot express without breaking it.
+- **Optional `encoding_rs` bridge.** Detection stays ours; conversion
+  can be theirs: the `encode-detect-encoding-rs` crate (a workspace
+  member but not a default one — the engine's zero-dependency core is
+  untouched, and default builds link no third-party code) converts
+  the typed answers to the WHATWG encodings (`Some` for the shared
+  subset, explicit `None` for the extras), decodes through a
+  reviewed, pinned `encoding_rs` 0.8.44 (`decode` with the WHATWG
+  BOM/error semantics), and maps their encodings back to the
+  registry (`from_encoding_rs`) — `no_std` and wasm32-ready like the
+  engine (see [docs/integration.md](docs/integration.md)).
 
 ## Rust
 

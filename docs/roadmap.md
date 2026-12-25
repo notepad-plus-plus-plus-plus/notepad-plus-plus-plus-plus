@@ -247,6 +247,28 @@ answer, pinned in `tests/modern.rs`). The honest residuals:
   native pipelines, and the full contract documented in
   `docs/compatibility.md` + `docs/integration.md`. Compat untouched:
   differential oracle IDENTICAL, bake-off baseline green.
+- ~~Phase 8 of the strategic roadmap (the encoding_rs interop
+  bridge)~~ — **done (2026-12-25, v0.10.0)**:
+  `crates/encode-detect-encoding-rs`, an optional non-default
+  workspace member (default builds link no third-party code; the
+  engine's zero-dependency invariant untouched). The typed answers
+  convert to the WHATWG encodings — `Some` for the shared subset,
+  explicit `None` for the engine's extras (EUC-TW, Johab, VISCII,
+  the IBM DOS pages, Georgian, endianness-unspecified UTF-16/32, the
+  legacy escape suites) — via the `EncodingRsExt` extension trait and
+  the `to_encoding_rs` free function (the roadmap's literal
+  `impl From<Encoding> for &'static encoding_rs::Encoding` is barred
+  by coherence — a foreign trait with a trait-object return type —
+  so the total conversion ships as those); `decode`/`decode_with`
+  delegate conversion to reviewed, pinned `encoding_rs` =0.8.44
+  (WHATWG semantics), and `from_encoding_rs` maps their encodings
+  back to the registry's canonical owners. The mapping is
+  exhaustively pinned to the registry (no wildcard), the example
+  workflow is a committed example + doctests, the bridge builds
+  `no_std` and wasm32, CI covers both configurations, and the
+  dependency review is recorded in `THIRD-PARTY-NOTICES.md` §9.
+  The engine, FFI crates and C ABI are untouched: differential
+  oracle IDENTICAL, bake-off baseline green.
 - More language models / encodings as independently generated data
   (the data-table pipeline is generator-driven; new tables must come
   with provenance and licence review) — the Phase-4 set is done; the

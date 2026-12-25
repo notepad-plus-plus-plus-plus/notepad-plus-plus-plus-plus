@@ -5,6 +5,78 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 project is pre-1.0, so minor-version bumps may carry breaking Rust API
 changes (the C ABI never breaks additively-see below).
 
+## [0.10.0] — 2026-12-25
+
+Phase 8 of the mastery roadmap
+([`docs/roadmap-strongest.md`](docs/roadmap-strongest.md)): **the
+`encoding_rs` interop bridge** — detection stays ours, conversion
+stays theirs.
+
+### Added
+
+- **`crates/encode-detect-encoding-rs`** — the optional bridge crate,
+  a workspace member but **not** a default member: default workspace
+  builds link zero third-party code, and the engine's
+  zero-runtime-dependency invariant is untouched (the roadmap §8
+  invariant holds). It links one reviewed, pinned dependency:
+  `encoding_rs = "=0.8.44"` (Apache-2.0 OR MIT, Mozilla — the Rust
+  implementation of the WHATWG Encoding Standard; dependency review
+  recorded in `THIRD-PARTY-NOTICES.md` §9).
+- **The total conversion** — the typed `Encoding` answers mapped onto the WHATWG encodings: `Some` for the whole
+  shared subset, explicit `None` for the engine's extras (EUC-TW,
+  Johab, VISCII, the IBM DOS code pages, Georgian,
+  endianness-unspecified UTF-16/32, the legacy escape suites —
+  encodings the WHATWG standard does not define). Shipped as the
+  `EncodingRsExt` extension trait (`to_encoding_rs()`,
+  `decode_with()`) plus the `to_encoding_rs` free function: the
+  roadmap sketch's literal `impl From<Encoding> for &'static
+  encoding_rs::Encoding` is barred by coherence (a foreign trait
+  with a trait-object return type) — the mapping itself is exactly
+  the specified one. The WHATWG label-table decisions are encoded
+  and doctested: `ISO-8859-1` → `windows-1252`, `ISO-8859-9` →
+  `windows-1254`, `ISO-8859-11`/`TIS-620` → `windows-874`,
+  `UHC` → `EUC-KR`, ASCII → `UTF-8` (lossless strict superset).
+  The match is exhaustive over the registry with no wildcard — a
+  registry extension is a compile error in the bridge, the same
+  pin the FFI id-space suites apply.
+- **`decode(encoding, bytes)`** — the conversion delegation:
+  the WHATWG `decode` semantics with a byte-order mark overriding
+  the detection, malformed input becoming U+FFFD, and the returned
+  `had_errors` flag reporting it. `None` exactly for the extras.
+- **`from_encoding_rs(&'static encoding_rs::Encoding)`** — the
+  reverse direction: their encodings (label lookups, other
+  detectors, headers) mapped back to the registry's canonical
+  owners, so they can feed the engine's own APIs (hint allow/deny
+  lists). Documented repertoire collapses: `windows-1252` →
+  `Windows1252` (not the `ISO-8859-1` alias), `windows-874` →
+  `Windows874`, `windows-1254` → `Iso8859_9`, `GBK` →
+  `Gb18030`, `ISO-8859-8-I` → `Windows1255` (logical Hebrew).
+- **The example workflow, committed**: `examples/decode-file.rs` in
+  the crate — file bytes → `detect_encoding()` → typed `Encoding` →
+  bridge → decode → display (`cargo run -p
+  encode-detect-encoding-rs --example decode-file -- <file>`), plus
+  the crate's doctests.
+- **CI proof**: the bridge's tests run in the default and
+  no-default-features configurations on both operating systems, and
+  it cross-compiles to `wasm32-unknown-unknown` alongside the engine
+  (the bridge is `no_std` over `core` + `alloc`; `encoding_rs` is
+  `no_std` with its default `alloc` feature).
+- Consumer documentation: the bridge section in
+  [`docs/integration.md`](docs/integration.md), the README feature
+  bullet, and the dependency review in
+  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) §9.
+
+### Unchanged (verified)
+
+The engine, the FFI crates and the published C ABI are untouched by
+this change: the differential ABI oracle re-run IDENTICAL (synthetic
+6,141 / samples 33,957 / corpus 375,931 lines), the bake-off
+baseline check green (compat answers identical, the published
+modern-mode numbers hold), and the whole existing test matrix passes
+(231 default + 183 full-breadth + 181 no_std engine tests + 19
+doctests, plus the bridge's 8 tests + 4 doctests). All crates bump to
+0.10.0 with their cross-crate pins.
+
 ## [0.9.0] — 2026-12-25
 
 Phase 7 of the mastery roadmap
