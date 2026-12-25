@@ -42,6 +42,15 @@ use gpui_kit::{
 // pinned in Cargo.toml to the one the gpui stack resolves to.
 use sum_tree::Bias;
 
+// The Git integration: the engine-side plumbing lives in the git module,
+// the render half in git_ui; both are impl blocks on this shell.
+mod git;
+mod git_ui;
+use git::{
+    GitCloneDialog, GitCommitDialog, GitPanel, GitRefresh, GitStageActiveFile, GitStageAll,
+    GitUnstageActiveFile, GitUnstageAll, ToggleGitPanel,
+};
+
 use npp_core::{
     ColumnValue, DecimalSeparator, Detection, Document, DocumentStats, Encoding, EngineDocument,
     IndentUnit, LineEnding, LineEndingCensus, SortMode, SortOptions, SortOrder, ToolError,
@@ -1363,6 +1372,26 @@ fn build_menus(state: &MenuBarState) -> Vec<gpui_kit::Menu> {
             },
         },
         Menu {
+            // The Git menu: the panel, the repository-level staging
+            // directions, and the commit/clone dialogs. Every entry
+            // works through the same background operations the panel's
+            // buttons run.
+            name: "Git".into(),
+            disabled: false,
+            items: vec![
+                MenuItem::action("Show Git Panel", ToggleGitPanel),
+                MenuItem::action("Refresh", GitRefresh),
+                MenuItem::separator(),
+                MenuItem::action("Stage Active File", GitStageActiveFile),
+                MenuItem::action("Unstage Active File", GitUnstageActiveFile),
+                MenuItem::action("Stage All", GitStageAll),
+                MenuItem::action("Unstage All", GitUnstageAll),
+                MenuItem::separator(),
+                MenuItem::action("Commit…", GitCommitDialog),
+                MenuItem::action("Clone Repository…", GitCloneDialog),
+            ],
+        },
+        Menu {
             name: "Settings".into(),
             disabled: false,
             items: vec![
@@ -1512,6 +1541,7 @@ pub const SHELL_SHORTCUTS: &[ShortcutEntry] = &[
     shortcut!("ctrl--", ZoomOut, "Zoom Out"),
     shortcut!("ctrl-0", ZoomReset, "Zoom Reset"),
     shortcut!("f11", ToggleFullScreen, "Toggle Full Screen"),
+    shortcut!("ctrl-alt-g", ToggleGitPanel, "Show Git Panel"),
     shortcut!("f12", TogglePostIt, "Post-it Mode"),
     shortcut!(
         "ctrl-shift-r",
@@ -2176,6 +2206,45 @@ const CENSUS_INLINE_LIMIT: usize = 200_000;
 /// before running on a background thread. Short enough to feel
 /// immediate, long enough that a burst of edits computes once.
 const STATS_FLUSH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(400);
+/// The Git status refresh's debounce: watcher events, saves, and
+/// staging bursts collapse into one refresh per window.
+const GIT_REFRESH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
+/// The gutter indicators' flush debounce: one background diff round per
+/// pause in edits.
+const GIT_GUTTER_FLUSH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(500);
+/// How long a refresh runs before the panel shows its loading
+/// indicator — shorter refreshes never flash one.
+const GIT_INDICATOR_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// The gutter indicator colors: additions green, replacements amber —
+/// the same hues diff views conventionally use, at the bookmark marks'
+/// alpha.
+const GIT_ADDED_COLOR: Hsla = Hsla {
+    h: 0.33,
+    s: 0.72,
+    l: 0.45,
+    a: 0.9,
+};
+const GIT_MODIFIED_COLOR: Hsla = Hsla {
+    h: 0.11,
+    s: 0.9,
+    l: 0.52,
+    a: 0.9,
+};
+
+/// The diff view's line colors: added green, deleted red.
+const GIT_DIFF_ADD_TEXT: Hsla = Hsla {
+    h: 0.33,
+    s: 0.72,
+    l: 0.45,
+    a: 1.0,
+};
+const GIT_DIFF_DEL_TEXT: Hsla = Hsla {
+    h: 0.0,
+    s: 0.8,
+    l: 0.58,
+    a: 1.0,
+};
 
 /// The word-completion popup over the active tab, the reference's
 /// auto-completion list: the candidates collected for the typed prefix,
@@ -2605,6 +2674,9 @@ enum SidebarPanel {
     Documents,
     /// The active tab's bookmarked lines.
     Bookmarks,
+    /// The Git panel: repository status, staging, and the commit and
+    /// clone entry points.
+    Git,
 }
 
 impl SidebarPanel {
@@ -2614,14 +2686,16 @@ impl SidebarPanel {
             SidebarPanel::Explorer => "Explorer",
             SidebarPanel::Documents => "Documents",
             SidebarPanel::Bookmarks => "Bookmarks",
+            SidebarPanel::Git => "Git",
         }
     }
 
     /// Every panel, in sidebar order.
-    const ALL: [SidebarPanel; 3] = [
+    const ALL: [SidebarPanel; 4] = [
         SidebarPanel::Explorer,
         SidebarPanel::Documents,
         SidebarPanel::Bookmarks,
+        SidebarPanel::Git,
     ];
 }
 
@@ -2687,6 +2761,10 @@ struct DocumentTab {
     /// tells a backspace (caret at the removed range's end) from a delete
     /// (caret at its start) and a typed-over selection from a pure edit.
     macro_snapshot_selection: Range<usize>,
+    /// The Git change indicators in the gutter (added green, modified
+    /// amber), or `None` until the file's first Git flush. Regenerated
+    /// on save, on load, and on every Git status refresh.
+    git_decorations: Option<GutterDecorationCollection>,
 }
 
 impl DocumentTab {
@@ -2731,6 +2809,9 @@ impl DocumentTab {
         if let Some(handle) = &self.brace_decorations {
             handle.dispose(cx);
         }
+        if let Some(handle) = &self.git_decorations {
+            handle.dispose(cx);
+        }
         self.style_decorations = None;
         self.smart_decorations = None;
         self.smart_term = None;
@@ -2738,6 +2819,7 @@ impl DocumentTab {
         self.mark_decorations = None;
         self.brace_decorations = None;
         self.brace_pair = None;
+        self.git_decorations = None;
     }
 }
 
@@ -2944,6 +3026,11 @@ enum DialogKind {
     Update,
     /// The post-update release-notes presentation.
     WhatIsNew,
+    /// The Git panel's commit prompt: the staged files commit with the
+    /// message the input holds.
+    GitCommit,
+    /// The Git panel's clone prompt: URL and destination directory.
+    GitClone,
 }
 
 impl DialogKind {
@@ -2979,6 +3066,8 @@ impl DialogKind {
             DialogKind::ThemeGallery => "Theme Gallery",
             DialogKind::Update => "Update Notepad",
             DialogKind::WhatIsNew => "What's New in Notepad",
+            DialogKind::GitCommit => "Commit",
+            DialogKind::GitClone => "Clone Repository",
         }
     }
 
@@ -3014,6 +3103,8 @@ impl DialogKind {
             DialogKind::ThemeGallery => "Close",
             DialogKind::Update => "Close",
             DialogKind::WhatIsNew => "Close",
+            DialogKind::GitCommit => "Commit",
+            DialogKind::GitClone => "Clone",
         }
     }
 }
@@ -3328,6 +3419,29 @@ pub struct AppShell {
     /// the plugin ABI. The set inside never moves once attached: the
     /// window sinks hold its address.
     plugin_bridge: Option<PluginBridge>,
+    /// The Git panel: repository status, staging, the diff dock, and a
+    /// running clone. The engine operations live in the git module.
+    git: GitPanel,
+    /// The Git status refresh's generation counter: every refresh bumps
+    /// it, and a result applies only when its generation is still the
+    /// current one.
+    git_generation: u64,
+    /// Whether a Git status refresh is already scheduled (debounce
+    /// guard).
+    git_refresh_scheduled: bool,
+    /// Whether a Git gutter flush is already scheduled (debounce guard).
+    git_gutter_flush_scheduled: bool,
+    /// The file whose diff the bottom dock shows.
+    git_diff_selected: Option<PathBuf>,
+    /// The last Git error the diff generation hit, for the panel's
+    /// failure note.
+    git_last_error: Option<String>,
+    /// The commit dialog's message input.
+    git_commit_message: Entity<InputState>,
+    /// The clone dialog's URL input.
+    git_clone_url: Entity<InputState>,
+    /// The clone dialog's destination input.
+    git_clone_dest: Entity<InputState>,
 }
 
 impl AppShell {
@@ -3349,6 +3463,11 @@ impl AppShell {
             tabs.push(Self::build_tab(document, &preferences, window, cx));
         }
 
+        let git_commit_message =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Commit message"));
+        let git_clone_url = cx.new(|cx| InputState::new(window, cx).placeholder("Repository URL"));
+        let git_clone_dest =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Destination directory"));
         let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("File path"));
         let shortcut_filter_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter commands or keys"));
@@ -3513,6 +3632,15 @@ impl AppShell {
             sidebar_visible: false,
             sidebar_panel: SidebarPanel::Explorer,
             plugin_bridge: None,
+            git: GitPanel::default(),
+            git_generation: 0,
+            git_refresh_scheduled: false,
+            git_gutter_flush_scheduled: false,
+            git_diff_selected: None,
+            git_last_error: None,
+            git_commit_message: git_commit_message.clone(),
+            git_clone_url: git_clone_url.clone(),
+            git_clone_dest: git_clone_dest.clone(),
         };
         window.set_rem_size(px(BASE_REM * zoom_level));
 
@@ -3892,6 +4020,7 @@ impl AppShell {
             brace_pair: None,
             macro_snapshot_rope,
             macro_snapshot_selection,
+            git_decorations: None,
         }
     }
 
@@ -4249,6 +4378,7 @@ impl AppShell {
                         brace_pair: None,
                         macro_snapshot_rope: Rope::from_str(""),
                         macro_snapshot_selection: 0..0,
+                        git_decorations: None,
                     })
                 };
                 let opened = OpenedDocument {
@@ -4967,6 +5097,7 @@ impl AppShell {
                     SidebarPanel::Explorer => "sidebar-chip-explorer",
                     SidebarPanel::Documents => "sidebar-chip-documents",
                     SidebarPanel::Bookmarks => "sidebar-chip-bookmarks",
+                    SidebarPanel::Git => "sidebar-chip-git",
                 })
                 .px(px(8.))
                 .py(px(2.))
@@ -5002,6 +5133,7 @@ impl AppShell {
             SidebarPanel::Explorer => self.sidebar_explorer_body(cx),
             SidebarPanel::Documents => self.sidebar_documents_body(cx),
             SidebarPanel::Bookmarks => self.sidebar_bookmarks_body(cx),
+            SidebarPanel::Git => self.git_panel_body(cx),
         };
         Some(
             div()
@@ -5829,6 +5961,9 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let path = event.path().to_path_buf();
+        // The Git panel tracks repository-adjacent changes too; the
+        // refresh debounce coalesces any burst into one refresh.
+        self.git_handle_file_event(&path, cx);
         let index = self.tabs.iter().position(|tab| {
             tab.document
                 .as_ref()
@@ -8233,6 +8368,9 @@ impl AppShell {
                     selected,
                 });
                 self.tabs[index].modified = false;
+                // The saved content is what Git will diff against; the
+                // gutter indicators re-derive on the flush debounce.
+                self.mark_git_gutters_dirty(cx);
                 if was_untitled {
                     let language = language_for_path(path);
                     if let Some(language) = language {
@@ -11973,6 +12111,8 @@ impl AppShell {
             DialogKind::DocumentSwitcher => {
                 self.switcher_confirm(window, cx);
             }
+            DialogKind::GitCommit => self.git_commit(window, cx),
+            DialogKind::GitClone => self.git_start_clone(window, cx),
             DialogKind::Open => {
                 let raw = self.path_input.read(cx).value().trim().to_string();
                 if !raw.is_empty() {
@@ -12583,6 +12723,11 @@ impl AppShell {
         if let Some(language) = tab.language() {
             right = right.child(language.label().to_string());
         }
+        // The Git branch segment: the repository in scope's branch,
+        // when the Git panel has one to report.
+        if let Some(branch) = self.git_status_branch(cx) {
+            right = right.child(branch);
+        }
         // The update indicator: the current version while nothing is
         // happening, the progress while downloading, and an
         // actionable "Install x.y.z" once a verified package waits.
@@ -12859,6 +13004,7 @@ impl AppShell {
                     SidebarPanel::Explorer => IconName::Folder,
                     SidebarPanel::Documents => IconName::FileText,
                     SidebarPanel::Bookmarks => IconName::Bookmark,
+                    SidebarPanel::Git => IconName::Save,
                 };
                 Button::new(format!("rail-{candidate:?}"))
                     .ghost()
@@ -13417,6 +13563,8 @@ impl AppShell {
                 .into_any_element()
         };
         match self.dialog {
+            Some(DialogKind::GitCommit) => self.git_dialog_fields(cx),
+            Some(DialogKind::GitClone) => self.git_dialog_fields(cx),
             Some(DialogKind::ThemeGallery) => {
                 // The card grid: the three built-in modes plus the
                 // embedded named schemes, each card a miniature of the
@@ -14784,6 +14932,10 @@ impl Render for AppShell {
             bottom.extend(self.find_results_panel(cx));
             bottom.extend(self.document_find_results_panel(cx));
             bottom.extend(self.replace_results_panel(cx));
+            // The Git dock: the selected file's diff with its per-hunk
+            // actions, then the clone progress card while one runs.
+            bottom.extend(self.git_diff_panel(cx));
+            bottom.extend(self.git_clone_panel(cx));
             Chrome {
                 top: vec![
                     self.menu_bar().into_any_element(),
@@ -15142,6 +15294,32 @@ impl Render for AppShell {
             .on_action(cx.listener(|this, _: &ToggleFullScreen, window, cx| {
                 this.toggle_full_screen(window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &ToggleGitPanel, window, cx| {
+                    this.toggle_git_panel(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &GitRefresh, _, cx| this.schedule_git_refresh(cx)))
+            .on_action(cx.listener(|this, _: &GitStageActiveFile, window, cx| {
+                this.git_stage_active_file(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GitUnstageActiveFile, window, cx| {
+                this.git_unstage_active_file(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GitCommitDialog, _, cx| {
+                this.dialog = Some(DialogKind::GitCommit);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &GitCloneDialog, _, cx| {
+                this.dialog = Some(DialogKind::GitClone);
+                cx.notify();
+            }))
+            .on_action(
+                cx.listener(|this, _: &GitStageAll, window, cx| this.git_stage_all(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &GitUnstageAll, window, cx| this.git_unstage_all(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &TogglePostIt, _, cx| this.toggle_post_it(cx)))
             .on_action(cx.listener(|this, _: &WordCompletion, window, cx| {
                 // The command path never auto-inserts: Ctrl+Space

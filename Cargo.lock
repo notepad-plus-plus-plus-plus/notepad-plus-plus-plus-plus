@@ -4572,6 +4572,7 @@ dependencies = [
  "gpui_sum_tree",
  "npp-core",
  "npp-function-list",
+ "npp-git",
  "npp-plugin-bridge",
  "npp-search",
  "npp-settings",
