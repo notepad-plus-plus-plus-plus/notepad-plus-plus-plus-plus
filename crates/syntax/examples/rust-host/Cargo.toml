@@ -9,7 +9,7 @@ description = "Runnable embedding example for NotepadRust's lexical engine: a Do
 publish = false
 
 [dependencies]
-notepadrust-syntax = { path = "../../crates/syntax" }
+notepadrust-syntax = { path = "../.." }
 
 [[bin]]
 name = "rust_host_example"

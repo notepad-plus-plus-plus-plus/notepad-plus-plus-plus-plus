@@ -180,7 +180,7 @@ with a pinned revision:
 
 ```toml
 # Inside the NotepadRust workspace (how the application consumes it):
-encode-detect = { path = "../encodedetect/crates/encode-detect" }
+encode-detect = { path = "../encodedetect" }
 ```
 
 Standalone example project: [`examples/rust`](../examples/rust) —
@@ -199,7 +199,7 @@ encodings and delegates the actual byte-to-text conversion to
 ```toml
 # default workspace builds link no third-party code; the bridge is
 # pulled in only when you name it:
-encode-detect-encoding-rs = { path = "../encodedetect/crates/encode-detect-encoding-rs" }
+encode-detect-encoding-rs = { path = "../encodedetect-encoding-rs" }
 ```
 
 ```rust
@@ -244,7 +244,7 @@ and Modern mode, every model), without the std-only conveniences
 
 ```toml
 [dependencies]
-encode-detect = { path = "../encodedetect/crates/encode-detect", default-features = false }
+encode-detect = { path = "../encodedetect", default-features = false }
 ```
 
 The `alloc` use is confined to the lazily boxed fixed-capacity

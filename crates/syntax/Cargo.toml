@@ -1,0 +1,36 @@
+[package]
+name = "notepadrust-syntax"
+description = "The lexical-analysis and syntax-highlighting engine of the NotepadRust application, lexer-library compatible and driven by the editing engine through its edit adapter"
+license.workspace = true
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[features]
+default = ["std"]
+# The std conveniences the host-facing harness and the Edit adapter need
+# (the engine proper is `no_std` + `alloc` without it).
+std = []
+# Drive the Syntax lexers through Edit's `LexerInstance` contract
+# (`Editor::set_lexer`). Adds the one-way notepadrust-edit dependency.
+edit = ["std", "dep:notepadrust-edit"]
+# First-party lexers beyond the reference catalogue (roadmap Phase 5).
+# The default build keeps the exact reference catalogue; the feature
+# only widens the Rust API surface (the C ABI catalogue stays frozen).
+extended = []
+
+[dependencies]
+notepadrust-edit = { path = "../edit", optional = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[bench]]
+name = "lexing"
+harness = false

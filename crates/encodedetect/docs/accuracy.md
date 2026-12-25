@@ -24,7 +24,7 @@ acceptable-answer set. Composition:
 
 | class | files | origin |
 | --- | --- | --- |
-| the labelled corpus | 172 | `crates/encode-detect/tests/corpus/**` (Wikipedia text, CC-BY-SA 4.0; provenance in `tests/CORPUS-PROVENANCE.md`) |
+| the labelled corpus | 172 | `tests/corpus/**` (Wikipedia text, CC-BY-SA 4.0; provenance in `tests/CORPUS-PROVENANCE.md`) |
 | size-bucket truncations | 265 | 64 B / 512 B / 4 KiB cuts of every corpus file, at the largest prefix boundary that stays well-formed in the file's own encoding (code-point boundaries for UTF-8, unit boundaries for UTF-16/32, tracked ASCII-mode boundaries for the escape family, ASCII boundaries for the multi-byte family) |
 | markup wrappers | 24 | six corpus texts (koi8-r, windows-1252, ISO-8859-7, ISO-8859-9, EUC-JP, Big5) wrapped in authored HTML/XML/markdown/plain-text markup that contains **no encoding declaration** |
 | authored | 13 | mixed-script UTF-8 documents, the two classic mojibake artefacts, and adversarial inputs (empty, all-NUL, bare BOMs, one accented byte, truncated UTF-8, C1-heavy mac-roman) |

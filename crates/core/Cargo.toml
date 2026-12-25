@@ -8,12 +8,11 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# First-party engines, workspace-local since the consolidation: Edit,
-# Syntax, and EncodeDetect live in this repository and resolve through
-# path dependencies (crates/edit, crates/syntax, crates/encodedetect).
-notepadrust-edit = { path = "../edit/crates/edit" }
-notepadrust-syntax = { path = "../syntax/crates/syntax", features = ["edit"] }
-encode-detect = { path = "../encodedetect/crates/encode-detect" }
+# First-party engines: Edit, Syntax, and EncodeDetect live in this
+# repository and resolve through path dependencies.
+notepadrust-edit = { path = "../edit" }
+notepadrust-syntax = { path = "../syntax", features = ["edit"] }
+encode-detect = { path = "../encodedetect" }
 # Text tools: standard-alphabet Base64 with padding, percent (URL) encoding,
 # and the MD5/SHA family of message digests.
 base64 = "0.22"

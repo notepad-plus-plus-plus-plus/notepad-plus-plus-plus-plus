@@ -4,7 +4,7 @@
 Freezes the ground truth the accuracy bake-off scores against:
 
 * every labelled corpus file under
-  `crates/encode-detect/tests/corpus/**` (labels mirror
+  `tests/corpus/**` (labels mirror
   `tests/accuracy.rs`; licence per tests/CORPUS-PROVENANCE.md), and
 * every generated sample under `tools/detect-bench/samples/**`
   (metadata from SAMPLES.json written by make-samples.py),
@@ -58,7 +58,7 @@ def main():
             accepts = ["utf-8"]
         entries.append({
             "id": rel,
-            "path": f"crates/encode-detect/tests/corpus/{rel}",
+            "path": f"tests/corpus/{rel}",
             "sha256": hashlib.sha256(data).hexdigest(),
             "bytes": len(data),
             "bucket": bucket_of(len(data)),

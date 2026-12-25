@@ -9,7 +9,7 @@ publish = false
 # the encode-detect package forbids it everywhere.
 
 [dependencies]
-encode-detect = { path = "../../crates/encode-detect" }
+encode-detect = { path = "../.." }
 
 [profile.release]
 lto = "thin"

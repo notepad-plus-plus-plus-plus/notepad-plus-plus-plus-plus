@@ -1,0 +1,33 @@
+[package]
+name = "encode-detect-ffi"
+description = "The audited unsafe C-ABI layer of NotepadRust's encoding engine (handle management, string interning, panic containment); wrapped by the encode-detect-capi and uchardet-compat cdylib crates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../encodedetect/README.md"
+# This crate intentionally contains the only `unsafe` code in the
+# workspace (besides the thin cdylib wrapper crates): the audited C ABI
+# boundary. The detection engine (`encode-detect`) keeps
+# `#![forbid(unsafe_code)]`.
+
+[lib]
+# A plain rlib: the exported `#[no_mangle]` symbols are declared by the
+# wrapper crates `encode-detect-capi` (libtextdetect) and
+# `uchardet-compat` (libuchardet), which link this implementation.
+name = "encode_detect_ffi"
+crate-type = ["rlib"]
+
+[lints.rust]
+# Does NOT inherit the workspace table: the workspace forbids `unsafe`
+# for the engine; this crate is the deliberate, minimal FFI boundary.
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+encode-detect = { path = "../encodedetect" }

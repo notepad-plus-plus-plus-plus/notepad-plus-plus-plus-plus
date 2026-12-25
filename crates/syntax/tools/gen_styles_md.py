@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Regenerate docs/styles.md — the per-lexer style catalogue, generated
-from the lexer metadata suite outputs (crates/syntax/tests/metadata/
+from the lexer metadata suite outputs (tests/metadata/
 lexerMetadata.txt and lexerMetadata-firstparty.txt, themselves byte-compared
 against the engine in tests/metadata.rs — the shipped LexicalClass arrays,
 word-list descriptions and property surfaces).
@@ -18,8 +18,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-META = ROOT / "crates/syntax/tests/metadata/lexerMetadata.txt"
-META_FP = ROOT / "crates/syntax/tests/metadata/lexerMetadata-firstparty.txt"
+META = ROOT / "tests/metadata/lexerMetadata.txt"
+META_FP = ROOT / "tests/metadata/lexerMetadata-firstparty.txt"
 CATALOGUE_TOOL = ROOT / "tools/regen_catalogue.py"
 OUT = ROOT / "docs/styles.md"
 
@@ -71,7 +71,7 @@ def render(lexers, consts, firstparty):
         "",
         "Generated from the shipped `LexicalClass` arrays, word-list",
         "descriptions and property surfaces — the byte-compared metadata",
-        "suite outputs (`crates/syntax/tests/metadata/lexerMetadata*.txt`,",
+        "suite outputs (`tests/metadata/lexerMetadata*.txt`,",
         "verified against the engine in `tests/metadata.rs`). The same",
         "idea as the reference's `LexicalStyles.iface`, but generated,",
         "tagged and per-lexer. **Never edit by hand**: regenerate with",

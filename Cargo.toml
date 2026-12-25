@@ -9,18 +9,18 @@ members = [
     "crates/settings",
     "crates/updater",
     # The editing engine subsystem.
-    "crates/edit/crates/edit",
+    "crates/edit",
     # The lexical-analysis engine subsystem and its compatibility targets.
-    "crates/syntax/crates/syntax",
-    "crates/syntax/crates/syntax-cabi",
-    "crates/syntax/crates/syntax-wasm",
+    "crates/syntax",
+    "crates/syntax-cabi",
+    "crates/syntax-wasm",
     "crates/syntax/examples/rust-host",
     # The encoding-detection engine subsystem and its compatibility targets.
-    "crates/encodedetect/crates/encode-detect",
-    "crates/encodedetect/crates/encode-detect-ffi",
-    "crates/encodedetect/crates/encode-detect-capi",
-    "crates/encodedetect/crates/uchardet-compat",
-    "crates/encodedetect/crates/encode-detect-encoding-rs",
+    "crates/encodedetect",
+    "crates/encodedetect-ffi",
+    "crates/encodedetect-capi",
+    "crates/uchardet-compat",
+    "crates/encodedetect-encoding-rs",
 ]
 # Bare `cargo build`/`cargo test` build the application; the engine
 # subsystems above build with `--workspace` or `-p`. Keeping the app as

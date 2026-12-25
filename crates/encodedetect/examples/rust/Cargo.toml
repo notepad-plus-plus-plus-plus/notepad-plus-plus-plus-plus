@@ -7,4 +7,4 @@ publish = false
 # An external Rust consumer uses the safe `encode-detect` crate directly —
 # no C ABI involved.
 [dependencies]
-encode-detect = { path = "../../crates/encode-detect" }
+encode-detect = { path = "../.." }

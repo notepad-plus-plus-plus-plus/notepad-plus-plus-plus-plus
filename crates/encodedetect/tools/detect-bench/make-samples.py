@@ -424,7 +424,7 @@ def main():
         f.write("| class | files | origin & licence |\n| --- | --- | --- |\n")
         n = sum(1 for m in meta.values() if m["origin"].startswith("trunc"))
         f.write(f"| buckets | {n} | derived by safe truncation from "
-                "`crates/encode-detect/tests/corpus/**` (Wikipedia text, "
+                "`tests/corpus/**` (Wikipedia text, "
                 "CC-BY-SA 4.0, per tests/CORPUS-PROVENANCE.md) |\n")
         n = sum(1 for m in meta.values() if m["origin"].startswith("wrapped"))
         f.write(f"| wrappers | {n} | derived: corpus text (CC-BY-SA 4.0) "

@@ -14,4 +14,4 @@ publish = false
 # top-3 answers with per-file timings. Depends on the engine itself and
 # nothing else.
 [dependencies]
-encode-detect = { path = "../../../crates/encode-detect" }
+encode-detect = { path = "../../.." }

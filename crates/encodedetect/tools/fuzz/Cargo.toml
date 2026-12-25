@@ -14,7 +14,7 @@ publish = false
 [workspace]
 
 [dependencies]
-encode-detect = { path = "../../crates/encode-detect" }
+encode-detect = { path = "../.." }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -158,7 +158,7 @@ answer, pinned in `tests/modern.rs`). The honest residuals:
 - ~~`io::Read` adapter for streaming detection~~ — **done (2026-12)**:
   `detect_reader` (one-shot over any `Read`) and the `DetectingReader`
   adapter (detect the bytes read through it) landed in
-  `crates/encode-detect/src/stream.rs`; Rust-side only, the C ABI is
+  `src/stream.rs`; Rust-side only, the C ABI is
   unchanged.
 - ~~Hints and policy (Phase 3 of the strategic roadmap: region/TLD
   priors, allow/deny encoding sets, UTF-8 and ISO-2022-JP policies)~~ —
@@ -297,7 +297,7 @@ answer, pinned in `tests/modern.rs`). The honest residuals:
 strategic roadmap)
 
 Every `std::` / allocation surface in the engine crate
-(`crates/encode-detect/src`), with the planned replacement. The core
+(`src`), with the planned replacement. The core
 detection modules (`sm.rs`, `chardist.rs`, `jpcntx.rs`,
 `lang_detect.rs`, `latin1.rs`, `data/`) and all `Debug`/`PartialEq`
 derives are already `core`-compatible (`mem::take` and

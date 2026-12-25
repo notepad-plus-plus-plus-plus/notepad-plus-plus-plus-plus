@@ -26,11 +26,19 @@ on:
     branches: [develop, main]
     paths:
       - 'crates/encodedetect/**'
+      - 'crates/encodedetect-ffi/**'
+      - 'crates/encodedetect-capi/**'
+      - 'crates/uchardet-compat/**'
+      - 'crates/encodedetect-encoding-rs/**'
       - '.github/workflows/encodedetect-abi.yml'
   pull_request:
     branches: [develop]
     paths:
       - 'crates/encodedetect/**'
+      - 'crates/encodedetect-ffi/**'
+      - 'crates/encodedetect-capi/**'
+      - 'crates/uchardet-compat/**'
+      - 'crates/encodedetect-encoding-rs/**'
       - '.github/workflows/encodedetect-abi.yml'
   workflow_dispatch:
 
@@ -77,7 +85,7 @@ jobs:
         run: |
           # Primary library: textdetect_* (12) + uchardet_* compat (12).
           nm -D --defined-only target/release/libtextdetect.so | awk '{print $NF}' | sort > /tmp/td_exported.txt
-          grep -v '^#' crates/encodedetect/crates/encode-detect-capi/symbols.txt | sed '/^$/d' | sort > /tmp/td_expected.txt
+          grep -v '^#' crates/encodedetect-capi/symbols.txt | sed '/^$/d' | sort > /tmp/td_expected.txt
           echo "libtextdetect.so exports:"
           cat /tmp/td_exported.txt
           diff /tmp/td_expected.txt /tmp/td_exported.txt
@@ -86,7 +94,7 @@ jobs:
             && echo "SONAME OK: libtextdetect.so.0"
           # Compatibility library: exactly upstream's twelve symbols.
           nm -D --defined-only target/release/libuchardet.so | awk '{print $NF}' | sort > /tmp/uc_exported.txt
-          grep -v '^#' crates/encodedetect/crates/uchardet-compat/symbols.txt | sed '/^$/d' | sort > /tmp/uc_expected.txt
+          grep -v '^#' crates/uchardet-compat/symbols.txt | sed '/^$/d' | sort > /tmp/uc_expected.txt
           echo "libuchardet.so exports:"
           cat /tmp/uc_exported.txt
           diff /tmp/uc_expected.txt /tmp/uc_exported.txt

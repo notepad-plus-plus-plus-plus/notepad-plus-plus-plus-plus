@@ -65,16 +65,16 @@ use encode_detect::{
 /// adversarial samples. Generators mutate these to stay near the
 /// interesting regions of the input space instead of pure noise.
 const SEEDS: &[&[u8]] = &[
-    include_bytes!("../../../crates/encode-detect/tests/corpus/ru/koi8-r.txt"),
-    include_bytes!("../../../crates/encode-detect/tests/corpus/ru/utf-8.txt"),
-    include_bytes!("../../../crates/encode-detect/tests/corpus/zh/big5.txt"),
-    include_bytes!("../../../crates/encode-detect/tests/corpus/ja/shift_jis.txt"),
-    include_bytes!("../../../crates/encode-detect/tests/corpus/ja/iso-2022-jp.txt"),
-    include_bytes!("../../../crates/encode-detect/tests/corpus/ja/euc-jp.txt"),
-    include_bytes!("../../../crates/encode-detect/tests/corpus/el/iso-8859-7.txt"),
-    include_bytes!("../../../crates/encode-detect/tests/corpus/th/windows-874.txt"),
-    include_bytes!("../../../crates/encode-detect/tests/corpus/de/windows-1252.txt"),
-    include_bytes!("../../../crates/encode-detect/tests/corpus/he/iso-8859-8.txt"),
+    include_bytes!("../../../tests/corpus/ru/koi8-r.txt"),
+    include_bytes!("../../../tests/corpus/ru/utf-8.txt"),
+    include_bytes!("../../../tests/corpus/zh/big5.txt"),
+    include_bytes!("../../../tests/corpus/ja/shift_jis.txt"),
+    include_bytes!("../../../tests/corpus/ja/iso-2022-jp.txt"),
+    include_bytes!("../../../tests/corpus/ja/euc-jp.txt"),
+    include_bytes!("../../../tests/corpus/el/iso-8859-7.txt"),
+    include_bytes!("../../../tests/corpus/th/windows-874.txt"),
+    include_bytes!("../../../tests/corpus/de/windows-1252.txt"),
+    include_bytes!("../../../tests/corpus/he/iso-8859-8.txt"),
     include_bytes!("../../../tools/detect-bench/samples/authored/mixed-ru-el-ko.bin"),
     include_bytes!("../../../tools/detect-bench/samples/authored/mojibake-utf8-as-1251.bin"),
 ];

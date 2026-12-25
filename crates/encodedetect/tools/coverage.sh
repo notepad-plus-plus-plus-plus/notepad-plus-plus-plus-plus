@@ -6,14 +6,14 @@
 #   rustup component add llvm-tools-preview
 #
 # Usage: bash tools/coverage.sh     (prints per-module and total line
-# coverage for crates/encode-detect/src; leaves cov.profdata/cov.lcov
+# coverage for the engine src; leaves cov.profdata/cov.lcov
 # for inspection)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TARGET_DIR="${CARGO_TARGET_DIR:-cov-target}"
 rm -rf "$TARGET_DIR"
-rm -f coverage-*.profraw cov.profdata cov.lcov crates/encode-detect/coverage-*.profraw
+rm -f coverage-*.profraw cov.profdata cov.lcov coverage-*.profraw
 
 # Absolute pattern: cargo runs test binaries with the package root as
 # CWD, so a relative LLVM_PROFILE_FILE would scatter the profraws.

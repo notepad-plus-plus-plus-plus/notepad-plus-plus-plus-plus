@@ -107,7 +107,7 @@ diff "$WORK/smp_textdetect.txt" "$WORK/smp_upstream.txt" \
     && echo "samples: IDENTICAL ($(wc -l < "$WORK/smp_textdetect.txt") lines)"
 
 echo "== Differential: corpus (all chunk schedules) =="
-FILES=$(find crates/encode-detect/tests/corpus -type f | LC_ALL=C sort)
+FILES=$(find tests/corpus -type f | LC_ALL=C sort)
 "$WORK/diff_textdetect" --files $FILES > "$WORK/corpus_textdetect.txt"
 "$WORK/diff_upstream" --files $FILES > "$WORK/corpus_upstream.txt"
 diff "$WORK/corpus_textdetect.txt" "$WORK/corpus_upstream.txt" \

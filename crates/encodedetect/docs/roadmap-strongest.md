@@ -78,16 +78,16 @@ the pinned revision) covers that behaviour.
 
 | uchardet file | EncodeDetect counterpart | Status |
 | --- | --- | --- |
-| `nsUniversalDetector.{h,cpp}` — orchestration: BOM shortcut, pure-ASCII/escape/high-byte classification, DataEnd decision | `crates/encode-detect/src/universal.rs` | Ported, bit-exact; plus structural optimization (word-wise ASCII scan, terminal high-byte state) verified bit-exact |
-| `nsCharSetProber.{h,cpp}` — prober base: `nsProbingState`, `FilterWithoutEnglishLetters` / `FilterWithEnglishLetters` | `crates/encode-detect/src/prober.rs` | Ported, bit-exact; the allocating filter variant kept for tests, a reusable-scratch variant added for the group |
-| `nsCodingStateMachine.h` — generic byte-class state machine | `crates/encode-detect/src/sm.rs` | Ported, bit-exact |
+| `nsUniversalDetector.{h,cpp}` — orchestration: BOM shortcut, pure-ASCII/escape/high-byte classification, DataEnd decision | `src/universal.rs` | Ported, bit-exact; plus structural optimization (word-wise ASCII scan, terminal high-byte state) verified bit-exact |
+| `nsCharSetProber.{h,cpp}` — prober base: `nsProbingState`, `FilterWithoutEnglishLetters` / `FilterWithEnglishLetters` | `src/prober.rs` | Ported, bit-exact; the allocating filter variant kept for tests, a reusable-scratch variant added for the group |
+| `nsCodingStateMachine.h` — generic byte-class state machine | `src/sm.rs` | Ported, bit-exact |
 | `nsPkgInt.h`, `nscore.h`, `prmem.h` — integer-punning macros, PR types, allocation shims | idiomatic Rust types; ownership | Not ported by design (no equivalent need; memory safety by construction) |
 
 ### 3.2 Multi-byte (CJK) detection
 
 | uchardet file | EncodeDetect counterpart | Status |
 | --- | --- | --- |
-| `nsMBCSGroupProber.{h,cpp}` — the 8-prober group with segment feeding, `keepNext` tail path, `CheckCandidates` | `crates/encode-detect/src/mbcs.rs` (`MbcsGroupProber`) | Ported, bit-exact; the upstream tail-path heap overflow is structurally prevented (pre-flush keeps the 1024-entry buffer bounded) with identical observable behaviour outside the overflow regime — documented in-module |
+| `nsMBCSGroupProber.{h,cpp}` — the 8-prober group with segment feeding, `keepNext` tail path, `CheckCandidates` | `src/mbcs.rs` (`MbcsGroupProber`) | Ported, bit-exact; the upstream tail-path heap overflow is structurally prevented (pre-flush keeps the 1024-entry buffer bounded) with identical observable behaviour outside the overflow regime — documented in-module |
 | `nsUTF8Prober.{h,cpp}` | `mbcs.rs` (`Utf8Prober`), incl. code-point decode | Ported, bit-exact |
 | `nsSJISProber`, `nsEUCJPProber`, `nsEUCKRProber`, `nsGB2312Prober`, `nsEUCTWProber`, `nsJohabProber` — six SM probers over `CharDistributionAnalysis` (± `JpCntx`) | `mbcs.rs` generic `SmProber` instantiated per encoding | Ported, bit-exact (one generic type replaces six near-identical classes) |
 | `nsBig5Prober.{h,cpp}` — the 2022 category-counter rewrite (`cec8817`), including its `0xA3` unreachable-graph quirk | `mbcs.rs` (`Big5Prober`) | Ported, bit-exact, quirks documented in-source |
@@ -97,7 +97,7 @@ the pinned revision) covers that behaviour.
 
 | uchardet file | EncodeDetect counterpart | Status |
 | --- | --- | --- |
-| `nsSBCSGroupProber.{h,cpp}` — 122-entry group (121 model probers + Hebrew final-letter prober) | `crates/encode-detect/src/sbcs.rs` (`SbcsGroupProber`, 122 entries) | Ported, bit-exact, upstream constructor order preserved |
+| `nsSBCSGroupProber.{h,cpp}` — 122-entry group (121 model probers + Hebrew final-letter prober) | `src/sbcs.rs` (`SbcsGroupProber`, 122 entries) | Ported, bit-exact, upstream constructor order preserved |
 | `nsSBCharSetProber.{h,cpp}` + `nsSBCharSetProber-generated.h` — the sequence-model prober | `sbcs.rs` (`SingleByteCharSetProber`) | Ported, bit-exact |
 | `nsHebrewProber.{h,cpp}` — logical/visual disambiguation via final letters | `sbcs.rs` (`HebrewProber`) | Ported, bit-exact |
 | `LangModels/Lang*Model.cpp` — 38 files: 120 single-byte sequence models over 35 charsets (per-language variants) + 38 Unicode language models | `src/data/lang_models/*.rs` — 38 files | Ported (numeric table port, MPL-1.1 noticed) |
@@ -106,21 +106,21 @@ the pinned revision) covers that behaviour.
 
 | uchardet file | EncodeDetect counterpart | Status |
 | --- | --- | --- |
-| `nsEscCharsetProber.{h,cpp}` + `nsEscSM.cpp` — HZ-GB-2312, ISO-2022-CN/-JP/-KR machines, reverse-order evaluation | `crates/encode-detect/src/esc.rs` + `src/data/sm.rs` | Ported, bit-exact |
-| `nsLatin1Prober.{h,cpp}` — disabled by upstream in `d6c5c26` ("do not test with nsLatin1Prober anymore") | `crates/encode-detect/src/latin1.rs` | Ported for completeness, disabled exactly like the reference (documented in `lib.rs`) |
-| `nsLanguageDetector.{h,cpp}` + `-generated.h` — 38-model Unicode language detection over decoded code points | `crates/encode-detect/src/lang_detect.rs` (`LanguageDetector`) | Ported, bit-exact, plus a codepoint-range fast reject |
+| `nsEscCharsetProber.{h,cpp}` + `nsEscSM.cpp` — HZ-GB-2312, ISO-2022-CN/-JP/-KR machines, reverse-order evaluation | `src/esc.rs` + `src/data/sm.rs` | Ported, bit-exact |
+| `nsLatin1Prober.{h,cpp}` — disabled by upstream in `d6c5c26` ("do not test with nsLatin1Prober anymore") | `src/latin1.rs` | Ported for completeness, disabled exactly like the reference (documented in `lib.rs`) |
+| `nsLanguageDetector.{h,cpp}` + `-generated.h` — 38-model Unicode language detection over decoded code points | `src/lang_detect.rs` (`LanguageDetector`) | Ported, bit-exact, plus a codepoint-range fast reject |
 | `nsCJKDetector.{h,cpp}` — Chinese/Japanese/Korean classification over code points | `lang_detect.rs` (`CjkDetector`) | Ported |
-| `CharDistribution.{h,cpp}` — frequency-ratio confidence per encoding; `Big5DistributionAnalysis` unused by the 2022 Big5 prober | `crates/encode-detect/src/chardist.rs` | Ported, bit-exact; the unused Big5 order function deliberately not ported (documented in-module) |
-| `JpCntx.{h,cpp}` + `JP2_CHAR_CONTEXT` — hiragana two-char context table | `crates/encode-detect/src/jpcntx.rs` + `src/data/jp_context.rs` | Ported, bit-exact |
+| `CharDistribution.{h,cpp}` — frequency-ratio confidence per encoding; `Big5DistributionAnalysis` unused by the 2022 Big5 prober | `src/chardist.rs` | Ported, bit-exact; the unused Big5 order function deliberately not ported (documented in-module) |
+| `JpCntx.{h,cpp}` + `JP2_CHAR_CONTEXT` — hiragana two-char context table | `src/jpcntx.rs` + `src/data/jp_context.rs` | Ported, bit-exact |
 
 ### 3.5 Data, tooling, tests, packaging
 
 | uchardet item | EncodeDetect counterpart | Status |
 | --- | --- | --- |
 | Frequency tables `JISFreq.tab`, `EUCKRFreq.tab`, `GB2312Freq.tab`, `EUCTWFreq.tab`, `JohabFreq.tab` | `src/data/freq.rs` | Ported (numeric port, MPL-1.1 noticed) |
-| `uchardet.{h,cpp}` — public C API (12 symbols), `HandleUniversalDetector` candidate collection, language weighting | `crates/encode-detect/src/lib.rs` (`Detector`, candidates, weights) + `crates/encode-detect-ffi` + `encode-detect-capi` + `uchardet-compat` | Ported and exceeded: Rust API, `textdetect_*` C API, and the drop-in `uchardet_*` compatibility library, all from one engine; parity verified at the ABI level |
+| `uchardet.{h,cpp}` — public C API (12 symbols), `HandleUniversalDetector` candidate collection, language weighting | `src/lib.rs` (`Detector`, candidates, weights) + `crates/encode-detect-ffi` + `encode-detect-capi` + `uchardet-compat` | Ported and exceeded: Rust API, `textdetect_*` C API, and the drop-in `uchardet_*` compatibility library, all from one engine; parity verified at the ABI level |
 | CLI `src/tools/uchardet.cpp` (`-l/--language`, default-language `06029ec`) | `src/bin/encode-detect.rs` | Equivalent plus extensions (`--verbose`, `--weight`, `--chunk-size`) |
-| `test/` — per-language corpus test (one file per encoding, ~60 files) | `crates/encode-detect/tests/corpus/` — 158 files across 41 languages + independent accuracy suite + incremental/property/regression suites | Exceeded (corpus is larger; provenance recorded in `tests/CORPUS-PROVENANCE.md`) |
+| `test/` — per-language corpus test (one file per encoding, ~60 files) | `tests/corpus/` — 158 files across 41 languages + independent accuracy suite + incremental/property/regression suites | Exceeded (corpus is larger; provenance recorded in `tests/CORPUS-PROVENANCE.md`) |
 | `script/` — `BuildLangModel.py`, `charsets/`, `langs/`, logs — the model-generation pipeline | `tools/gen-lang-model.py` + `tools/fetch-corpus.py` (committed, reproducible) | **Closed (Phase 4, v0.5.0)** — the first-party pipeline builds models from licence-clean Wikipedia text with recorded provenance; never reads or copies upstream generated matrices |
 | CMake/meson packaging | Cargo workspace + `CMakeLists.txt` + `cmake/` config/pc templates | Equivalent, CI-verified on Linux and Windows |
 | `AUTHORS`, `COPYING` | `THIRD-PARTY-NOTICES.md`, `LICENSE-MPL-1.1`, `LICENSE-MIT`, `LICENSE-APACHE` | Exceeded: full provenance record |
@@ -221,7 +221,7 @@ lines, `src/data.rs`, `src/tld.rs`).
 | Language identification (38 models + CJK) — chardetng reports encoding only | `lang_detect.rs` |
 | Language weighting and re-ranking | `lib.rs::weigh_language` |
 | C ABI and uchardet drop-in compatibility (chardetng is Rust-only) | `crates/encode-detect-capi`, `crates/uchardet-compat` |
-| Engine with zero dependencies (chardetng requires `encoding_rs` + `memchr` + `cfg-if`, optional `rayon`/`arrayvec`) | `crates/encode-detect/Cargo.toml` |
+| Engine with zero dependencies (chardetng requires `encoding_rs` + `memchr` + `cfg-if`, optional `rayon`/`arrayvec`) | `Cargo.toml` |
 | Memory-safety posture beyond its engine: our engine is `#![forbid(unsafe_code)]`; chardetng's hot paths use SSE2 intrinsics (`unsafe`) | `lib.rs` attr vs chardetng `src/lib.rs` imports |
 | Maintained forward (passively maintained upstream) | our CI, this roadmap |
 

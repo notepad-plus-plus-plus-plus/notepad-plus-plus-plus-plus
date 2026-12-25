@@ -8,7 +8,7 @@ bake-off, and the measurement harnesses.
 ## The first-party model pipeline (Phase 4 of the mastery roadmap)
 
 `fetch-corpus.py` → `corpus-src/` → `gen-lang-model.py` →
-`crates/encode-detect/src/data/new_models/`
+`src/data/new_models/`
 
 1. **`fetch-corpus.py`** collects licence-clean plain text per
    language from Wikipedia (Wikimedia `action=query` + `prop=extracts`
@@ -31,7 +31,7 @@ bake-off, and the measurement harnesses.
    separation matrix (every model scoring every other model's
    holdout) and writes `new_models/REPORT.json`.
    `--emit-corpus` also writes the labelled corpus samples under
-   `crates/encode-detect/tests/corpus/` (the cp874 sample is chosen
+   `tests/corpus/` (the cp874 sample is chosen
    to contain cp874-only bytes so the Thai charsets separate by
    rejection, not prober order).
 
@@ -41,7 +41,7 @@ rustfmt's); commit the changed `new_models/**`, `REPORT.json`, and
 corpus files together.
 
 Provenance and licence: see `THIRD-PARTY-NOTICES.md` §7 and
-`crates/encode-detect/src/data/README.md`. The rule from the
+`src/data/README.md`. The rule from the
 roadmap: never read or reproduce upstream generated matrices — the
 statistics are ours, the sources are licence-clean, and every table
 records how it was made.

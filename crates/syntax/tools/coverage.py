@@ -52,7 +52,7 @@ def main():
     # target/debug/build/notepadrust-syntax/<hash>/out/ — the engine is
     # statically linked into each test binary, which carries its
     # coverage map (the rlib itself has none)
-    outs = ROOT / "target/debug/build/notepadrust-syntax"
+    outs = ROOT.parent.parent / "target/debug/build/notepadrust-syntax"
     binaries = [
         out for out in outs.glob("*/out/*")
         if out.is_file() and out.suffix == "" and out.name != "libnotepadrust_syntax"
@@ -64,7 +64,7 @@ def main():
     report = subprocess.run(
         [LLVMCOV, "report", "--instr-profile", str(COV / "merged.profdata"),
          *[str(b) for b in binaries],
-         "--sources", str(ROOT / "crates/syntax/src")],
+         "--sources", str(ROOT / "src")],
         capture_output=True, text=True, check=True)
     lines = report.stdout.splitlines()
     print("\n".join(lines[-40:]))

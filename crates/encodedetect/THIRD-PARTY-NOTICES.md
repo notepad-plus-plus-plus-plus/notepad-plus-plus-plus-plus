@@ -4,7 +4,7 @@ EncodeDetect is an independent character encoding detection library.
 Its original code — the detection engine, the FFI layer, the CLI, the
 build system, the examples and this documentation — is licensed under
 your choice of **MIT** or **Apache-2.0**
-([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
+([LICENSE-MIT](../../LICENSE-MIT), [LICENSE-APACHE](../../LICENSE-APACHE)).
 
 A small, narrowly-scoped set of files in this repository originates
 from third-party sources and carries additional obligations. Those
@@ -16,13 +16,13 @@ whole.
 | Material | Files | License |
 | --- | --- | --- |
 | Original EncodeDetect code | everything except the rows below | MIT OR Apache-2.0 |
-| Detection data tables (numeric ports) | `crates/encode-detect/src/data/{sm,freq,jp_context,lang_models}` | MPL-1.1 |
+| Detection data tables (numeric ports) | `src/data/{sm,freq,jp_context,lang_models}` | MPL-1.1 |
 | Verbatim compatibility header | `include/uchardet.h` | Mozilla tri-license, upstream notice preserved in the file |
-| Test corpus (uchardet copies) | `crates/encode-detect/tests/corpus/**` (the 158 upstream files) | MPL-1.1 |
-| Encoding label data (factual data) | `crates/encode-detect/src/encoding.rs` (label tables only) | factual data, permissive sources — see §4 |
-| Charset-difference byte sets (factual data) | `crates/encode-detect/src/modern.rs` (tie-break byte sets only) | factual data, permissive sources — see §5 |
-| TLD→region and region-profile data (factual data + first-party editorial) | `crates/encode-detect/src/hints.rs` (the `TLD_REGIONS` table and region profiles only) | factual data, permissive sources — see §6 |
-| First-party generated models + their corpus samples | `crates/encode-detect/src/data/new_models/**`, `tools/corpus-src/**`, the Phase-4 corpus files in `tests/corpus/**` | derived statistics MIT OR Apache-2.0; source text CC-BY-SA 4.0 — see §7 |
+| Test corpus (uchardet copies) | `tests/corpus/**` (the 158 upstream files) | MPL-1.1 |
+| Encoding label data (factual data) | `src/encoding.rs` (label tables only) | factual data, permissive sources — see §4 |
+| Charset-difference byte sets (factual data) | `src/modern.rs` (tie-break byte sets only) | factual data, permissive sources — see §5 |
+| TLD→region and region-profile data (factual data + first-party editorial) | `src/hints.rs` (the `TLD_REGIONS` table and region profiles only) | factual data, permissive sources — see §6 |
+| First-party generated models + their corpus samples | `src/data/new_models/**`, `tools/corpus-src/**`, the Phase-4 corpus files in `tests/corpus/**` | derived statistics MIT OR Apache-2.0; source text CC-BY-SA 4.0 — see §7 |
 | `encoding_rs` (runtime dependency of the optional bridge crate) | `crates/encode-detect-encoding-rs/Cargo.toml` (pinned `=0.8.44`, registry) | Apache-2.0 OR MIT, Mozilla — see §9 |
 
 The Mozilla Public License 1.1 text is in
@@ -50,7 +50,7 @@ license headers' "Alternatively" clause). MPL 1.1 §3.7 keeps the rest
 of the project distributable under MIT OR Apache-2.0 as a Larger
 Work.
 
-### 1. Detection data tables — `crates/encode-detect/src/data/**`
+### 1. Detection data tables — `src/data/**`
 
 The generated Rust data tables are numeric ports of upstream's
 generated tables (the numbers are identical; no upstream code is
@@ -64,7 +64,7 @@ linked or executed):
 | `src/data/lang_models/*.rs` | `src/LangModels/Lang*Model.cpp` |
 
 Each file carries the required MPL 1.1 notice in its header. See also
-[`crates/encode-detect/src/data/README.md`](crates/encode-detect/src/data/README.md).
+[`src/data/README.md`](src/data/README.md).
 
 These tables are what make EncodeDetect's detection results match the
 established behaviour of this detector family (and its C ABI
@@ -77,14 +77,14 @@ This file is upstream's own `src/uchardet.h`, kept byte-identical
 consumers compile and link unchanged. It is distributed under
 upstream's tri-license; the notice is preserved in the file itself.
 
-### 3. Test corpus — `crates/encode-detect/tests/corpus/**`
+### 3. Test corpus — `tests/corpus/**`
 
 The 158 files are byte-identical copies of upstream's `test/` data at
 the pinned revision. They are redistributed under the MPL 1.1 branch
 of upstream's tri-license with the attribution above. See
-[`crates/encode-detect/tests/CORPUS-PROVENANCE.md`](crates/encode-detect/tests/CORPUS-PROVENANCE.md).
+[`tests/CORPUS-PROVENANCE.md`](tests/CORPUS-PROVENANCE.md).
 
-### 4. Encoding label data — `crates/encode-detect/src/encoding.rs`
+### 4. Encoding label data — `src/encoding.rs`
 
 The label tables (the `LABELS` and `ENCODINGS` static data of the typed
 encoding registry) are **factual data** assembled from public,
@@ -113,7 +113,7 @@ WHATWG-fold deviations documented in the module): labels are only
 carried where they unambiguously resolve to the detector's result
 values.
 
-### 5. Charset-difference byte sets — `crates/encode-detect/src/modern.rs`
+### 5. Charset-difference byte sets — `src/modern.rs`
 
 The Modern-mode tie-break byte sets (the positions where ISO-8859-1
 and ISO-8859-15 differ, the windows-1252 C1 area, and the
@@ -128,7 +128,7 @@ ISO-8859-15 differentiators because they are common in ISO-8859-1
 prose) is a first-party editorial decision, measured against the
 labelled corpus and pinned by tests.
 
-### 6. TLD→region table and region profiles — `crates/encode-detect/src/hints.rs`
+### 6. TLD→region table and region profiles — `src/hints.rs`
 
 The two-letter TLD strings in the `TLD_REGIONS` table are the
 IANA ccTLD identifiers (the ISO 3166-1 alpha-2 country codes, as
@@ -245,7 +245,7 @@ The isolation guarantees:
 
 ## About the engine
 
-The detection engine (`crates/encode-detect/src/**` except `src/data/`)
+The detection engine (`src/**` except `src/data/`)
 is original Rust code written for EncodeDetect. It implements the
 published statistical detection methodology of the Mozilla/uchardet
 detector family (coding state machines, character-frequency and

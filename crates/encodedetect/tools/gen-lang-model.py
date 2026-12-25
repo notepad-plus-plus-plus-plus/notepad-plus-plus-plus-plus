@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """First-party language-model generator (mastery roadmap Phase 4).
 
-Builds the SBCS `SequenceModel` tables that `crates/encode-detect/src/
+Builds the SBCS `SequenceModel` tables that `src/
 sbcs.rs` consumes and the Unicode `LanguageModel` tables that
-`crates/encode-detect/src/lang_detect.rs` consumes, from licence-clean
+`src/lang_detect.rs` consumes, from licence-clean
 plain text collected by `tools/fetch-corpus.py` into
 `tools/corpus-src/*.txt` (Wikipedia, CC-BY-SA 4.0, attribution recorded
 in `tools/corpus-src/SOURCES.json`).
@@ -60,8 +60,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 CORPUS_SRC = Path(__file__).resolve().parent / "corpus-src"
-OUT_DIR = REPO / "crates/encode-detect/src/data/new_models"
-TEST_CORPUS = REPO / "crates/encode-detect/tests/corpus"
+OUT_DIR = REPO / "src/data/new_models"
+TEST_CORPUS = REPO / "tests/corpus"
 
 # Engine constants (mirror of sbcs.rs / lang_detect.rs).
 ILL, CTR, SYMBOL, DIGIT, NEWLINE = 255, 254, 250, 251, 252

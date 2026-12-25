@@ -56,9 +56,9 @@ fn report(stage: &str, counts: (u64, u64)) {
 }
 
 fn main() {
-    let ru_utf8: &[u8] = include_bytes!("../../../crates/encode-detect/tests/corpus/ru/utf-8.txt");
-    let koi8r: &[u8] = include_bytes!("../../../crates/encode-detect/tests/corpus/ru/koi8-r.txt");
-    let big5: &[u8] = include_bytes!("../../../crates/encode-detect/tests/corpus/zh/big5.txt");
+    let ru_utf8: &[u8] = include_bytes!("../../../tests/corpus/ru/utf-8.txt");
+    let koi8r: &[u8] = include_bytes!("../../../tests/corpus/ru/koi8-r.txt");
+    let big5: &[u8] = include_bytes!("../../../tests/corpus/zh/big5.txt");
     let mut big = Vec::new();
     while big.len() < 1 << 20 {
         big.extend_from_slice(ru_utf8);

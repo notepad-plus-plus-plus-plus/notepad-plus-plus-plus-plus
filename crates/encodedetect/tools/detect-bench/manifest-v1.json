@@ -11,7 +11,7 @@
    "language": "ar",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ar/iso-8859-6.txt",
+   "path": "tests/corpus/ar/iso-8859-6.txt",
    "sha256": "407e27088e383ba2cd0c11c79cbdf733593dc27083396d6e1c41d95234b12be6"
   },
   {
@@ -24,7 +24,7 @@
    "language": "ar",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ar/utf-8.txt",
+   "path": "tests/corpus/ar/utf-8.txt",
    "sha256": "1fc2c144e7be6320398be555333898ed30f81f9bd1cbc57147aeda54cee8633d"
   },
   {
@@ -37,7 +37,7 @@
    "language": "ar",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ar/windows-1256.txt",
+   "path": "tests/corpus/ar/windows-1256.txt",
    "sha256": "19f66ab72b5d02550bf7ecd9f1646c5243bc46f33085680a22d987c7f7fd7118"
   },
   {
@@ -50,7 +50,7 @@
    "language": "az",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/az/utf-8.txt",
+   "path": "tests/corpus/az/utf-8.txt",
    "sha256": "4dcb7d800d01f8fc95d67c18cfcb6d3c989ad52fa3c8b9013a178397bca8976a"
   },
   {
@@ -63,7 +63,7 @@
    "language": "be",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/be/iso-8859-5.txt",
+   "path": "tests/corpus/be/iso-8859-5.txt",
    "sha256": "e53de97072ef01c922f997af4f40bd7012bbc40eceed23301c26c3a4760fd958"
   },
   {
@@ -76,7 +76,7 @@
    "language": "be",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/be/utf-8.txt",
+   "path": "tests/corpus/be/utf-8.txt",
    "sha256": "2b4e78089076841a280a014b396ec6a8a503a94455a6c299dcd2121248c90005"
   },
   {
@@ -89,7 +89,7 @@
    "language": "be",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/be/windows-1251.txt",
+   "path": "tests/corpus/be/windows-1251.txt",
    "sha256": "8634a9d77dce7ccfcb352276e992a78a0ba26494d2ae10a440fcb99a1e756a7b"
   },
   {
@@ -102,7 +102,7 @@
    "language": "bg",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/bg/iso-8859-5.txt",
+   "path": "tests/corpus/bg/iso-8859-5.txt",
    "sha256": "3ad0dab370e0db3a1440ac7852b17cb9775c1a8d03b783212adee6677628b16c"
   },
   {
@@ -115,7 +115,7 @@
    "language": "bg",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/bg/utf-8.txt",
+   "path": "tests/corpus/bg/utf-8.txt",
    "sha256": "594d8e00722aa1c846dca086ce6d34fdc684bc86411937c007bdcc697c58a2ba"
   },
   {
@@ -128,7 +128,7 @@
    "language": "bg",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/bg/windows-1251.txt",
+   "path": "tests/corpus/bg/windows-1251.txt",
    "sha256": "e36ed754fb8217d4ecaa312e5f19bca550456859b67602211c426ab36c20d1a5"
   },
   {
@@ -141,7 +141,7 @@
    "language": "ca",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ca/iso-8859-1.txt",
+   "path": "tests/corpus/ca/iso-8859-1.txt",
    "sha256": "d92798e8867d773d606b2345a7decddc1fab5df64581bcfbf63ffaa318b283ff"
   },
   {
@@ -154,7 +154,7 @@
    "language": "ca",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ca/utf-8.txt",
+   "path": "tests/corpus/ca/utf-8.txt",
    "sha256": "186130b30071c5ed7128e5582c3df08d199fafcc618302898c14e65b6064d0f3"
   },
   {
@@ -167,7 +167,7 @@
    "language": "ca",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ca/windows-1252.txt",
+   "path": "tests/corpus/ca/windows-1252.txt",
    "sha256": "39aa29ee753d906d3762a73edbb63fa740116ccfb792eb56a23ca16a5a3807fa"
   },
   {
@@ -180,7 +180,7 @@
    "language": "cs",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/cs/ibm852.txt",
+   "path": "tests/corpus/cs/ibm852.txt",
    "sha256": "c18793b2f7622d0e3f7f5ba6bdb24b130438f1a4190b5d9685b907835c872262"
   },
   {
@@ -193,7 +193,7 @@
    "language": "cs",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/cs/iso-8859-2.txt",
+   "path": "tests/corpus/cs/iso-8859-2.txt",
    "sha256": "b2572f6d946d2a5f982cfb33f01c6c95278d2670ea7931ac40170453f11d9598"
   },
   {
@@ -206,7 +206,7 @@
    "language": "cs",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/cs/mac-centraleurope.txt",
+   "path": "tests/corpus/cs/mac-centraleurope.txt",
    "sha256": "aa83e1eba8b038b184429561f28f0e535d2306d1fa28b85fff573e956ce2183d"
   },
   {
@@ -219,7 +219,7 @@
    "language": "cs",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/cs/utf-8.txt",
+   "path": "tests/corpus/cs/utf-8.txt",
    "sha256": "a7e846ca66b0ffd06e7a12306b889ae40f1e89ec164ea519735c204f44acb6c5"
   },
   {
@@ -232,7 +232,7 @@
    "language": "cs",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/cs/windows-1250.txt",
+   "path": "tests/corpus/cs/windows-1250.txt",
    "sha256": "cebef2a5f03f41c98e3f847deddf82fe5d1015ef00adc47ac865252dffd91e91"
   },
   {
@@ -245,7 +245,7 @@
    "language": "cy",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/cy/iso-8859-14.txt",
+   "path": "tests/corpus/cy/iso-8859-14.txt",
    "sha256": "6f8a60c37754c25ebe4260d601ed0522cd367f35273507bc60510d4ae7a9cbf6"
   },
   {
@@ -258,7 +258,7 @@
    "language": "cy",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/cy/utf-8.txt",
+   "path": "tests/corpus/cy/utf-8.txt",
    "sha256": "20c51c711305874fb646496c62135dab84b1010e11142b90be3537e9ebc8cc1a"
   },
   {
@@ -271,7 +271,7 @@
    "language": "da",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/da/ibm865.txt",
+   "path": "tests/corpus/da/ibm865.txt",
    "sha256": "3ae6084374587e256da90d6deac1ba79af914d52d2f959efbedacbfe1311b6e3"
   },
   {
@@ -284,7 +284,7 @@
    "language": "da",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/da/iso-8859-1.txt",
+   "path": "tests/corpus/da/iso-8859-1.txt",
    "sha256": "1b854409c6deb34de4fe6757e918f90cc626e318df3ea187e08e14c2717408ef"
   },
   {
@@ -297,7 +297,7 @@
    "language": "da",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/da/iso-8859-15.txt",
+   "path": "tests/corpus/da/iso-8859-15.txt",
    "sha256": "78cf925603ee66bd79e4bb07a4e556d65e035aad7f963687591f9f5f8f8e6527"
   },
   {
@@ -310,7 +310,7 @@
    "language": "da",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/da/utf-8.txt",
+   "path": "tests/corpus/da/utf-8.txt",
    "sha256": "e2a477d42dc861fe84f9b8ad9e5b791a2d9bd033bf135e588044309e1e041e6d"
   },
   {
@@ -323,7 +323,7 @@
    "language": "da",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/da/windows-1252.txt",
+   "path": "tests/corpus/da/windows-1252.txt",
    "sha256": "3c7ba902e176d6ecc124ee31493b6b948d15e59f12946561c732092969d0d25b"
   },
   {
@@ -336,7 +336,7 @@
    "language": "de",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/de/iso-8859-1.txt",
+   "path": "tests/corpus/de/iso-8859-1.txt",
    "sha256": "39dec7fed98742bf9cafedc00e3fa768aa8fb2819b61ff70fc154e4bbb5fd9d8"
   },
   {
@@ -349,7 +349,7 @@
    "language": "de",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/de/mac-roman.txt",
+   "path": "tests/corpus/de/mac-roman.txt",
    "sha256": "328b6bd22b20664df6f0c5681d092c5a6431f57881b991e5d14c03c93f0b11e6"
   },
   {
@@ -362,7 +362,7 @@
    "language": "de",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/de/utf-8.txt",
+   "path": "tests/corpus/de/utf-8.txt",
    "sha256": "001760a92e9839146d2247f97f2eb785b2a0834f64894d84b4d438216509f9ff"
   },
   {
@@ -375,7 +375,7 @@
    "language": "de",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/de/windows-1252.txt",
+   "path": "tests/corpus/de/windows-1252.txt",
    "sha256": "31163fa399b1300fb893b9292e14a5e502ead88e3328682e12d61ea1d095963e"
   },
   {
@@ -388,7 +388,7 @@
    "language": "el",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/el/cp737.txt",
+   "path": "tests/corpus/el/cp737.txt",
    "sha256": "22cedb5fdab1460007d8e323c2032ca65b64a7736a61dfddc607b70f117043c3"
   },
   {
@@ -401,7 +401,7 @@
    "language": "el",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/el/iso-8859-7.txt",
+   "path": "tests/corpus/el/iso-8859-7.txt",
    "sha256": "e71f084b73ea71acf956ae0c5f8fd0b3d046f5506f12a9791504d045daff6a73"
   },
   {
@@ -414,7 +414,7 @@
    "language": "el",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/el/utf-8.txt",
+   "path": "tests/corpus/el/utf-8.txt",
    "sha256": "7f8404a85dc5756173648c4ea44b97ef96b29a056e439e66a52075e7424be77c"
   },
   {
@@ -427,7 +427,7 @@
    "language": "el",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/el/windows-1253.txt",
+   "path": "tests/corpus/el/windows-1253.txt",
    "sha256": "7044395aceaf7bc23be8b9f413952adc09382945bb324688b28ab51501802429"
   },
   {
@@ -442,7 +442,7 @@
    "language": "en",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/en/ascii.txt",
+   "path": "tests/corpus/en/ascii.txt",
    "sha256": "714f772783cf331ab309f7912a000dd7595d9aed1eb51a5ce3736d01ea0ae65f"
   },
   {
@@ -455,7 +455,7 @@
    "language": "en",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/en/utf-8.txt",
+   "path": "tests/corpus/en/utf-8.txt",
    "sha256": "f77dfbb31bec0172c9a743a6799bc65625d74e0076e32cecb7b9c33281c65985"
   },
   {
@@ -468,7 +468,7 @@
    "language": "eo",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/eo/iso-8859-3.txt",
+   "path": "tests/corpus/eo/iso-8859-3.txt",
    "sha256": "ef64ac9dfa13b5a1bb3e426bccdce26d476b35281a7d696f4e63dab6bbc47657"
   },
   {
@@ -481,7 +481,7 @@
    "language": "eo",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/eo/utf-8.txt",
+   "path": "tests/corpus/eo/utf-8.txt",
    "sha256": "071c4a637b115a9f4227fff71dc7e29396faf92eec7b3caf100a8df489453920"
   },
   {
@@ -494,7 +494,7 @@
    "language": "es",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/es/iso-8859-1.txt",
+   "path": "tests/corpus/es/iso-8859-1.txt",
    "sha256": "cf14e8a878d6fab8073a632e8a58e48dd2b48b4d3c172c19b22acc1af3701ad7"
   },
   {
@@ -507,7 +507,7 @@
    "language": "es",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/es/iso-8859-15.txt",
+   "path": "tests/corpus/es/iso-8859-15.txt",
    "sha256": "99b4c6898c647f56aa47de1230f263b80dac6c5d849aa7ef63085c5aa04b0a23"
   },
   {
@@ -520,7 +520,7 @@
    "language": "es",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/es/utf-8.txt",
+   "path": "tests/corpus/es/utf-8.txt",
    "sha256": "3f20cb2ac671953780f66026c8e254fe8b0752e60023d3c7d61e9adb5953ce24"
   },
   {
@@ -533,7 +533,7 @@
    "language": "es",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/es/windows-1252.txt",
+   "path": "tests/corpus/es/windows-1252.txt",
    "sha256": "0f48004fa45bf7610987011dfa6d1d2740a663db30a2ef9c6ab55d54025ea936"
   },
   {
@@ -546,7 +546,7 @@
    "language": "et",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/et/iso-8859-13.txt",
+   "path": "tests/corpus/et/iso-8859-13.txt",
    "sha256": "07613793c8944eadd1ec541b871f9654de8094d7bcbac38ee61c691dc5ce7975"
   },
   {
@@ -559,7 +559,7 @@
    "language": "et",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/et/iso-8859-15.txt",
+   "path": "tests/corpus/et/iso-8859-15.txt",
    "sha256": "933e48a1bc732d0c2fc28285ca09caed468e2213c76717d92f46050216542680"
   },
   {
@@ -572,7 +572,7 @@
    "language": "et",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/et/iso-8859-4.txt",
+   "path": "tests/corpus/et/iso-8859-4.txt",
    "sha256": "f930883ca8cc7d8458cb034f2823716d87664c4b5722c741c4fbb48f11a4cfb5"
   },
   {
@@ -585,7 +585,7 @@
    "language": "et",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/et/utf-8.txt",
+   "path": "tests/corpus/et/utf-8.txt",
    "sha256": "d528b965c4ff18c8b010bbbd72b5643805f860a55af343f50e2e80f3bcf19ac8"
   },
   {
@@ -598,7 +598,7 @@
    "language": "et",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/et/windows-1252.txt",
+   "path": "tests/corpus/et/windows-1252.txt",
    "sha256": "46639028bdb8cbd79eb5599e2c41ae512d0d7c399561726afb9db040e43b64b7"
   },
   {
@@ -611,7 +611,7 @@
    "language": "et",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/et/windows-1257.txt",
+   "path": "tests/corpus/et/windows-1257.txt",
    "sha256": "e0337fe18af510a2d5037b4bf57813fdddce71cb05f10819a4e6ffd5f0b9dd92"
   },
   {
@@ -624,7 +624,7 @@
    "language": "eu",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/eu/utf-8.txt",
+   "path": "tests/corpus/eu/utf-8.txt",
    "sha256": "77cbe1c0b1133ce148ffd2dba0160ed011094dfb394be64e4613532800be882f"
   },
   {
@@ -637,7 +637,7 @@
    "language": "fi",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/fi/iso-8859-1.txt",
+   "path": "tests/corpus/fi/iso-8859-1.txt",
    "sha256": "479f921c319ae1cc34df51d0c0abc9e828164b14499c881f42c90e2f7fa3d919"
   },
   {
@@ -650,7 +650,7 @@
    "language": "fi",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/fi/utf-8.txt",
+   "path": "tests/corpus/fi/utf-8.txt",
    "sha256": "7147b42f3647f4093bb30eb71ab658e3bb559b08673afebbfc1665d457e6b6d8"
   },
   {
@@ -663,7 +663,7 @@
    "language": "fr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/fr/iso-8859-1.txt",
+   "path": "tests/corpus/fr/iso-8859-1.txt",
    "sha256": "7e59973c8746a128e5a44524e24c497f52239ffa1af14a5fc2b9b6f2849cbfb7"
   },
   {
@@ -676,7 +676,7 @@
    "language": "fr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/fr/iso-8859-15.txt",
+   "path": "tests/corpus/fr/iso-8859-15.txt",
    "sha256": "073f5487a2edc72193d941ac5058adecb895583836f3f5393a524eef9f5d6039"
   },
   {
@@ -689,7 +689,7 @@
    "language": "fr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/fr/mac-roman.txt",
+   "path": "tests/corpus/fr/mac-roman.txt",
    "sha256": "4a566ee813479f83cf7b2a98aaca4a4b23db95a466fb7f7c997dd981ec1b305a"
   },
   {
@@ -702,7 +702,7 @@
    "language": "fr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/fr/utf-16.be",
+   "path": "tests/corpus/fr/utf-16.be",
    "sha256": "7ddbde274835d213e310b44dda54ea671c0c0eb3f78cde50901f4af1535ac851"
   },
   {
@@ -715,7 +715,7 @@
    "language": "fr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/fr/utf-32.le",
+   "path": "tests/corpus/fr/utf-32.le",
    "sha256": "50f1de73fe945a243e5f730bcd48034ad82288ee92d2bb7419fed143023b4ab2"
   },
   {
@@ -728,7 +728,7 @@
    "language": "fr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/fr/utf-8.txt",
+   "path": "tests/corpus/fr/utf-8.txt",
    "sha256": "81f88f9a41468bc9f26518d42538665641b72979d9f008c8a22ac59cb1d1166a"
   },
   {
@@ -741,7 +741,7 @@
    "language": "fr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/fr/windows-1252.txt",
+   "path": "tests/corpus/fr/windows-1252.txt",
    "sha256": "568ef85d2614c53a775a4cff9845ffd1f02c48f1154ee4d6ed0e9fa930a10ec1"
   },
   {
@@ -754,7 +754,7 @@
    "language": "ga",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ga/iso-8859-1.txt",
+   "path": "tests/corpus/ga/iso-8859-1.txt",
    "sha256": "ca17634d949f2059d77bc32b50810a65dd461d0a2434bdf0300cb5bb8600c8c8"
   },
   {
@@ -767,7 +767,7 @@
    "language": "ga",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ga/utf-8.txt",
+   "path": "tests/corpus/ga/utf-8.txt",
    "sha256": "2cdf771ecee85b805e245bd333e1386138572e6c55ca4680a8643d0118e47c6d"
   },
   {
@@ -780,7 +780,7 @@
    "language": "ga",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ga/windows-1252.txt",
+   "path": "tests/corpus/ga/windows-1252.txt",
    "sha256": "4a06660c51923f59dffc1beae06eccea8c89eaea8e5f0b23186935a21be272a7"
   },
   {
@@ -793,7 +793,7 @@
    "language": "gl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/gl/utf-8.txt",
+   "path": "tests/corpus/gl/utf-8.txt",
    "sha256": "6ecdcec681720b507b8eac906692d25b4f8fdbd25afcce1a39324267cbe51980"
   },
   {
@@ -806,7 +806,7 @@
    "language": "he",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/he/ibm862.logical.txt",
+   "path": "tests/corpus/he/ibm862.logical.txt",
    "sha256": "58c5ba5a2203a2076b45fcecf3579bdd15b854251345ef4ea54193281fd1633d"
   },
   {
@@ -819,7 +819,7 @@
    "language": "he",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/he/ibm862.visual.txt",
+   "path": "tests/corpus/he/ibm862.visual.txt",
    "sha256": "130f596b87a5b35fba175bb0017c458001e281944f0d4f9ff5b56191ad703908"
   },
   {
@@ -832,7 +832,7 @@
    "language": "he",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/he/iso-8859-8.txt",
+   "path": "tests/corpus/he/iso-8859-8.txt",
    "sha256": "4fb04a43349d32591d2ae515df3080c24214a58504d4dc3bd824127e25411321"
   },
   {
@@ -845,7 +845,7 @@
    "language": "he",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/he/utf-8.txt",
+   "path": "tests/corpus/he/utf-8.txt",
    "sha256": "d58a4f4b070f1de21be4103a1665c0bf505cc74572124a34c0edd9f5cf2b5386"
   },
   {
@@ -858,7 +858,7 @@
    "language": "he",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/he/windows-1255.txt",
+   "path": "tests/corpus/he/windows-1255.txt",
    "sha256": "c625d423cba920db10a02f42903533cecada71de42b29ddbff955511e61a8adb"
   },
   {
@@ -871,7 +871,7 @@
    "language": "hi",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hi/utf-8.txt",
+   "path": "tests/corpus/hi/utf-8.txt",
    "sha256": "1e32c0cceb5c7ace77e52234fecaf753da673a53816d79a555544c1677ec0b35"
   },
   {
@@ -884,7 +884,7 @@
    "language": "hr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hr/ibm852.txt",
+   "path": "tests/corpus/hr/ibm852.txt",
    "sha256": "08a91fd6cdd5a66f8dd8290dfd2ddcc12374e45f6c542caf32c017ee7f2d1205"
   },
   {
@@ -897,7 +897,7 @@
    "language": "hr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hr/iso-8859-13.txt",
+   "path": "tests/corpus/hr/iso-8859-13.txt",
    "sha256": "6a7e33a7b31983dc6642383fe652124c2af929e0dbfc1b2c7b2934dece0ecf52"
   },
   {
@@ -910,7 +910,7 @@
    "language": "hr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hr/iso-8859-16.txt",
+   "path": "tests/corpus/hr/iso-8859-16.txt",
    "sha256": "08a6f4f2ccfeaf8352b40eaabae424e69291c5e3a7d0c550fd34bd48691be43b"
   },
   {
@@ -923,7 +923,7 @@
    "language": "hr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hr/iso-8859-2.txt",
+   "path": "tests/corpus/hr/iso-8859-2.txt",
    "sha256": "49ef04b6dca5ad7bb41d875f374ffe678f5b4aa3ead9be19bc68feb3e087df87"
   },
   {
@@ -936,7 +936,7 @@
    "language": "hr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hr/mac-centraleurope.txt",
+   "path": "tests/corpus/hr/mac-centraleurope.txt",
    "sha256": "a83c2df1d3a9061bff78aee2e323f4ff396b44c7a1eda0f3ee80e8951b5c25b7"
   },
   {
@@ -949,7 +949,7 @@
    "language": "hr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hr/utf-8.txt",
+   "path": "tests/corpus/hr/utf-8.txt",
    "sha256": "fbd03af894a6c1d8261567e2601e06b1b3b1bb348d93122556206b7ac018a9eb"
   },
   {
@@ -962,7 +962,7 @@
    "language": "hr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hr/windows-1250.txt",
+   "path": "tests/corpus/hr/windows-1250.txt",
    "sha256": "bc21becbdc195903b4ce3f609613ceb3d2cebbbbd3b765f19ce93ecafd2c3d7e"
   },
   {
@@ -975,7 +975,7 @@
    "language": "hu",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hu/iso-8859-2.txt",
+   "path": "tests/corpus/hu/iso-8859-2.txt",
    "sha256": "dab0bc77f415524e91c5e6c16270bf25ae41126d54d6cc2a8a266fb2d3441500"
   },
   {
@@ -988,7 +988,7 @@
    "language": "hu",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hu/utf-8.txt",
+   "path": "tests/corpus/hu/utf-8.txt",
    "sha256": "5ffa0553dcf373ff2c16b423b1de727aaad134280e7107f3060b1dc8661b6c33"
   },
   {
@@ -1001,7 +1001,7 @@
    "language": "hu",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hu/windows-1250.txt",
+   "path": "tests/corpus/hu/windows-1250.txt",
    "sha256": "60c681f30ab011b0aaccac4cb5e56c640dfc2be1a6834e8bf220bf26602c978d"
   },
   {
@@ -1014,7 +1014,7 @@
    "language": "hy",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/hy/utf-8.txt",
+   "path": "tests/corpus/hy/utf-8.txt",
    "sha256": "12c5963eefa589e7bc66f83a219ceb808111995653c9450229620ad9f9278266"
   },
   {
@@ -1027,7 +1027,7 @@
    "language": "id",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/id/utf-8.txt",
+   "path": "tests/corpus/id/utf-8.txt",
    "sha256": "0e07607be6d4d6febc5f9e3a0268053906fe8869bca9cdc5b451a0acbe53fdc1"
   },
   {
@@ -1040,7 +1040,7 @@
    "language": "it",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/it/iso-8859-1.txt",
+   "path": "tests/corpus/it/iso-8859-1.txt",
    "sha256": "34d545707bdb5a2fe7662d70582c66211abad3547db8f9481f64fef48b633504"
   },
   {
@@ -1053,7 +1053,7 @@
    "language": "it",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/it/mac-roman.txt",
+   "path": "tests/corpus/it/mac-roman.txt",
    "sha256": "7a5abbbd4f75ae847d0fc72850b118ec2438060fd6e31981607f5b9e8edbc393"
   },
   {
@@ -1066,7 +1066,7 @@
    "language": "it",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/it/utf-8.txt",
+   "path": "tests/corpus/it/utf-8.txt",
    "sha256": "704c2da159c95f144d085e5cb0530ae98931ddef8578f3c583f950608927b7b3"
   },
   {
@@ -1079,7 +1079,7 @@
    "language": "ja",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ja/euc-jp.txt",
+   "path": "tests/corpus/ja/euc-jp.txt",
    "sha256": "72927479a24d0762906c77ee0d57d8000a011823d01f2cff0664f3897fef01fb"
   },
   {
@@ -1092,7 +1092,7 @@
    "language": "ja",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ja/iso-2022-jp.txt",
+   "path": "tests/corpus/ja/iso-2022-jp.txt",
    "sha256": "ec66484650415cfb4b8fb749000577cf8092c622e01634397ecf51b96ae31e8f"
   },
   {
@@ -1105,7 +1105,7 @@
    "language": "ja",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ja/shift_jis.txt",
+   "path": "tests/corpus/ja/shift_jis.txt",
    "sha256": "d8db22c8e1ea1be442bcf0eaa452a5feffc04681737cca0a90cfe55a411f8bb8"
   },
   {
@@ -1118,7 +1118,7 @@
    "language": "ja",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ja/utf-16be.txt",
+   "path": "tests/corpus/ja/utf-16be.txt",
    "sha256": "73df6f4ac1e8be28b71ba4fb37f689cbaa7e08f74cd8034120089122b1a3df01"
   },
   {
@@ -1131,7 +1131,7 @@
    "language": "ja",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ja/utf-16le.txt",
+   "path": "tests/corpus/ja/utf-16le.txt",
    "sha256": "74e4dc7cb2cc04df9d1cdb3ee4ac33222f8e87a2a1d4605a60b6bdb6eb60a824"
   },
   {
@@ -1144,7 +1144,7 @@
    "language": "ja",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ja/utf-8.txt",
+   "path": "tests/corpus/ja/utf-8.txt",
    "sha256": "c42f6562531212f9ef140d667d64b9a51847f8f1dda3b18b652f4f511e9cefcf"
   },
   {
@@ -1157,7 +1157,7 @@
    "language": "ka",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ka/georgian-academy.txt",
+   "path": "tests/corpus/ka/georgian-academy.txt",
    "sha256": "ee3cef261b32752216a6a4cb69964ad33376afa066b07c60476fdf97471f6ffd"
   },
   {
@@ -1170,7 +1170,7 @@
    "language": "ka",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ka/georgian-ps.txt",
+   "path": "tests/corpus/ka/georgian-ps.txt",
    "sha256": "0cbea473b774dd48faa272aae09037ae4de87adbabf359af53d54defbd56e397"
   },
   {
@@ -1183,7 +1183,7 @@
    "language": "ka",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ka/utf-8.txt",
+   "path": "tests/corpus/ka/utf-8.txt",
    "sha256": "1e3c03efedd25388ce5a82e0382f13b6ca30290bb0c8579c5025851f122e4296"
   },
   {
@@ -1196,7 +1196,7 @@
    "language": "kk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/kk/utf-8.txt",
+   "path": "tests/corpus/kk/utf-8.txt",
    "sha256": "a6d363afcc86d74918a7afd0818143060e20875502e4d399e87758eecee318c4"
   },
   {
@@ -1209,7 +1209,7 @@
    "language": "ko",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ko/iso-2022-kr.txt",
+   "path": "tests/corpus/ko/iso-2022-kr.txt",
    "sha256": "1e59187d4ec60abc02ab36b762ec6e84f58efd6e3df665dd9a2d228a05729548"
   },
   {
@@ -1222,7 +1222,7 @@
    "language": "ko",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ko/johab.txt",
+   "path": "tests/corpus/ko/johab.txt",
    "sha256": "b4c8e95d753762eaec70435c6fa4ad20269f0655b98ebaef8e5850993e4f335d"
   },
   {
@@ -1235,7 +1235,7 @@
    "language": "ko",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ko/uhc.smi",
+   "path": "tests/corpus/ko/uhc.smi",
    "sha256": "48b5c474ad4cd9424418b795426d7f02eb7b35ee67357e171162ed8a7bd4ad79"
   },
   {
@@ -1248,7 +1248,7 @@
    "language": "ko",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ko/utf-16.le",
+   "path": "tests/corpus/ko/utf-16.le",
    "sha256": "cc0a3621dbf3d82c3fd2b17f877583864817f4e5a010dc6aeb8969ce39574162"
   },
   {
@@ -1261,7 +1261,7 @@
    "language": "ko",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ko/utf-32.be",
+   "path": "tests/corpus/ko/utf-32.be",
    "sha256": "05ba733b15043fb0413c41f73cecd245d5c6599c76c12ad2b5c87c80c295e00f"
   },
   {
@@ -1274,7 +1274,7 @@
    "language": "ko",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ko/utf-8.txt",
+   "path": "tests/corpus/ko/utf-8.txt",
    "sha256": "d87799f4cb4927f821e4288aeffd2ee7c5f294265352ccf138c86a39537ed1cb"
   },
   {
@@ -1287,7 +1287,7 @@
    "language": "lt",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/lt/iso-8859-10.txt",
+   "path": "tests/corpus/lt/iso-8859-10.txt",
    "sha256": "1d39e0651b368094842abd3c838aeee5d789686fc697e446b6a0fd03b5ff6539"
   },
   {
@@ -1300,7 +1300,7 @@
    "language": "lt",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/lt/iso-8859-13.txt",
+   "path": "tests/corpus/lt/iso-8859-13.txt",
    "sha256": "efbd5da00c7cdf74ea520e3d25f5a546c6b107d8adb0c9d90f98e407cb6f75be"
   },
   {
@@ -1313,7 +1313,7 @@
    "language": "lt",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/lt/iso-8859-4.txt",
+   "path": "tests/corpus/lt/iso-8859-4.txt",
    "sha256": "a6517269a19bd5612ba29e84964fb6716a765024b86e2d777014ffeea5083a5f"
   },
   {
@@ -1326,7 +1326,7 @@
    "language": "lt",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/lt/utf-8.txt",
+   "path": "tests/corpus/lt/utf-8.txt",
    "sha256": "90589a4db74586623e626d2b7f2168e8e01195aca467bd53737a8f99d4b30901"
   },
   {
@@ -1339,7 +1339,7 @@
    "language": "lv",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/lv/iso-8859-10.txt",
+   "path": "tests/corpus/lv/iso-8859-10.txt",
    "sha256": "211a474ae416f2321ca3a11d2b83d9497c369acfcaa0aa63d4b5fd2f35ae3f6a"
   },
   {
@@ -1352,7 +1352,7 @@
    "language": "lv",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/lv/iso-8859-13.txt",
+   "path": "tests/corpus/lv/iso-8859-13.txt",
    "sha256": "086332bcc55de2d22546eea3bf9fe94813a7b10a818db0c06bc15929d97ca341"
   },
   {
@@ -1365,7 +1365,7 @@
    "language": "lv",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/lv/iso-8859-4.txt",
+   "path": "tests/corpus/lv/iso-8859-4.txt",
    "sha256": "95497916fba2a941d112578743e011f5200b687997211214f34e59add7b98ae5"
   },
   {
@@ -1378,7 +1378,7 @@
    "language": "lv",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/lv/utf-8.txt",
+   "path": "tests/corpus/lv/utf-8.txt",
    "sha256": "2c8a899f9b78a0b459567654c459104286612b409cb30ca606c1f1c6881891f1"
   },
   {
@@ -1391,7 +1391,7 @@
    "language": "mk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/mk/ibm855.txt",
+   "path": "tests/corpus/mk/ibm855.txt",
    "sha256": "14ee563e10950d062524b2bafb1f0c39ad08bcc998ab13726f33ac41a04a5c03"
   },
   {
@@ -1404,7 +1404,7 @@
    "language": "mk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/mk/iso-8859-5.txt",
+   "path": "tests/corpus/mk/iso-8859-5.txt",
    "sha256": "db88ed632b8523843c1844f475dc63fa41414d1290b8ffca702a84af27f18748"
   },
   {
@@ -1417,7 +1417,7 @@
    "language": "mk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/mk/utf-8.txt",
+   "path": "tests/corpus/mk/utf-8.txt",
    "sha256": "576764caf1aeeed67dd7abf819d851ac03a9c1496ae24d50742e9be21cbec0ab"
   },
   {
@@ -1430,7 +1430,7 @@
    "language": "mk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/mk/windows-1251.txt",
+   "path": "tests/corpus/mk/windows-1251.txt",
    "sha256": "14a96e7d1c0e174b1c03299ae236bbb6fca28cf0816a30fcacd77b7a4aa17873"
   },
   {
@@ -1443,7 +1443,7 @@
    "language": "mn",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/mn/utf-8.txt",
+   "path": "tests/corpus/mn/utf-8.txt",
    "sha256": "2acd219340c58d2a09475a05dcb00d182432c0a16f73b483b8e203783399860c"
   },
   {
@@ -1456,7 +1456,7 @@
    "language": "mt",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/mt/iso-8859-3.txt",
+   "path": "tests/corpus/mt/iso-8859-3.txt",
    "sha256": "50e35f737a722e0c9ba071a34775aa39d1b61b6a99ea285f0e6e40241e568cbe"
   },
   {
@@ -1469,7 +1469,7 @@
    "language": "mt",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/mt/utf-8.txt",
+   "path": "tests/corpus/mt/utf-8.txt",
    "sha256": "af6f4f246d28ea0c0a094b7d12adbdca63bd7c8df9e3766c3bd3309f306949c6"
   },
   {
@@ -1482,7 +1482,7 @@
    "language": "no",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/no/ibm865.txt",
+   "path": "tests/corpus/no/ibm865.txt",
    "sha256": "f9a0668e1298319f5acbaabbc30442ff4f9ceeabad9a57e919d1d6115c435035"
   },
   {
@@ -1495,7 +1495,7 @@
    "language": "no",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/no/iso-8859-1.txt",
+   "path": "tests/corpus/no/iso-8859-1.txt",
    "sha256": "ac6fcb2638ab7bd407ffdc2565cb2ef5c6250bfd69cd6d089549f24e2e0bbda2"
   },
   {
@@ -1508,7 +1508,7 @@
    "language": "no",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/no/iso-8859-15.txt",
+   "path": "tests/corpus/no/iso-8859-15.txt",
    "sha256": "f1c6709b5443059210f90f2d9f5f98ddbb5445768cfdb3588c69da8f1570bf19"
   },
   {
@@ -1521,7 +1521,7 @@
    "language": "no",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/no/utf-8.txt",
+   "path": "tests/corpus/no/utf-8.txt",
    "sha256": "0bebd2e7a65e81838bfa9b688b7e247a201faba94710fbbdbfc0ea77818fa89b"
   },
   {
@@ -1534,7 +1534,7 @@
    "language": "no",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/no/windows-1252.txt",
+   "path": "tests/corpus/no/windows-1252.txt",
    "sha256": "8349521fcd249e2e66ac57f9835ecb6d1084539e82dda975fe84d797d3cfb457"
   },
   {
@@ -1547,7 +1547,7 @@
    "language": "pl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/pl/ibm852.txt",
+   "path": "tests/corpus/pl/ibm852.txt",
    "sha256": "38335c13a61107d5aa09b9e792e71e6577ce67882773d8c9bdf8da3f7fb364ec"
   },
   {
@@ -1560,7 +1560,7 @@
    "language": "pl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/pl/iso-8859-13.txt",
+   "path": "tests/corpus/pl/iso-8859-13.txt",
    "sha256": "7596af4c76db1e6f009b91ec00930b9623290f7b24a6913acca475e68aedbb55"
   },
   {
@@ -1573,7 +1573,7 @@
    "language": "pl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/pl/iso-8859-16.txt",
+   "path": "tests/corpus/pl/iso-8859-16.txt",
    "sha256": "64343f6e51fcba4b90ed2ebc7aeefb6167e9c361904ec6ec59b553f5f332569d"
   },
   {
@@ -1586,7 +1586,7 @@
    "language": "pl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/pl/iso-8859-2.txt",
+   "path": "tests/corpus/pl/iso-8859-2.txt",
    "sha256": "32961c8f680be75af110362ed82031516b538465dedfbc40b92609237febb01b"
   },
   {
@@ -1599,7 +1599,7 @@
    "language": "pl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/pl/mac-centraleurope.txt",
+   "path": "tests/corpus/pl/mac-centraleurope.txt",
    "sha256": "a54ef31f42c181de9f4e45b1da42c81f1c48325e1be9c07db4cebb29edbe90af"
   },
   {
@@ -1612,7 +1612,7 @@
    "language": "pl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/pl/utf-8.txt",
+   "path": "tests/corpus/pl/utf-8.txt",
    "sha256": "bab774607345ac75c9f38004d63c6192b68488f0eadb4587e8cd06f4544374bf"
   },
   {
@@ -1625,7 +1625,7 @@
    "language": "pl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/pl/windows-1250.txt",
+   "path": "tests/corpus/pl/windows-1250.txt",
    "sha256": "67ea7a7826498621f61b9c6a7b7522c0ba7f7f7963b35785b028660caca6adae"
   },
   {
@@ -1638,7 +1638,7 @@
    "language": "pt",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/pt/iso-8859-1.txt",
+   "path": "tests/corpus/pt/iso-8859-1.txt",
    "sha256": "db3b2f7162cb427ccb83f092d4f02115e3a107c9fe4764d629b17e88bf16bd4f"
   },
   {
@@ -1651,7 +1651,7 @@
    "language": "pt",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/pt/utf-8.txt",
+   "path": "tests/corpus/pt/utf-8.txt",
    "sha256": "f1f8e698b9c2dbc060ffcf445d4e656dcc7d0e74715ddb766a16fa0af64a8fd7"
   },
   {
@@ -1664,7 +1664,7 @@
    "language": "ro",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ro/ibm852.txt",
+   "path": "tests/corpus/ro/ibm852.txt",
    "sha256": "c00724accbd019a4d924dd1c05c8ae70d740f80691e897e43108038f2dbfc3a8"
   },
   {
@@ -1677,7 +1677,7 @@
    "language": "ro",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ro/iso-8859-16.txt",
+   "path": "tests/corpus/ro/iso-8859-16.txt",
    "sha256": "dfa4005828b1e235f871a89b7a28ec8fdcb0f5b21562728ea6c37ec2d69be2a1"
   },
   {
@@ -1690,7 +1690,7 @@
    "language": "ro",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ro/utf-8.txt",
+   "path": "tests/corpus/ro/utf-8.txt",
    "sha256": "6a0f6325c5156984ec580c6d59681192f46784b82641314519a951324ef3d782"
   },
   {
@@ -1703,7 +1703,7 @@
    "language": "ro",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ro/windows-1250.txt",
+   "path": "tests/corpus/ro/windows-1250.txt",
    "sha256": "de28b244ecd9261567bf962d9184b2e6902684c04528467e87ef8a392a163315"
   },
   {
@@ -1716,7 +1716,7 @@
    "language": "ru",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ru/ibm855.txt",
+   "path": "tests/corpus/ru/ibm855.txt",
    "sha256": "57940946a9b80467b2398009d2d628698db81fb833295ac4011531cf80a7d5f6"
   },
   {
@@ -1729,7 +1729,7 @@
    "language": "ru",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ru/ibm866.txt",
+   "path": "tests/corpus/ru/ibm866.txt",
    "sha256": "e0a4aa5efc452a57c8b1f024ac805f2398b50a55ae23569386e043d7f27c1710"
   },
   {
@@ -1742,7 +1742,7 @@
    "language": "ru",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ru/iso-8859-5.txt",
+   "path": "tests/corpus/ru/iso-8859-5.txt",
    "sha256": "e3e6256458b9fe8e2c1f54970f3ec958bce3f2272b6e995721eb9a075548e57a"
   },
   {
@@ -1755,7 +1755,7 @@
    "language": "ru",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ru/koi8-r.txt",
+   "path": "tests/corpus/ru/koi8-r.txt",
    "sha256": "134549d4dcd25415ce6fb036837fdf8d795ae896cd6b0b3401de127dd5126256"
   },
   {
@@ -1768,7 +1768,7 @@
    "language": "ru",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ru/mac-cyrillic.txt",
+   "path": "tests/corpus/ru/mac-cyrillic.txt",
    "sha256": "91e09f418ae364ee803cd84f8a61f15986e55c001c0b8908cd3c92e999166d21"
   },
   {
@@ -1781,7 +1781,7 @@
    "language": "ru",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ru/utf-8.txt",
+   "path": "tests/corpus/ru/utf-8.txt",
    "sha256": "46f31f1a0cd9e281742b585001068697dc45cf6b2daf7f9dd99af22f39b2a44f"
   },
   {
@@ -1794,7 +1794,7 @@
    "language": "ru",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/ru/windows-1251.txt",
+   "path": "tests/corpus/ru/windows-1251.txt",
    "sha256": "b4fc6bd35cea7ee8ed90595d0d6dd5b473b5bb4bb6fadf0650414d70f9aed7e7"
   },
   {
@@ -1807,7 +1807,7 @@
    "language": "sk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sk/ibm852.txt",
+   "path": "tests/corpus/sk/ibm852.txt",
    "sha256": "8b6fad138f3152ce8e0a8732aaa46e58b66ef6b4f1469f7398f8a3049a86ac6e"
   },
   {
@@ -1820,7 +1820,7 @@
    "language": "sk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sk/iso-8859-2.txt",
+   "path": "tests/corpus/sk/iso-8859-2.txt",
    "sha256": "f8613fd2a537eb92df92c595e5107c848ff1b6698f5c4dcc604bdb57cdbaf906"
   },
   {
@@ -1833,7 +1833,7 @@
    "language": "sk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sk/mac-centraleurope.txt",
+   "path": "tests/corpus/sk/mac-centraleurope.txt",
    "sha256": "c1c0dce31865166159a17439c4c21e9e5771d8ec2e6410eb25a0d005a894fc4c"
   },
   {
@@ -1846,7 +1846,7 @@
    "language": "sk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sk/utf-8.txt",
+   "path": "tests/corpus/sk/utf-8.txt",
    "sha256": "0da5f2f5d281964483ab1d4901df3887c5afd208fa6eaf6b902ad1af4e5d806c"
   },
   {
@@ -1859,7 +1859,7 @@
    "language": "sk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sk/windows-1250.txt",
+   "path": "tests/corpus/sk/windows-1250.txt",
    "sha256": "ef7290b94eea322048c642312ae034da77af3f9e2273cbb0eb37cd80e14eb144"
   },
   {
@@ -1872,7 +1872,7 @@
    "language": "sl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sl/ibm852.txt",
+   "path": "tests/corpus/sl/ibm852.txt",
    "sha256": "f5e510ea20957c01c57c0df203db486ebef64d49289705a302937e4dfba52b9e"
   },
   {
@@ -1885,7 +1885,7 @@
    "language": "sl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sl/iso-8859-16.txt",
+   "path": "tests/corpus/sl/iso-8859-16.txt",
    "sha256": "1261bf77193db678a64952d3de82942e5ccfae22357fc3febfe3fd2363be373b"
   },
   {
@@ -1898,7 +1898,7 @@
    "language": "sl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sl/iso-8859-2.txt",
+   "path": "tests/corpus/sl/iso-8859-2.txt",
    "sha256": "2874188e9d0c93782217d8047ab38fc5c03eb2847ece6b753078ed966c66103a"
   },
   {
@@ -1911,7 +1911,7 @@
    "language": "sl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sl/mac-centraleurope.txt",
+   "path": "tests/corpus/sl/mac-centraleurope.txt",
    "sha256": "530395f882d030d12047eea4d0b0df5dff2689cd6a8f6c9ef44755c6b41baa8f"
   },
   {
@@ -1924,7 +1924,7 @@
    "language": "sl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sl/utf-8.txt",
+   "path": "tests/corpus/sl/utf-8.txt",
    "sha256": "7b845a80423e1e6a276236d6aa6b707cde405f65a99dbd8849b041136828e8f0"
   },
   {
@@ -1937,7 +1937,7 @@
    "language": "sl",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sl/windows-1250.txt",
+   "path": "tests/corpus/sl/windows-1250.txt",
    "sha256": "a1618c80c7e1fd0f34b245e20f44c49de799ebb777803789e6762b72ac3366ff"
   },
   {
@@ -1950,7 +1950,7 @@
    "language": "sr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sr/iso-8859-5.txt",
+   "path": "tests/corpus/sr/iso-8859-5.txt",
    "sha256": "da13b83c23dc2cc396ba4eb78889dd316efc7855302d583038508908f3ae84f3"
   },
   {
@@ -1963,7 +1963,7 @@
    "language": "sr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sr/utf-8.txt",
+   "path": "tests/corpus/sr/utf-8.txt",
    "sha256": "1bea492f293bd1a7963f5a1c6c3a9d00725de0692a7555ad4b35fd3bb58e4399"
   },
   {
@@ -1976,7 +1976,7 @@
    "language": "sr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sr/windows-1251.txt",
+   "path": "tests/corpus/sr/windows-1251.txt",
    "sha256": "d210c17e7b979e8fc2da6dd330a19e9bc282288a22fda1c03ec5c329bcd717c9"
   },
   {
@@ -1989,7 +1989,7 @@
    "language": "sv",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sv/iso-8859-1.txt",
+   "path": "tests/corpus/sv/iso-8859-1.txt",
    "sha256": "5e4fcd41862a8b61f58b54aef17dcfdb69f13daa9e2f36a0ca1d685af359873b"
   },
   {
@@ -2002,7 +2002,7 @@
    "language": "sv",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sv/utf-8.txt",
+   "path": "tests/corpus/sv/utf-8.txt",
    "sha256": "169f1faee66508062f3dea489926936ae58a038b55e5abd715da2b4d746ec304"
   },
   {
@@ -2015,7 +2015,7 @@
    "language": "sv",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/sv/windows-1252.txt",
+   "path": "tests/corpus/sv/windows-1252.txt",
    "sha256": "2b3861ad149c074353e259e2ddcc684bd23d5bf3d598d22a5edbb294fa853217"
   },
   {
@@ -2028,7 +2028,7 @@
    "language": "th",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/th/iso-8859-11.txt",
+   "path": "tests/corpus/th/iso-8859-11.txt",
    "sha256": "8284be55f6eb1b1d3d084de15782e5781b67ba68ec2298af1ff04186c91a5969"
   },
   {
@@ -2041,7 +2041,7 @@
    "language": "th",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/th/tis-620.txt",
+   "path": "tests/corpus/th/tis-620.txt",
    "sha256": "9077740ff370aab928823c95f9f96bd76762a4b6d68afddacce035bec9460b26"
   },
   {
@@ -2054,7 +2054,7 @@
    "language": "th",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/th/utf-8.txt",
+   "path": "tests/corpus/th/utf-8.txt",
    "sha256": "a5f910772624e19a921c13387cb1b6e0eb46182b57dd848043dbe33679d5274f"
   },
   {
@@ -2067,7 +2067,7 @@
    "language": "th",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/th/windows-874.txt",
+   "path": "tests/corpus/th/windows-874.txt",
    "sha256": "b7a69c602cca588d2b9be37c7bb8aae6972c814fac04ce7121c8f36181a0b125"
   },
   {
@@ -2080,7 +2080,7 @@
    "language": "tr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/tr/iso-8859-3.txt",
+   "path": "tests/corpus/tr/iso-8859-3.txt",
    "sha256": "cd8414ea1efd22a0f161fe7dc6e4b5f0e2ba984904c4ed72ec6c4e063c6db4ab"
   },
   {
@@ -2093,7 +2093,7 @@
    "language": "tr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/tr/iso-8859-9.txt",
+   "path": "tests/corpus/tr/iso-8859-9.txt",
    "sha256": "46528ac148e128b51cd33eb918e292ef36a9d6f052f4fb9932c1cd897ad8e8b8"
   },
   {
@@ -2106,7 +2106,7 @@
    "language": "tr",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/tr/utf-8.txt",
+   "path": "tests/corpus/tr/utf-8.txt",
    "sha256": "71b85ce4e265d4395aa47d3aedf511d7ceec909e2d7cb5e581a0d767ee06110a"
   },
   {
@@ -2119,7 +2119,7 @@
    "language": "uk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/uk/koi8-u.txt",
+   "path": "tests/corpus/uk/koi8-u.txt",
    "sha256": "a51cdaa580d305209bfdf90c19f2f22fd5216b5364f3607f139fd62d34390c72"
   },
   {
@@ -2132,7 +2132,7 @@
    "language": "uk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/uk/utf-8.txt",
+   "path": "tests/corpus/uk/utf-8.txt",
    "sha256": "b93677e95f709c672c551651ec34b0563cef7e009add069ba7178f8fd626af93"
   },
   {
@@ -2145,7 +2145,7 @@
    "language": "uk",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/uk/windows-1251.txt",
+   "path": "tests/corpus/uk/windows-1251.txt",
    "sha256": "c5e821a34efa90c44b60b225727a613bbef257316558658d3aec920bdfbd1b4d"
   },
   {
@@ -2158,7 +2158,7 @@
    "language": "vi",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/vi/utf-8.txt",
+   "path": "tests/corpus/vi/utf-8.txt",
    "sha256": "0e668fc0e3549c595146ed57b6da7158c6abdc0bdff0b29110f6c02e1246ab8a"
   },
   {
@@ -2171,7 +2171,7 @@
    "language": "vi",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/vi/viscii.txt",
+   "path": "tests/corpus/vi/viscii.txt",
    "sha256": "758c28c406e273f0fe51d68c4c3b047529f0374b98e83c140e8fed05fd505109"
   },
   {
@@ -2184,7 +2184,7 @@
    "language": "vi",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/vi/windows-1258.txt",
+   "path": "tests/corpus/vi/windows-1258.txt",
    "sha256": "0f2c97b5c48c7f3db6d98f6f51a9acacd82da537bb65e9b6ea17378610442f3c"
   },
   {
@@ -2197,7 +2197,7 @@
    "language": "zh",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/zh/big5.txt",
+   "path": "tests/corpus/zh/big5.txt",
    "sha256": "5f933aa163415647f010e28fe1ea536e7fcc3052786f9801f446a681dda407cc"
   },
   {
@@ -2210,7 +2210,7 @@
    "language": "zh",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/zh/euc-tw.txt",
+   "path": "tests/corpus/zh/euc-tw.txt",
    "sha256": "a241a543a9d749a1f073ab974821c43cf33e047020bfca4c6b69ca54f6902d5f"
   },
   {
@@ -2223,7 +2223,7 @@
    "language": "zh",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/zh/gb18030.txt",
+   "path": "tests/corpus/zh/gb18030.txt",
    "sha256": "6e23d610a690a2e1de161e0f52688496e4e766e7f929cc56599a9575cde86cde"
   },
   {
@@ -2236,7 +2236,7 @@
    "language": "zh",
    "note": "",
    "origin": "corpus",
-   "path": "crates/encode-detect/tests/corpus/zh/utf-8.txt",
+   "path": "tests/corpus/zh/utf-8.txt",
    "sha256": "00d054b04bfbf2f6bad521e8444c1d2ed527149d3066bb063ab07783c60fc000"
   },
   {

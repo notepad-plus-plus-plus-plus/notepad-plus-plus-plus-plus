@@ -15,8 +15,8 @@ import pathlib
 import re
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-FIX = REPO / "crates/syntax/tests/fixtures"
-OUT = REPO / "crates/syntax-wasm/src/corpus.rs"
+FIX = REPO / "tests/fixtures"
+OUT = REPO.parent / "syntax-wasm/src/corpus.rs"
 
 # `bib` is the one first-party lexer with no differential fixture (the
 # reference colouriser crashes on it); embed a small inline document so
@@ -33,13 +33,13 @@ BIB_DOC = (
 
 # Registration order + the real lexer names, from the generated lib.rs
 # array (single source of truth — what tools/regen_catalogue.py writes).
-lib = (REPO / "crates/syntax/src/lib.rs").read_text()
+lib = (REPO / "src/lib.rs").read_text()
 mods = re.findall(r"&lexers::([a-z0-9_]+)::(LM_[A-Z0-9_]+),", lib)
 assert len(mods) == 139, len(mods)
 
 
 def lexer_name(mod, sym):
-    src = (REPO / f"crates/syntax/src/lexers/{mod}.rs").read_text()
+    src = (REPO / f"src/lexers/{mod}.rs").read_text()
     m = re.search(
         re.escape(sym) + r": LexerModule = LexerModule \{.*?language_name: \"([^\"]+)\"",
         src,
@@ -56,7 +56,7 @@ for mod, sym in mods:
     prefix = name.replace("/", "-").upper() + "_"
     cands = [f for f in sorted(FIX.glob("*.txt")) if f.name.upper().startswith(prefix)]
     if cands:
-        rel = cands[0].relative_to(REPO / "crates/syntax")
+        rel = cands[0].relative_to(REPO)
         # include_bytes! resolves relative to corpus.rs's own directory
         parts = ["..", "..", "syntax"] + list(rel.parts)
         rel = "/".join(parts)

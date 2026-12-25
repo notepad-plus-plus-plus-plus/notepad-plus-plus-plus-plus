@@ -10,11 +10,19 @@ on:
     branches: [develop, main]
     paths:
       - 'crates/encodedetect/**'
+      - 'crates/encodedetect-ffi/**'
+      - 'crates/encodedetect-capi/**'
+      - 'crates/uchardet-compat/**'
+      - 'crates/encodedetect-encoding-rs/**'
       - '.github/workflows/encodedetect-accuracy.yml'
   pull_request:
     branches: [develop]
     paths:
       - 'crates/encodedetect/**'
+      - 'crates/encodedetect-ffi/**'
+      - 'crates/encodedetect-capi/**'
+      - 'crates/uchardet-compat/**'
+      - 'crates/encodedetect-encoding-rs/**'
       - '.github/workflows/encodedetect-accuracy.yml'
   workflow_dispatch:
 

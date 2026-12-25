@@ -13,7 +13,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-encode-detect = { path = "../../crates/encode-detect", default-features = false }
+encode-detect = { path = "../..", default-features = false }
 
 # A no_std cdylib cannot use unwinding (there is no std to unwind
 # through): every build profile of this example aborts on panic. The

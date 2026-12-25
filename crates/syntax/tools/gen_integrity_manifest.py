@@ -2,7 +2,7 @@
 """Regenerate the byte-exactness canary manifest (SHA256SUMS).
 
 Hashes every fixture, upstream-corpus, and golden file under
-crates/syntax/tests/ that byte-exact testing depends on, so that
+tests/ that byte-exact testing depends on, so that
 `tests/integrity.rs` can prove the checked-out bytes match the committed
 bytes (gitattributes guards against line-ending conversion; this manifest
 proves it, catching checkout misconfiguration, editor damage, and
@@ -15,7 +15,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TESTS = ROOT / "crates" / "syntax" / "tests"
+TESTS = ROOT / "tests"
 SUMS = TESTS / "SHA256SUMS"
 
 # Directories whose contents are byte-exact test data. The first-party

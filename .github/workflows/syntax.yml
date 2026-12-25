@@ -11,11 +11,15 @@ on:
     branches: [develop, main]
     paths:
       - 'crates/syntax/**'
+      - 'crates/syntax-cabi/**'
+      - 'crates/syntax-wasm/**'
       - '.github/workflows/syntax.yml'
   pull_request:
     branches: [develop]
     paths:
       - 'crates/syntax/**'
+      - 'crates/syntax-cabi/**'
+      - 'crates/syntax-wasm/**'
       - '.github/workflows/syntax.yml'
   workflow_dispatch:
 
@@ -49,14 +53,14 @@ jobs:
         # RESOLVE for a fixture on a fresh checkout (the `binary` macro
         # sets -text, so `git check-attr text` must report `unset`).
         run: |
-          probe=$(find crates/syntax/crates/syntax/tests/fixtures -maxdepth 1 -name '*.txt' | head -n 1)
+          probe=$(find crates/syntax/tests/fixtures -maxdepth 1 -name '*.txt' | head -n 1)
           attrs=$(git check-attr text -- "$probe")
           echo "$attrs"
           case "$attrs" in
             *"unset"*) echo "binary guard OK" ;;
             *) echo "fixture files are not guarded as binary"; git check-attr -a -- "$probe"; exit 1 ;;
           esac
-          attrs=$(git check-attr text -- crates/syntax/crates/syntax/tests/upstream-examples/x.lua)
+          attrs=$(git check-attr text -- crates/syntax/tests/upstream-examples/x.lua)
           case "$attrs" in
             *"unset"*) echo "corpus guard OK" ;;
             *) echo "upstream corpus is not guarded as binary"; exit 1 ;;
@@ -87,7 +91,7 @@ jobs:
 
       - name: C++ host round-trip
         run: |
-          g++ -std=c++17 -Wall -Wextra crates/syntax/crates/syntax-cabi/host/host_roundtrip.cxx -ldl -o host_roundtrip
+          g++ -std=c++17 -Wall -Wextra crates/syntax-cabi/host/host_roundtrip.cxx -ldl -o host_roundtrip
           ./host_roundtrip target/debug/libLexilla.so
 
       - name: no_std engine builds (alloc-only, std feature off)
@@ -105,7 +109,7 @@ jobs:
           cargo build -p notepadrust-syntax-wasm --target wasm32-unknown-unknown
           node crates/syntax/tools/wasm_harness.js \
             target/wasm32-unknown-unknown/debug/wasm_highlight.wasm \
-            crates/syntax/crates/syntax-wasm/expected.txt
+            crates/syntax-wasm/expected.txt
 
       - name: Benchmarks (quick run, recorded as an artifact)
         working-directory: crates/syntax
@@ -214,7 +218,7 @@ jobs:
           if (-not $vsPath) { Write-Error "no Visual Studio C++ tools found"; exit 1 }
           Import-Module (Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
           Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64"
-          cl /nologo /std:c++17 /EHsc /W4 crates/syntax/crates/syntax-cabi/host/host_roundtrip.cxx
+          cl /nologo /std:c++17 /EHsc /W4 crates/syntax-cabi/host/host_roundtrip.cxx
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $dll = (Resolve-Path target/debug/Lexilla.dll).Path
           & .\host_roundtrip.exe $dll
@@ -310,7 +314,7 @@ jobs:
             arch_flags=(-arch x86_64)
           fi
           clang++ -std=c++17 -Wall -Wextra "${arch_flags[@]}" \
-            crates/syntax/crates/syntax-cabi/host/host_roundtrip.cxx -o host_roundtrip
+            crates/syntax-cabi/host/host_roundtrip.cxx -o host_roundtrip
           dylib=""
           for candidate in "target/$RUST_TARGET/debug/libLexilla.dylib" "target/debug/libLexilla.dylib"; do
             if [ -f "$candidate" ]; then

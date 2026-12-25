@@ -124,7 +124,7 @@ and the same bytes fed the same way always produce the same answer.
 ```toml
 [dependencies]
 # Inside the NotepadRust workspace (how the application consumes it):
-encode-detect = { path = "../encodedetect/crates/encode-detect" }
+encode-detect = { path = "../encodedetect" }
 ```
 
 Inside the unified workspace the crate resolves as a local path
@@ -243,7 +243,7 @@ bash ci/soak-abi.sh          # 200k-cycle ABI soak
 ## License
 
 Original code is licensed under your choice of
-[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
+[MIT](../../LICENSE-MIT) or [Apache-2.0](../../LICENSE-APACHE).
 
 The detection data tables, the test corpus and the compatibility header
 come from third-party sources and carry separate notices; see

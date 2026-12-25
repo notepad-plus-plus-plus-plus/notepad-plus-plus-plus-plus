@@ -3,8 +3,9 @@
 ## License
 
 Original code in this repository is licensed under your choice of
-**MIT** or **Apache-2.0** ([LICENSE-MIT](LICENSE-MIT),
-[LICENSE-APACHE](LICENSE-APACHE)).
+**MIT** or **Apache-2.0** (the repository's root
+[LICENSE-MIT](../../LICENSE-MIT) and
+[LICENSE-APACHE](../../LICENSE-APACHE)).
 
 ## Third-party material
 
