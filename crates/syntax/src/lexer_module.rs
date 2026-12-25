@@ -308,6 +308,18 @@ impl Catalogue {
         self.modules.len() + self.extended.len()
     }
 
+    /// Number of modules in the frozen reference catalogue — the part
+    /// the C ABI enumerates. The `extended` feature grows the Rust
+    /// API's catalogue only; the enumerable C ABI surface
+    /// (`GetLexerCount`, `GetLexerName`, `GetLexerFactory` and
+    /// index-based creation) is pinned to the reference's modules
+    /// regardless of the feature — the documented Phase 5 freeze
+    /// decision, revisited only with an additive ABI v2.
+    #[must_use]
+    pub fn reference_count(&self) -> usize {
+        self.modules.len()
+    }
+
     /// Name of the module at `index`, or empty (`Name`).
     #[must_use]
     pub fn name(&self, index: usize) -> &'static str {

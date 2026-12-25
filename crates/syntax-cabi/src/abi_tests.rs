@@ -894,3 +894,39 @@ fn json_through_abi_with_comments() {
 
     unsafe { (vtable.release)(lexer) };
 }
+
+/// The Phase 5 freeze contract, exercised directly under the
+/// `extended` feature: the runtime catalogue IS larger than the
+/// reference's 139, yet the enumerable C ABI surface stays pinned to
+/// 139 — and the first-party lexers stay reachable by name through
+/// `CreateLexer` (additive, non-enumerating reach).
+#[cfg(feature = "extended")]
+#[test]
+fn extended_feature_does_not_widen_the_abi_catalogue() {
+    // The Rust-side catalogue really is larger under the feature —
+    // otherwise this test would assert nothing.
+    assert!(
+        notepadrust_syntax::catalogue().count() > 139,
+        "run with --features extended: the runtime catalogue must grow"
+    );
+    assert_eq!(notepadrust_syntax::catalogue().reference_count(), 139);
+    // ...but the enumerable C ABI surface stays frozen at 139.
+    assert_eq!(GetLexerCount(), 139);
+    let mut buffer = [0 as c_char; 64];
+    unsafe { GetLexerName(139, buffer.as_mut_ptr(), 64) };
+    assert_eq!(cstr(buffer.as_ptr()), "");
+    assert!(GetLexerFactory(139).is_none());
+    // First-party lexers remain reachable by name over the ABI.
+    let hcl = unsafe { CreateLexer(c"hcl".as_ptr()) };
+    assert!(
+        !hcl.is_null(),
+        "CreateLexer(\"hcl\") must work under extended"
+    );
+    let vtable = unsafe { vtable_of(hcl) };
+    assert_eq!(cstr(unsafe { (vtable.get_name)(hcl) }), "hcl");
+    assert_eq!(unsafe { (vtable.get_identifier)(hcl) }, 201); // SCLEX_HCL
+    unsafe { (vtable.release)(hcl) };
+    // And a name outside every catalogue is still null.
+    let missing = unsafe { CreateLexer(c"not-a-lexer".as_ptr()) };
+    assert!(missing.is_null());
+}

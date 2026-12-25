@@ -15,4 +15,11 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 notepadrust-syntax = { path = "../syntax" }
 
+[features]
+# Forwards the engine's Phase 5 feature so the C ABI's freeze contract
+# is directly testable: the runtime catalogue grows past the frozen
+# 139, and the enumerable ABI surface must stay pinned to it
+# (`abi_tests::extended_feature_does_not_widen_the_abi_catalogue`).
+extended = ["notepadrust-syntax/extended"]
+
 [lints]

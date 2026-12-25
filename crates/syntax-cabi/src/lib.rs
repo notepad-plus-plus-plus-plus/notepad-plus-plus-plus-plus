@@ -586,15 +586,6 @@ static LEXER_OBJECT_VTABLE: LexerObjectVTable = LexerObjectVTable {
 /// `LV_RELEASE_5` as reported by lexer objects.
 const LV_RELEASE_5: i32 = 3;
 
-/// The frozen reference catalogue the C ABI exposes: the exact 139
-/// registration order, independent of the `extended` feature — its
-/// first-party lexers are Rust-API-only by the documented 0.9.0
-/// decision (see `docs/abi-v2-decision.md`, catalogue extension
-/// points). Feature-unified builds pin every C surface to this slice.
-fn reference_modules() -> &'static [&'static notepadrust_syntax::lexer_module::LexerModule] {
-    notepadrust_syntax::catalogue().modules()
-}
-
 /// Create a lexer instance by name (`CreateLexer`).
 ///
 /// Returns null when `name` is unknown, mirroring the C++ library.
@@ -606,21 +597,23 @@ fn reference_modules() -> &'static [&'static notepadrust_syntax::lexer_module::L
 pub unsafe extern "system" fn CreateLexer(name: *const c_char) -> *mut c_void {
     let name_bytes = unsafe { c_bytes(name) };
     let name_str = String::from_utf8_lossy(name_bytes);
-    match reference_modules()
-        .iter()
-        .copied()
-        .find(|lm| lm.language_name == name_str)
-        .map(|lm| lm.create())
-    {
+    match notepadrust_syntax::create_lexer(&name_str) {
         Some(lexer) => Box::into_raw(Box::new(CLexerObject::new(lexer))) as *mut c_void,
         None => std::ptr::null_mut(),
     }
 }
 
 /// Number of lexers in the catalogue (`GetLexerCount`).
+///
+/// Pinned to the frozen reference catalogue (`reference_count`): the
+/// `extended` feature's first-party lexers grow the Rust API only —
+/// the enumerable C ABI surface stays at the reference's 139, the
+/// documented Phase 5 freeze decision, revisited only with an
+/// additive ABI v2. Reachable-by-name first-party lexers stay
+/// reachable through [`CreateLexer`] (additive, non-enumerating).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLexerCount() -> c_int {
-    reference_modules().len() as c_int
+    notepadrust_syntax::catalogue().reference_count() as c_int
 }
 
 /// Copy the name of lexer `index` into `name` (`GetLexerName`).
@@ -634,9 +627,15 @@ pub extern "system" fn GetLexerCount() -> c_int {
 /// `name` must be writable for `buflength` bytes and must not be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn GetLexerName(index: c_uint, name: *mut c_char, buflength: c_int) {
-    let lexer_name = reference_modules()
-        .get(index as usize)
-        .map_or("", |lm| lm.language_name);
+    // The freeze pin: indices at or past the reference catalogue have
+    // no name over the C ABI, exactly like out-of-range indices — the
+    // enumerable surface never widens under `extended`.
+    let catalogue = notepadrust_syntax::catalogue();
+    let lexer_name = if (index as usize) < catalogue.reference_count() {
+        catalogue.name(index as usize)
+    } else {
+        ""
+    };
     unsafe { *name = 0 };
     let name_len = lexer_name.len();
     if (buflength as usize) > name_len {
@@ -650,11 +649,16 @@ pub unsafe extern "system" fn GetLexerName(index: c_uint, name: *mut c_char, buf
 pub type LexerFactoryFunction = unsafe extern "system" fn() -> *mut c_void;
 
 /// Create the lexer at catalogue `index` as a C object.
+///
+/// Same freeze pin: index-based creation serves the reference
+/// catalogue only (the thunk table is generated from it); first-party
+/// lexers are reachable by name through [`CreateLexer`].
 unsafe extern "system" fn create_by_index(index: u32) -> *mut c_void {
-    match reference_modules()
-        .get(index as usize)
-        .map(|lm| lm.create())
-    {
+    let catalogue = notepadrust_syntax::catalogue();
+    if index as usize >= catalogue.reference_count() {
+        return std::ptr::null_mut();
+    }
+    match catalogue.create(index as usize) {
         Some(lexer) => Box::into_raw(Box::new(CLexerObject::new(lexer))) as *mut c_void,
         None => std::ptr::null_mut(),
     }
@@ -966,7 +970,12 @@ pub extern "system" fn GetLexerFactory(index: c_uint) -> Option<LexerFactoryFunc
         factory_137,
         factory_138,
     ];
-    if (index as usize) < reference_modules().len() {
+    // The freeze pin: the thunk table covers the frozen reference
+    // catalogue and never grows with `extended` (regenerating it for
+    // feature-dependent sizes would make the .so surface depend on
+    // build flags — the documented reason the enumerable ABI is
+    // frozen instead).
+    if (index as usize) < notepadrust_syntax::catalogue().reference_count() {
         THUNKS.get(index as usize).copied()
     } else {
         None
@@ -982,12 +991,7 @@ pub extern "system" fn GetLexerFactory(index: c_uint) -> Option<LexerFactoryFunc
 #[unsafe(no_mangle)]
 pub extern "system" fn LexerNameFromID(identifier: c_int) -> *const c_char {
     static NAME_BUFFER: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
-    match reference_modules()
-        .iter()
-        .copied()
-        .find(|lm| lm.language == identifier)
-        .map(|lm| lm.language_name)
-    {
+    match notepadrust_syntax::lexer_name_from_id(identifier) {
         Some(name) => {
             let mut buffer = NAME_BUFFER.lock().expect("name buffer");
             buffer.clear();

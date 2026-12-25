@@ -4,6 +4,42 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.10.1] — 2026-12-25
+
+Contract repair and CI coverage for the extended catalogue.
+
+### Fixed
+
+- The enumerable C ABI surface is now PINNED to the frozen reference
+  catalogue (`reference_count`), making the documented Phase 5
+  freeze decision true in code: under the `extended` feature
+  `GetLexerCount` reported the grown runtime catalogue (141) while
+  the factory thunk table — generated from the frozen list — stopped
+  at 139, an inconsistent surface that
+  `abi_tests::factory_for_every_entry` failed on ("no factory for
+  catalogue index 139"). `GetLexerCount`, `GetLexerName`,
+  `GetLexerFactory` and index-based creation now serve exactly the
+  reference's 139 in every build configuration; first-party lexers
+  stay reachable by NAME through `CreateLexer` and by ID through
+  `LexerNameFromID` (additive, non-enumerating reach — widening the
+  enumerable surface remains an ABI v2 decision per
+  `docs/abi-v2-decision.md`).
+- clippy 1.101 repair: the new `almost_complete_range` lint fails
+  the CI `-D warnings` gate on `hex.rs`'s five S-record record-type
+  OR patterns; they are now exclusive byte ranges
+  (`b'1'..=b'3'` etc.) with identical behaviour.
+
+### Added
+
+- The `extended` configuration is now CI-tested: the Linux job runs
+  `cargo test --workspace --features extended` and the matching
+  clippy gate (the feature that ships first-party lexers previously
+  had no CI coverage at all), and the C ABI crate forwards the
+  feature so its freeze contract is directly asserted —
+  `abi_tests::extended_feature_does_not_widen_the_abi_catalogue`
+  proves the runtime catalogue grows past 139 while the enumerable
+  ABI stays pinned and `CreateLexer("hcl")` keeps working.
+
 ## [0.10.0] — 2026-12-25
 
 Roadmap Phase 5 instalment 2: `hcl` (HashiCorp Configuration

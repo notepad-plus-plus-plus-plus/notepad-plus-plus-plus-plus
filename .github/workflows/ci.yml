@@ -65,6 +65,17 @@ jobs:
           cargo test --workspace --features edit
           cargo clippy --workspace --all-targets --features edit -- -D warnings
 
+      - name: Extended catalogue (Phase 5 first-party lexers)
+        run: |
+          # The `extended` feature ships the first-party lexers; this
+          # job keeps the whole configuration CI-tested: the engine's
+          # extended suites (differential fixtures, metadata, the
+          # campaign's extra cases) AND the C ABI freeze contract
+          # (the enumerable surface stays pinned to the reference's
+          # 139 while the runtime catalogue grows).
+          cargo test --workspace --features extended
+          cargo clippy --workspace --all-targets --features extended -- -D warnings
+
       - name: Build the Lexilla shared library
         run: cargo build -p notepadrust-syntax-cabi
 
