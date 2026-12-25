@@ -165,24 +165,24 @@ fn get_srec_address_field_size(styler: &mut LexAccessor<'_>, rec_start_pos: isiz
 fn get_srec_address_field_type(styler: &mut LexAccessor<'_>, rec_start_pos: isize) -> i32 {
     match styler.safe_get_char_at(rec_start_pos + 1, b'\0') {
         b'0' => SCE_HEX_NOADDRESS,
-        b'1' | b'2' | b'3' => SCE_HEX_DATAADDRESS,
+        b'1'..=b'3' => SCE_HEX_DATAADDRESS,
         b'5' | b'6' => SCE_HEX_RECCOUNT,
-        b'7' | b'8' | b'9' => SCE_HEX_STARTADDRESS,
+        b'7'..=b'9' => SCE_HEX_STARTADDRESS,
         _ => SCE_HEX_ADDRESSFIELD_UNKNOWN,
     }
 }
 
 fn get_srec_data_field_type(styler: &mut LexAccessor<'_>, rec_start_pos: isize) -> i32 {
     match styler.safe_get_char_at(rec_start_pos + 1, b'\0') {
-        b'0' | b'1' | b'2' | b'3' => SCE_HEX_DATA_ODD,
-        b'5' | b'6' | b'7' | b'8' | b'9' => SCE_HEX_DATA_EMPTY,
+        b'0'..=b'3' => SCE_HEX_DATA_ODD,
+        b'5'..=b'9' => SCE_HEX_DATA_EMPTY,
         _ => SCE_HEX_DATA_UNKNOWN,
     }
 }
 
 fn get_srec_required_data_field_size(styler: &mut LexAccessor<'_>, rec_start_pos: isize) -> isize {
     match styler.safe_get_char_at(rec_start_pos + 1, b'\0') {
-        b'5' | b'6' | b'7' | b'8' | b'9' => 0,
+        b'5'..=b'9' => 0,
         _ => {
             get_srec_byte_count(styler, rec_start_pos) as isize
                 - get_srec_address_field_size(styler, rec_start_pos)
