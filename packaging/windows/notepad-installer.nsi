@@ -15,11 +15,14 @@
 ;   HOMEPAGE           the project URL
 
 Unicode true
+SetCompressor /SOLID lzma
+; amd64-unicode needs the compressor chosen first: the Windows NSIS
+; package ships no zlib-amd64 stub for the default compressor, and
+; Target would fail to find one for it.
 Target amd64-unicode
 ManifestDPIAware true
 ManifestDPIAwareness PerMonitorV2
 RequestExecutionLevel admin
-SetCompressor /SOLID lzma
 
 !define PRODUCTNAME       "Notepad"
 !define MANUFACTURER      "notepadrust contributors"
