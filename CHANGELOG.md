@@ -4,6 +4,57 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] — 2026-12-25
+
+Roadmap Phase 5 instalment 2: `hcl` (HashiCorp Configuration
+Language, the Terraform language) joins the `extended` catalogue —
+the second first-party lexer beyond the reference, at the full
+ported-lexer evidence bar.
+
+### Added — Phase 5, beyond the reference catalogue
+
+- `hcl` (`SCLEX_HCL`, id 201): block types recognised case-sensitively
+  at statement position (line start or after `{`/`}`; overridable word
+  list 0 — resource/variable/output/module/provider/data/terraform/
+  locals by default), value keywords anywhere (word list 1:
+  true/false/null), `#` and `//` line comments plus `/* … */` block
+  comments (restart-safe: a restart inside a block comment
+  reconstructs it by scanning back for the nearest unmatched `/*` —
+  a pure function of the bytes), single-line `"…"` strings with `\"`
+  escapes (an unterminated quote styles to the line end, never across
+  a restart boundary — the dockerfile discipline), `${…}`
+  interpolation inside strings and heredocs (line-local), and
+  `<<[-]DELIM` heredocs styled through the terminator line,
+  restart-safe by the same styled back-scan reconstruction as
+  `dockerfile`'s, with CRLF twins comparing content rather than
+  terminators. Folding is brace-based and style-gated (only
+  operator-styled braces count — braces inside strings, heredocs and
+  comments never do), with each line's level derived from the
+  previous line's STORED level word plus its own open/close delta —
+  restart- and sliding-window-safe by construction — and
+  `fold.compact` flagging blank lines.
+- Evidence bar: three hand-verified fixtures in the differential
+  manifest (blocks/nesting/folding, all three comment forms plus
+  unterminated-string and embedded-comment edges, both heredoc forms
+  with interpolation and a brace inside the body — styles verified by
+  semantic region and fold levels exactly against spec-derived
+  arrays), 12 unit tests including per-line restart convergence and
+  full CRLF-twin style equality (a stricter bar than the campaign's
+  own CRLF protocol), first-party metadata conformance
+  (`lexerMetadata-firstparty.txt`, now two lexers), a README
+  per-lexer row, SHA256SUMS regenerated, and full property-campaign
+  coverage under the feature (5076 cases green; the campaign's
+  language-soup and truncation documents splice the hcl fixtures).
+- The lib.rs catalogue count assertions track 141 modules under the
+  feature (139 reference + dockerfile + hcl); the C ABI catalogue
+  stays frozen at the reference 139.
+
+### Verified
+
+- fmt, clippy `-D warnings` in BOTH feature configurations, 13 test
+  binaries green in each, the campaign 0.75 s release, and both
+  `no_std` builds (bare and `extended`) compile.
+
 ## [0.9.1] — 2026-12-25
 
 The content-fed re-audit of every exemption ledger — the standing

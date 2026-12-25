@@ -5060,3 +5060,39 @@ pub const SCE_DOCKERFILE_NUMBER: i32 = 6;
 /// `SCE_DOCKERFILE_HEREDOC` — Dockerfile heredoc content
 /// (`RUN <<EOF ... EOF`, including the terminator line).
 pub const SCE_DOCKERFILE_HEREDOC: i32 = 7;
+
+/// `SCLEX_HCL` — HashiCorp Configuration Language (Terraform)
+/// (first-party, Phase 5; not in the reference catalogue).
+///
+/// The ID allocates from the first-party range documented at
+/// [`SCLEX_DOCKERFILE`]: 200+.
+pub const SCLEX_HCL: i32 = 201;
+
+/// `SCE_HCL_DEFAULT` — HCL white space.
+pub const SCE_HCL_DEFAULT: i32 = 0;
+/// `SCE_HCL_COMMENT` — HCL comment (`# ...` and `// ...` to end of
+/// line, `/* ... */` across lines).
+pub const SCE_HCL_COMMENT: i32 = 1;
+/// `SCE_HCL_IDENTIFIER` — HCL identifier or attribute name.
+pub const SCE_HCL_IDENTIFIER: i32 = 2;
+/// `SCE_HCL_BLOCK` — HCL block type keyword (word list 0:
+/// `resource`, `variable`, `output`, `module`, `provider`, `data`,
+/// `terraform`, `locals`).
+pub const SCE_HCL_BLOCK: i32 = 3;
+/// `SCE_HCL_KEYWORD` — HCL value keyword (word list 1: `true`,
+/// `false`, `null`).
+pub const SCE_HCL_KEYWORD: i32 = 4;
+/// `SCE_HCL_STRING` — HCL quoted string (`"..."`, single-line by
+/// spec, with `\"` escapes).
+pub const SCE_HCL_STRING: i32 = 5;
+/// `SCE_HCL_NUMBER` — HCL numeric literal.
+pub const SCE_HCL_NUMBER: i32 = 6;
+/// `SCE_HCL_OPERATOR` — HCL operator or delimiter (including the
+/// `<<[-]DELIM` heredoc opener token).
+pub const SCE_HCL_OPERATOR: i32 = 7;
+/// `SCE_HCL_HEREDOC` — HCL heredoc content (`<<EOT ... EOT`,
+/// including the terminator line).
+pub const SCE_HCL_HEREDOC: i32 = 8;
+/// `SCE_HCL_INTERPOLATION` — HCL interpolation (`${...}`) inside a
+/// string or heredoc.
+pub const SCE_HCL_INTERPOLATION: i32 = 9;

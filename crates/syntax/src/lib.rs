@@ -292,7 +292,8 @@ pub fn catalogue() -> &'static lexer_module::Catalogue {
     // frozen order. The C ABI catalogue stays frozen; first-party
     // IDs allocate from 200.
     #[cfg(feature = "extended")]
-    static EXTENDED_MODULES: &[&lexer_module::LexerModule] = &[&lexers::dockerfile::LM_DOCKERFILE];
+    static EXTENDED_MODULES: &[&lexer_module::LexerModule] =
+        &[&lexers::dockerfile::LM_DOCKERFILE, &lexers::hcl::LM_HCL];
     #[cfg(not(feature = "extended"))]
     static EXTENDED_MODULES: &[&lexer_module::LexerModule] = &[];
 
@@ -380,7 +381,7 @@ mod tests {
         // The default build keeps the exact reference catalogue; the
         // `extended` feature appends the first-party lexers after it.
         #[cfg(feature = "extended")]
-        assert_eq!(cat.count(), 140);
+        assert_eq!(cat.count(), 141);
         #[cfg(not(feature = "extended"))]
         assert_eq!(cat.count(), 139);
         assert_eq!(cat.name(0), "a68k");
@@ -524,6 +525,8 @@ mod tests {
         assert_eq!(cat.name(138), "zig");
         #[cfg(feature = "extended")]
         assert_eq!(cat.name(139), "dockerfile");
+        #[cfg(feature = "extended")]
+        assert_eq!(cat.name(140), "hcl");
         assert_eq!(
             cat.find_by_id(constants::SCLEX_BASH)
                 .map(|lm| lm.language_name),

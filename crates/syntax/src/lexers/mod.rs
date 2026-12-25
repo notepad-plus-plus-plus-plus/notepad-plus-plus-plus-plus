@@ -77,6 +77,9 @@ pub mod gap;
 pub mod gdscript;
 pub mod gui4cli;
 pub mod haskell;
+/// First-party lexer beyond the reference catalogue (Phase 5).
+#[cfg(feature = "extended")]
+pub mod hcl;
 pub mod hex;
 pub mod hollywood;
 pub mod html;

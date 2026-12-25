@@ -2474,8 +2474,8 @@ fn campaign(master: u64, mult: usize, progress: &Arc<Mutex<String>>) -> CaseCoun
 }
 
 /// The full deterministic property campaign — PART OF THE DEFAULT SUITE
-/// since 2026-12-24 (0.7.2): 5004 cases over all 139 lexers (5040 with
-/// the `extended` feature's dockerfile cases), every
+/// since 2026-12-24 (0.7.2): 5004 cases over all 139 lexers (5076 with
+/// the `extended` feature's dockerfile and hcl cases), every
 /// invariant check executed, ZERO pinned port bugs (see the empty
 /// [`KNOWN_BUGS`] — every defect found by the campaign is fixed and
 /// probe-verified: edifact's truncated-UNA styling, x12's

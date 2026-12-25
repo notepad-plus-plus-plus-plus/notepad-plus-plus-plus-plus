@@ -234,7 +234,7 @@ fn metadata_conformance() {
     #[cfg(feature = "extended")]
     let (names, lexers) = {
         let (fp_names, fp_lexers) = parse_metadata(&firstparty_metadata_path());
-        assert_eq!(fp_names.len(), 1, "expected the first-party metadata");
+        assert_eq!(fp_names.len(), 2, "expected the first-party metadata");
         let mut all_names = names;
         all_names.extend(fp_names);
         let mut all_lexers = lexers;

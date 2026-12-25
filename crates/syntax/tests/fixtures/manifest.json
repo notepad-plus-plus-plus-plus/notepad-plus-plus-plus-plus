@@ -7728,5 +7728,59 @@
   "props": "fold=1",
   "text_file": "dockerfile_edges.txt",
   "expected_file": "dockerfile_edges.expected"
+ },
+ {
+  "lexer": "hcl",
+  "name": "blocks",
+  "keywords": [
+   "resource variable output module provider data terraform locals",
+   "true false null",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-"
+  ],
+  "props": "fold=1",
+  "text_file": "hcl_blocks.txt",
+  "expected_file": "hcl_blocks.expected"
+ },
+ {
+  "lexer": "hcl",
+  "name": "comments_strings",
+  "keywords": [
+   "resource variable output module provider data terraform locals",
+   "true false null",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-"
+  ],
+  "props": "fold=1",
+  "text_file": "hcl_comments_strings.txt",
+  "expected_file": "hcl_comments_strings.expected"
+ },
+ {
+  "lexer": "hcl",
+  "name": "heredocs",
+  "keywords": [
+   "resource variable output module provider data terraform locals",
+   "true false null",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-",
+   "-"
+  ],
+  "props": "fold=1",
+  "text_file": "hcl_heredocs.txt",
+  "expected_file": "hcl_heredocs.expected"
  }
 ]

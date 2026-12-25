@@ -1,5 +1,6 @@
-There are 1 first-party lexers (Phase 5, `extended` feature only).
+There are 2 first-party lexers (Phase 5, `extended` feature only).
     dockerfile
+    hcl
 
 Lexer dockerfile
     Properties:
@@ -19,3 +20,24 @@ Lexer dockerfile
           5 SCE_DOCKERFILE_STRING [string] Quoted string
           6 SCE_DOCKERFILE_NUMBER [number] Number
           7 SCE_DOCKERFILE_HEREDOC [string heredoc] Heredoc content
+
+Lexer hcl
+    Properties:
+        bool   fold
+               Set this property to 0 to disable block folding.
+        bool   fold.compact
+               Set this property to 1 to mark blank lines as fold points.
+    Word Lists:
+        Block types
+        Value keywords
+    Styles:
+          0 SCE_HCL_DEFAULT [default] White space
+          1 SCE_HCL_COMMENT [comment] Comment (#, // and /* */)
+          2 SCE_HCL_IDENTIFIER [identifier] Identifier or attribute name
+          3 SCE_HCL_BLOCK [keyword block] Block type keyword (word list 0)
+          4 SCE_HCL_KEYWORD [keyword] Value keyword (word list 1)
+          5 SCE_HCL_STRING [string] Quoted string (single-line)
+          6 SCE_HCL_NUMBER [number] Number
+          7 SCE_HCL_OPERATOR [operator] Operator or delimiter (incl. <<[-]DELIM openers)
+          8 SCE_HCL_HEREDOC [string heredoc] Heredoc content
+          9 SCE_HCL_INTERPOLATION [variable interpolation] ${...} interpolation inside strings and heredocs

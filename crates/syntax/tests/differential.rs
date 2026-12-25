@@ -157,7 +157,7 @@ fn differential_fixtures() {
     // list is EMPTY and every manifest entry must run — a broken
     // `dockerfile` creation fails hard, it is never skipped.
     #[cfg(not(feature = "extended"))]
-    const EXTENDED_ONLY_FIXTURES: &[&str] = &["dockerfile"];
+    const EXTENDED_ONLY_FIXTURES: &[&str] = &["dockerfile", "hcl"];
     #[cfg(feature = "extended")]
     const EXTENDED_ONLY_FIXTURES: &[&str] = &[];
     for entry in &manifest {
