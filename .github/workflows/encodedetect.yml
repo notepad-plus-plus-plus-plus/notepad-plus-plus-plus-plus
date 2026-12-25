@@ -1,7 +1,7 @@
 name: EncodeDetect engine
 
-# The EncodeDetect component's special configurations, kept from the
-# standalone EncodeDetect repository and scoped to crates/encodedetect:
+# The encoding engine's special configurations, scoped to the
+# encoding subsystem's crates:
 # full-breadth accuracy, the no_std builds, the fuzz campaign, and the
 # wasm32 cross-compiles. Plain workspace fmt/clippy/tests and the
 # default-feature suite run in ci.yml.

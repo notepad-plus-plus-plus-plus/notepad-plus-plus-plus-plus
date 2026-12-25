@@ -2,11 +2,12 @@
 
 This is the host integration guide: how an editor embeds the lexers,
 drives styling and folding, and — the part that makes incremental
-editing work — re-lexes after a change. Everything here is the shipped
+editing work — re-lexes after a change. It documents the embedding the
+application itself uses (`npp-core`'s lexing bridge drives exactly this
+protocol through the `edit` adapter). Everything here is the shipped
 API (`notepadrust-syntax`); a complete runnable version of every snippet
 is in `examples/rust-host/src/main.rs`, and the same protocol drives the
-WASM example (`crates/syntax-wasm`) and the Edit adapter (the `edit`
-feature).
+wasm32 parity target (`crates/syntax-wasm`).
 
 The model in one paragraph: the host owns the text buffer and four
 per-document arrays — style bytes (one per text byte), fold levels (one

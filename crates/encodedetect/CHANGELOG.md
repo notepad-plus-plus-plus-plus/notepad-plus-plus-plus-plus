@@ -1,5 +1,15 @@
 # Changelog
 
+> **Historical record.** This file documents the encoding engine's
+> releases while it was a standalone project (final version 1.0.0).
+> Since the repository consolidation the engine is an internal
+> subsystem of NotepadRust and shares the workspace's single version
+> line (0.1.0); changes now appear in the repository's unified release
+> notes, not here. The entries below are preserved unchanged. The
+> workspace's unified version does not reset the C ABI's compatibility
+> guarantees documented below; the ABI surface is verified by the
+> Native-ABI workflow.
+
 All notable changes to EncodeDetect are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Since
 1.0 the public Rust API and the C ABI are stable: additions are

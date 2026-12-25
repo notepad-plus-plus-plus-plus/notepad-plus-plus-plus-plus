@@ -17,8 +17,8 @@ EncodeDetect ships **two native libraries from one engine**:
 
 There are not two detectors: both libraries are thin wrappers over the
 same shared FFI implementation
-([`crates/encode-detect-ffi`](../crates/encode-detect-ffi)) and the same safe
-Rust engine ([`crates/encode-detect`](../crates/encode-detect)).
+([`crates/encode-detect-ffi`](../../encodedetect-ffi)) and the same safe
+Rust engine ([`crates/encode-detect`](../)).
 
 * Reference revision used for compatibility verification:
   uchardet `06029ec3340cdf6bf9a6a537dafb3f39eda0560e`.

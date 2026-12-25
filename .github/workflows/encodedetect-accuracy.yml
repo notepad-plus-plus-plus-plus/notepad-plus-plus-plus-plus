@@ -1,7 +1,7 @@
 name: EncodeDetect accuracy
 
-# The accuracy bake-off gate (kept from the standalone EncodeDetect
-# repository): measures detection accuracy against the pinned uchardet
+# The accuracy bake-off gate for the encoding engine: measures
+# detection accuracy against the pinned uchardet
 # and chardetng oracles and gates the result against the committed
 # baseline.
 

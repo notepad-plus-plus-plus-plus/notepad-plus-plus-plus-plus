@@ -1,36 +1,32 @@
 <div align="center">
 
-# Edit
+# The editing engine
 
-**An independent, embeddable Rust text-editing engine.**
+**NotepadRust's text-editing engine.**
 
-The editing engine used by [Notepad](https://github.com/notepadrust/notepadrust),
-designed to work with [Syntax](https://github.com/notepadrust/notepadrust/tree/develop/crates/syntax), the
-first-party lexical analysis engine.
-
-> This component lives inside the unified
-> [NotepadRust repository](https://github.com/notepadrust/notepadrust)
-> (source: [`crates/edit`](https://github.com/notepadrust/notepadrust/tree/develop/crates/edit));
-> the standalone Edit repository is archived for historical reference
-> only.
-
-[![CI](https://github.com/notepadrust/notepadrust/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/notepadrust/notepadrust/actions/workflows/ci.yml)
+Part of the [Notepad](https://github.com/notepadrust/notepadrust)
+application; pairs with the [lexical engine](../syntax)
+and the [encoding engine](../encodedetect).
 
 </div>
 
-Edit is an independent, pure-Rust text-editing engine: a UTF-8 document model
-with per-byte styling, a persistent undo history, line-index tracking, and a
-`SCI_*` message surface that host applications use to drive an editor
-component. It is reusable on its own, with no filesystem, thread, or GUI
-dependencies.
+The editing engine is a pure-Rust UTF-8 document model with per-byte styling,
+a persistent undo history, line-index tracking, and a `SCI_*` message surface
+that the application drives an editor component through. It has no
+filesystem, thread, or GUI dependencies: the engine stays embeddable so the
+document layer of Notepad (the `npp-core` crate) can own it without dragging
+platform concerns into document semantics. The repository's
+[architecture overview](../../docs/architecture.md) explains how the
+subsystems fit together.
 
 ## Status
 
-Early development. The engine core (document, undo, styling, search, and a growing
-subset of the message interface) is implemented and tested. There is no platform
-frontend yet: Edit is currently a library, not a windowed control. Do not
+The engine core (document, undo, styling, search, and a growing subset of
+the message interface) is implemented and tested. The engine deliberately
+draws nothing: rendering, scrolling, and display live in the application's
+editor widget, which drives the engine through this message surface. Do not
 assume message coverage beyond the messages listed in
-[`crates/edit/src/messages.rs`](crates/edit/src/messages.rs).
+[`src/messages.rs`](src/messages.rs).
 
 ## Compatibility inventory
 
@@ -81,7 +77,7 @@ values follow):
   time against the folded needle (no folded copy of the document is ever
   materialized), forward searches stop at the first match, and backward
   search stays linear in the region size. A benchmark harness
-  (`crates/edit/benches/`, `cargo bench`) measures the large-document
+  (`benches/`, `cargo bench`) measures the large-document
   scenarios; an equivalence suite compares the rewritten paths against
   the previous algorithms across a randomized corpus.
 - Document state: read-only, EOL mode, UTF-8 code page, tab width.
@@ -818,30 +814,33 @@ do not send undocumented messages expecting behaviour.
 
 ## Build
 
-Rust 1.85 or newer (edition 2024).
+The workspace toolchain is managed by `rust-toolchain.toml` (stable, MSRV
+1.88). Building, testing, and linting happen from the repository root:
 
 ```sh
-cargo test --workspace --all-targets
-cargo clippy --workspace --all-targets -- -D warnings
+cargo test -p notepadrust-edit
+cargo clippy -p notepadrust-edit --all-targets -- -D warnings
 ```
 
-See [BUILD.md](BUILD.md) for details.
+[BUILD.md](BUILD.md) holds this engine's developer notes (case-conversion
+tables, benchmarks); the repository's root BUILD.md covers general building.
 
 ## Contributing
 
-Development happens on `develop`; pull requests should target it. Read
-[AGENTS.md](AGENTS.md) before making changes.
+Development happens on the repository's `develop` branch; pull requests
+should target it. Read the root [AGENTS.md](../../AGENTS.md) before making
+changes.
 
 ## Project relationship
 
-Edit is an independent first-party engine. The `SCI_*` message numbers and
-`SCFIND_*` flag values it dispatches follow the widely documented
-editing-component message interface so existing host code can be ported
-straight over; this repository is affiliated with no other project and
-contains no third-party engine source code.
+The engine is a first-party subsystem of NotepadRust. The `SCI_*` message
+numbers and `SCFIND_*` flag values it dispatches follow the widely
+documented editing-component message interface so host code (including the
+application's plugin bridge) ports straight over; NotepadRust is affiliated
+with no other project and contains no third-party engine source code.
 
 ## License
 
 Original code is licensed under your choice of
-[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE). The provenance
+[MIT](../../LICENSE-MIT) or [Apache-2.0](../../LICENSE-APACHE). The provenance
 record is [PROVENANCE.md](PROVENANCE.md).

@@ -18,9 +18,9 @@ LGPL 2.1 tri-license), with the upstream attribution:
 > Contributor(s): BYVoid, Jehan, and other uchardet contributors.
 
 The full license text is at the repository root
-([`LICENSE-MPL-1.1`](../../../LICENSE-MPL-1.1)); the complete
+([`LICENSE-MPL-1.1`](../LICENSE-MPL-1.1)); the complete
 provenance record is in
-[`THIRD-PARTY-NOTICES.md`](../../../THIRD-PARTY-NOTICES.md).
+[`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
 
 The corpus is test data only: it never ships in the built libraries,
 and the detection engine does not embed it.

@@ -1,14 +1,8 @@
 <div align="center">
 
-# EncodeDetect
+# The encoding engine
 
-**Character encoding detection for byte streams — written in Rust.**
-
-> This component lives inside the unified
-> [NotepadRust repository](https://github.com/notepadrust/notepadrust)
-> (source: [`crates/encodedetect`](https://github.com/notepadrust/notepadrust/tree/develop/crates/encodedetect));
-> the standalone EncodeDetect repository is archived for historical
-> reference only.
+**NotepadRust's character-encoding detection for byte streams.**
 
 [![CI](https://github.com/notepadrust/notepadrust/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/notepadrust/notepadrust/actions/workflows/ci.yml)
 [![Native ABI](https://github.com/notepadrust/notepadrust/actions/workflows/encodedetect-abi.yml/badge.svg?branch=develop)](https://github.com/notepadrust/notepadrust/actions/workflows/encodedetect-abi.yml)
@@ -16,9 +10,12 @@
 
 </div>
 
-EncodeDetect reads bytes and tells you what character encoding they are in.
-Give it a file, a buffer or a stream, and it returns a ranked list of
-candidate encodings with a confidence and, where possible, a language.
+The encoding engine reads bytes and tells you what character encoding they
+are in. Give it a file, a buffer or a stream, and it returns a ranked list of
+candidate encodings with a confidence and, where possible, a language. The
+application's document layer feeds it every file that opens; see the
+repository's [architecture overview](../../docs/architecture.md) for how the
+subsystems fit together.
 
 It handles Unicode (UTF-8, UTF-16, UTF-32), multi-byte CJK encodings
 (Shift_JIS, EUC-JP, GB18030, Big5, EUC-TW, Johab, UHC), ISO-2022 escape
@@ -121,16 +118,14 @@ and the same bytes fed the same way always produce the same answer.
 
 ## Rust
 
+The application consumes the engine as a workspace path dependency
+(`npp-core`'s `encode-detect = { path = "../encodedetect" }`), which is
+the supported embedding:
+
 ```toml
 [dependencies]
-# Inside the NotepadRust workspace (how the application consumes it):
 encode-detect = { path = "../encodedetect" }
 ```
-
-Inside the unified workspace the crate resolves as a local path
-dependency. External consumers may vendor the component directory or
-publish/download a crates.io release when one becomes available; the
-old Git-dependency workflow is retired.
 
 ```rust
 use encode_detect::{Encoding, detect_encoding, Detector};
@@ -177,10 +172,13 @@ fn main() {
 }
 ```
 
-## C and C++
+## C and C++ (compatibility surfaces)
 
-EncodeDetect builds `libtextdetect`, with the `textdetect_*` API declared
-in [`include/textdetect.h`](include/textdetect.h):
+The subsystem builds `libtextdetect`, with the `textdetect_*` API declared
+in [`include/textdetect.h`](include/textdetect.h). These native surfaces
+are the engine's compatibility commitment: the ABI workflow verifies their
+exported symbols, runs the C and C++ consumers against the real libraries,
+and holds the byte-exact differential against pinned upstream uchardet:
 
 ```c
 #include <textdetect.h>
@@ -204,7 +202,8 @@ for details.
 
 ## Installation and building
 
-Consuming from C or C++:
+The CMake install tree is exercised by the ABI workflow's clean-prefix
+install check; building it locally:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -217,14 +216,15 @@ package (`find_package(EncodeDetect)`) and pkg-config files for both
 `textdetect` and the compatibility interface. Details and linking
 recipes: [docs/integration.md](docs/integration.md).
 
-Building and testing from source requires Rust 1.88+ (edition 2024) and,
-for the native libraries and C tests, CMake with GCC/Clang or MSVC:
+Building and testing from source requires the workspace toolchain
+(stable, MSRV 1.88) and, for the native libraries and C tests, CMake with
+GCC/Clang or MSVC:
 
 ```sh
 cargo build --release
 cargo test --workspace --all-targets
 bash ci/abi-linux.sh        # C/C++ consumers, differential suite, install checks
-bash ci/soak-abi.sh          # 200k-cycle ABI soak
+bash ci/soak-abi.sh         # 200k-cycle ABI soak
 ```
 
 ## Documentation

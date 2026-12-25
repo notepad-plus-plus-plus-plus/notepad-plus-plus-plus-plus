@@ -73,7 +73,7 @@ are published as `docs/accuracy.md`:
    baseline.
 
 Reproduce the published numbers (also exactly what the CI
-[accuracy workflow](../.github/workflows/accuracy.yml) runs):
+[accuracy workflow](../../../.github/workflows/encodedetect-accuracy.yml) runs):
 
 ```sh
 bash tools/build-oracle.sh

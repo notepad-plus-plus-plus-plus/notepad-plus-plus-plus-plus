@@ -1,11 +1,14 @@
-# The mastery roadmap: making Syntax the strongest lexical-analysis library
+# The mastery roadmap: the strongest lexical-analysis engine
 
 Status: **adopted programme of record** (2026-12, unified edition). This
-document is the strategic roadmap for Syntax (`notepadrust-syntax`):
-what "the strongest lexical analysis and syntax-highlighting library"
-means, measured; how the reference compares against ours, class by class
-and file by file; the final architecture we are building toward; and
-the phased work programme that gets us there.
+document is the engineering programme for NotepadRust's lexical engine
+(`notepadrust-syntax`): what "the strongest lexical analysis and
+syntax-highlighting engine" means, measured; how the reference compares
+against ours, class by class and file by file; the final architecture we
+are building toward; and the phased work programme that gets us there.
+The engine is an internal subsystem of the NotepadRust application; the
+programme exists to serve the application's highlighting quality, not as
+an independent product plan.
 
 Two reference inspections back this document, both performed against
 source trees at the operator's archive: **Lexilla 5.6.0** (the direct

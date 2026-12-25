@@ -1,11 +1,12 @@
-# Integrating EncodeDetect
+# Integrating the encoding engine
 
-EncodeDetect can be consumed from **Rust** (the safe `encode-detect`
-crate), from **C** and from **C++** through either native interface
-(the primary `textdetect_*` API or the uchardet-compatible one). This
-guide covers the native paths; for the precise ABI semantics
-(ownership, string lifetimes, null handling) see
-[`docs/compatibility.md`](compatibility.md).
+The application consumes the engine from **Rust** (the safe
+`encode-detect` crate, via `npp-core`); the native interfaces (the
+primary `textdetect_*` API and the uchardet-compatible one) are the
+compatibility surfaces the Native-ABI workflow verifies — C and C++
+consumers exist in CI to prove them. This guide covers those paths; for
+the precise ABI semantics (ownership, string lifetimes, null handling)
+see [`docs/compatibility.md`](compatibility.md).
 
 Both native libraries are built from one engine: `libtextdetect`
 (primary, exports `textdetect_*` + `textdetect2_*` + `uchardet_*`)

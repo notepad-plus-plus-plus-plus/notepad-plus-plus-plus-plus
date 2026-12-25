@@ -1,11 +1,13 @@
-# The mastery roadmap: making EncodeDetect the strongest encoding-detection library
+# The mastery roadmap: the strongest encoding-detection engine
 
 Status: **adopted programme of record** (2026-12). This document is the
-strategic roadmap for EncodeDetect: what "the strongest character-encoding
-detection library" means, measured; how the three mature reference
-libraries compare against ours, class by class and file by file where
-applicable; the final architecture we are building toward; and the phased
-work programme that gets us there. The operational backlog of near-term
+engineering programme for NotepadRust's encoding engine: what "the
+strongest character-encoding detection engine" means, measured; how the
+three mature reference libraries compare against ours, class by class and
+file by file where applicable; the final architecture we are building
+toward; and the phased work programme that gets us there. The engine is an
+internal subsystem of the NotepadRust application; the programme serves
+the application's detection quality, not an independent product plan. The operational backlog of near-term
 engineering tasks remains [`docs/roadmap.md`](roadmap.md); when the two
 documents name the same work, this one states the goal and the backlog
 tracks the implementation state.

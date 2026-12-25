@@ -1,9 +1,9 @@
 name: Syntax engine
 
-# The Syntax component's own gates, kept from the standalone Syntax
-# repository and scoped to crates/syntax: the Lexilla-compatible C ABI
-# surface, the performance and parity gates, the no_std/wasm32/MSRV
-# configurations, and the first-party (extended) catalogue.
+# The lexical engine's own gates, scoped to its crates: the
+# Lexilla-compatible C ABI surface, the performance and parity gates,
+# the no_std/wasm32/MSRV configurations, and the first-party
+# (extended) catalogue.
 # Plain workspace fmt/clippy/tests (default features) run in ci.yml.
 
 on:
@@ -48,7 +48,7 @@ jobs:
           workspaces: crates/syntax
 
       - name: Byte-exact binary guards resolve in effect
-        # integrity.rs asserts the component's .gitattributes patterns
+        # integrity.rs asserts the subsystem's .gitattributes patterns
         # point at real files; this step proves the attributes actually
         # RESOLVE for a fixture on a fresh checkout (the `binary` macro
         # sets -text, so `git check-attr text` must report `unset`).
@@ -113,9 +113,8 @@ jobs:
 
       - name: Benchmarks (quick run, recorded as an artifact)
         working-directory: crates/syntax
-        # Runs inside the component directory so the recorded JSONL
-        # paths stay component-relative, as they were in the standalone
-        # repository's CI.
+        # Runs inside the subsystem directory so the recorded JSONL
+        # paths stay subsystem-relative.
         run: cargo bench -p notepadrust-syntax --bench lexing -- --quick --json | tee bench-results.jsonl
 
       - name: Upload benchmark results

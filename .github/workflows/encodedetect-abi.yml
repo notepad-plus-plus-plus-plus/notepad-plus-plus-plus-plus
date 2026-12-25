@@ -1,7 +1,7 @@
 name: EncodeDetect native ABI
 
-# Native-library pipeline for both C libraries (kept from the standalone
-# EncodeDetect repository; paths adjusted to crates/encodedetect):
+# Native-library pipeline for both C libraries of the encoding
+# engine (the subsystem root is crates/encodedetect):
 #   - build the cdylibs/staticlibs (release): libtextdetect (primary)
 #     and libuchardet (uchardet-compatible drop-in)
 #   - verify the exported symbol sets (24 v1 + 7 v2 + 12 compat

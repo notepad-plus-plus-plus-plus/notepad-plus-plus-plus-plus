@@ -1,29 +1,25 @@
 <div align="center">
 
-# Syntax
+# The lexical engine
 
-**Syntax is a standalone Rust lexical analysis and syntax-highlighting engine designed to work with Edit.**
+**NotepadRust's lexical-analysis and syntax-highlighting engine.**
 
 Language lexers, styling infrastructure, and a Lexilla-compatible C ABI —
 built for byte-exact behavioural parity with the classic lexer-library
 interface conventions.
 
-> This component lives inside the unified
-> [NotepadRust repository](https://github.com/notepadrust/notepadrust)
-> (source: [`crates/syntax`](https://github.com/notepadrust/notepadrust/tree/develop/crates/syntax));
-> the standalone Syntax repository is archived for historical reference
-> only.
-
 [![CI](https://github.com/notepadrust/notepadrust/actions/workflows/syntax.yml/badge.svg?branch=develop)](https://github.com/notepadrust/notepadrust/actions/workflows/syntax.yml)
 
 </div>
 
-Syntax is a standalone Rust lexical analysis and syntax-highlighting engine
-designed to work with Edit: it turns document text into styled tokens
-through language lexers, driven by Edit (or any host implementing the
-document interface). Lexer names, `SCLEX_*` identifiers, style numbers, word
-list slots, and property names follow the classic lexer-library conventions
-so existing host configuration ports over unchanged.
+The lexical engine turns document text into styled tokens through language
+lexers, driven by the editing engine (or any host implementing the document
+interface — the application's document layer embeds it through the `edit`
+adapter). Lexer names, `SCLEX_*` identifiers, style numbers, word list
+slots, and property names follow the classic lexer-library conventions so
+existing host configuration ports over unchanged. See the repository's
+[architecture overview](../../docs/architecture.md) for how the subsystems
+fit together.
 
 ## Status
 
@@ -405,7 +401,7 @@ optimization programme.
 ## Refined mode (Phase 3)
 
 `create_lexer_refined(name)` returns the same lexer in
-[`Mode::Refined`](crates/syntax/src/lexer_module.rs) — the reference's
+[`Mode::Refined`](src/lexer_module.rs) — the reference's
 documented intent with its defects fixed, while the C ABI keeps
 classic mode only. Every observable divergence is a row in
 [docs/compatibility.md](docs/compatibility.md) with a dual test pair
@@ -453,19 +449,20 @@ without a C++ toolchain.
 
 ## Project relationship
 
-Syntax is a first-party, independently developed engine of the notepadrust
-ecosystem, designed to work with Edit. Behavioural parity with the classic
-lexer-library conventions is verified by differential testing; the repository
+The lexical engine is a first-party subsystem of the NotepadRust
+application, developed in this repository and integrated with the editing
+engine through its `edit` adapter. Behavioural parity with the classic
+lexer-library conventions is verified by differential testing; the project
 is affiliated with no other project. The upstream Lexilla sources are
 Copyright 1998-2021 by Neil Hodgson and distributed under their own license;
 the vendored black-box regression corpus under
-`crates/syntax/tests/upstream-examples/` carries that license
+`tests/upstream-examples/` carries that license
 (`LICENSE-upstream.txt` alongside it).
 
 ## License
 
 Original code is licensed under your choice of
-[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE). The vendored
-reference corpus under `crates/syntax/tests/upstream-examples/`
+[MIT](../../LICENSE-MIT) or [Apache-2.0](../../LICENSE-APACHE). The vendored
+reference corpus under `tests/upstream-examples/`
 carries its upstream licence (`LICENSE-upstream.txt`); the full
 provenance record is [PROVENANCE.md](PROVENANCE.md).

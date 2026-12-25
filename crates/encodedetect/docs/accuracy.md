@@ -70,7 +70,7 @@ python3 tools/detect-bench/bench.py --check tools/detect-bench/baseline-v1.json
 ```
 
 One command from clean check-out to verified result; the CI
-[accuracy workflow](.github/workflows/accuracy.yml) runs exactly this
+[accuracy workflow](../../../.github/workflows/encodedetect-accuracy.yml) runs exactly this
 and fails on any regression against the recorded baseline (compat
 answers must be identical — the bit-exact contract — and no
 compat/modern accuracy aggregate may drop).

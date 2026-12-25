@@ -170,7 +170,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test
-        # Every workspace member, application and components alike:
+        # Every workspace member, application and engines alike:
         # since the consolidation this one command covers the engine
         # suites that used to run in the Edit and EncodeDetect
         # repositories' own CI.

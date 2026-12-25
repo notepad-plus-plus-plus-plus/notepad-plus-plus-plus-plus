@@ -215,35 +215,52 @@ This roadmap tracks everything mature desktop editors offer, as an honest invent
 
 - **[User guide](https://github.com/notepadrust/notepadrust/wiki)** — installation, editing, search, settings, and troubleshooting.
 - **[Build guide](BUILD.md)** — toolchain requirements and local build instructions.
-- **[Development guide](AGENTS.md)** — architecture, engineering standards, branches, and parallel development.
+- **[Architecture](docs/architecture.md)** — the subsystem map, dependency rules, and the document lifecycle.
+- **[Development guide](AGENTS.md)** — engineering standards, branches, and parallel development.
 - **[Releases](https://github.com/notepadrust/notepadrust/releases)** — development builds and stable releases.
 
 ## Building
 
 See [BUILD.md](BUILD.md) for the required Windows toolchain and build commands. The application is written in Rust and uses GPUI Kit for its native interface and editor foundation.
 
-## Components
+## Architecture
 
-Notepad is one Cargo workspace built from four cooperating projects. The
-application consumes the three engines as workspace-local path
-dependencies — no separate repository is required to build anything.
+Notepad is one application and one Cargo workspace: seventeen internal
+crates whose boundaries follow responsibilities, not history. The
+application family carries the product; three engines provide text
+editing, lexical analysis, and encoding detection behind a single
+integration point; a handful of compatibility targets keep the
+engines' external ABI promises verifiable. The full map, with the
+dependency rules and the document lifecycle, is
+[docs/architecture.md](docs/architecture.md).
 
-| Component | Workspace path | Crate | Responsibility |
+| Subsystem | Path | Crate | Responsibility |
 | --- | --- | --- | --- |
-| Notepad application | [`crates/app`](crates/app) | `notepad` | GPUI interface, windows, tabs, menus, configuration, integration of the engines |
-| Core services | [`crates/core`](crates/core) | `npp-core` | Document model, encoding pipeline, lexing bridge, text tools |
-| **Edit** | [`crates/edit`](crates/edit) | `notepadrust-edit` | Independent embeddable text-editing engine: document model, undo, selections, markers, folding, search, message interface |
-| **Syntax** | [`crates/syntax`](crates/syntax) | `notepadrust-syntax` (+ `-cabi`, `-wasm`) | Lexer/syntax-highlighting engine with a Lexilla-compatible C ABI; integrates with Edit through the `edit` feature |
-| **EncodeDetect** | [`crates/encodedetect`](crates/encodedetect) | `encode-detect` (+ `-ffi`, `-capi`, `uchardet-compat`, `-encoding-rs`) | Character-encoding detection library with native C libraries and an optional encoding_rs bridge |
+| Application shell | [`crates/app`](crates/app) | `notepad` | GPUI interface, windows, tabs, menus, keybindings, dialogs, panels |
+| Documents | [`crates/core`](crates/core) | `npp-core` | Document model, encoding pipeline, lexing bridge, line/text operations, statistics — the single integration point over the engines |
+| Search & replace | [`crates/search`](crates/search) | `npp-search` | In-buffer search, Find in Files, Replace in Files, streaming results |
+| Settings & sessions | [`crates/settings`](crates/settings) | `npp-settings` | Preferences, session persistence, recent files |
+| Function list | [`crates/function-list`](crates/function-list) | `npp-function-list` | Per-language function-list panel rules |
+| Plugin integration | [`crates/plugin-bridge`](crates/plugin-bridge) | `npp-plugin-bridge` | Notepad++ plugin loading, ABI marshalling, Scintilla gateway |
+| Updating | [`crates/updater`](crates/updater) | `npp-updater` | Update service, signature verification, installer, release-sign tool |
+| Text editing engine | [`crates/edit`](crates/edit) | `notepadrust-edit` | UTF-8 document model, undo, selections, markers, folding, search, the `SCI_*` message surface |
+| Lexical engine | [`crates/syntax`](crates/syntax) | `notepadrust-syntax` | 139-lexer catalogue with byte-exact differential testing; its `edit` adapter drives the editing engine's lexer contract |
+| Lexical C ABI | [`crates/syntax-cabi`](crates/syntax-cabi) | `notepadrust-syntax-cabi` | Lexilla-compatible shared library (ABI freeze verification) |
+| Lexical wasm target | [`crates/syntax-wasm`](crates/syntax-wasm) | `notepadrust-syntax-wasm` | `no_std` wasm32 host-parity target |
+| Encoding engine | [`crates/encodedetect`](crates/encodedetect) | `encode-detect` | Zero-dependency charset detection, `no_std` core, CLI smoke binary |
+| Encoding C-ABI layer | [`crates/encodedetect-ffi`](crates/encodedetect-ffi) | `encode-detect-ffi` | Audited unsafe C-ABI implementation (handles, interning, panic containment) |
+| Encoding native library | [`crates/encodedetect-capi`](crates/encodedetect-capi) | `encode-detect-capi` | `textdetect` shared library (the engine's native ABI) |
+| uchardet compatibility | [`crates/uchardet-compat`](crates/uchardet-compat) | `uchardet-compat` | Drop-in `libuchardet` with upstream's twelve symbols |
+| encoding_rs bridge | [`crates/encodedetect-encoding-rs`](crates/encodedetect-encoding-rs) | `encode-detect-encoding-rs` | Optional interop verification (detection stays ours, conversion stays theirs) |
+| Engine example | [`crates/syntax/examples/rust-host`](crates/syntax/examples/rust-host) | `notepadrust-syntax-example-rust-host` | Runnable embedding protocol for the lexical engine |
 
-The components remain independently usable (each keeps its own README,
-CHANGELOG, and tests); the application plus supporting crates live under
-`crates/` alongside them. The former standalone repositories
-(`notepadrust/Edit`, `notepadrust/Syntax`, `notepadrust/EncodeDetect`)
-are archived and retained for historical reference only; all development
-happens here.
+The engines are subsystems of this application, not separate products:
+one version line, one release process, one CI family. Their former
+standalone repositories (`notepadrust/Edit`, `notepadrust/Syntax`,
+`notepadrust/EncodeDetect`) are archived for historical reference;
+every capability they carried now lives and develops here.
 
-Work on a single component from the repository root:
+Work on a single subsystem from the repository root:
 
 ```powershell
 cargo test -p notepadrust-edit

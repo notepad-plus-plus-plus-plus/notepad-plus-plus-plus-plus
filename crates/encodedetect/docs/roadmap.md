@@ -1,9 +1,9 @@
 # Roadmap
 
-The strategic programme of record — the inspection of the mature
+The engineering programme of record — the inspection of the mature
 reference libraries (uchardet, chardetng, encoding_rs), the target
-architecture and the phased work plan toward EncodeDetect 1.0 — is
-[`roadmap-strongest.md`](roadmap-strongest.md). This file tracks the
+architecture and the phased work plan that carried the engine to 1.0 —
+is [`roadmap-strongest.md`](roadmap-strongest.md). This file tracks the
 near-term engineering backlog and the decisions made along the way.
 
 Prioritized by user value and measurable benefit. Compatibility (the
