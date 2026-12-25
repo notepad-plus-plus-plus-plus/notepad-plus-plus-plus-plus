@@ -4,7 +4,12 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
-## [0.11.0] — 2026-12-25
+## [0.12.0] — 2026-12-25
+
+(Renumbered from 0.11.0: the Phase 8 docs
+instalment landed as 0.11.0 first; two sessions shipped
+simultaneously and the version numbers collided — the Swift
+instalment, shipping after Phase 8, takes 0.12.0.)
 
 Roadmap Phase 5 instalment 3: `swift` (the Swift language) joins the
 `extended` catalogue — the third first-party lexer beyond the
@@ -58,6 +63,64 @@ regenerated; 5112 campaign cases green under the feature; fmt and
 clippy -D warnings clean in all three feature configurations; both
 no_std builds compile. Catalogue count assertions track 142 modules
 under the feature; the C ABI catalogue stays frozen at 139.
+
+
+
+## [0.11.0] — 2026-12-25
+
+Roadmap Phase 8 complete — host ergonomics and documentation (closes
+#11). The repo now tells a host exactly how to embed the engine, on
+both API surfaces, with claims that trace to committed artifacts.
+
+### Added
+
+- **`docs/integration.md`** — the Rust host guide: the `Document`
+  trait (method groups, the defensive-host contract), creating and
+  configuring a lexer, whole-file styling, the **incremental re-lex
+  protocol** (the init-style rule: restart at the edited line's start
+  seeded with the previous byte's style, line-state carry, fold from
+  the edit onward), fold-level words, sub-styles, the instance and
+  threading model.
+- **`docs/abi.md`** — the C ABI guide: the eight protocol symbols
+  with signatures and buffer rules, the 28-slot ILexer5 and 24-slot
+  IDocument vtable orders, buffer lifetimes, linking artifacts per
+  platform (`cdylib` + `staticlib`), drop-in usage from C, and the
+  frozen-catalogue policy with the ABI-v2 pointer.
+- **`docs/styles.md`** — the per-lexer style catalogue, GENERATED from
+  the shipped `LexicalClass` arrays by `tools/gen_styles_md.py`
+  (141 lexers, 1014 named styles, word lists and properties per
+  lexer, first-party lexers marked). CI regenerates and diffs it.
+- **`examples/rust-host/`** — a minimal Rust host as a workspace
+  member: its own `Document` implementation (defensive, no panics), a
+  whole-file highlight dump with style names, and an edit + re-lex
+  demo of the incremental protocol. Compiled and run in CI on Linux,
+  Windows and macOS.
+- **`examples/c-host/`** — a minimal C host (load, create, lex,
+  release): both vtables declared inline in `ILexer.h` order, no
+  headers needed. Compiled with `-Wall -Wextra` (MSVC `/W4` on
+  Windows) and run against the built library in CI on all three
+  platforms.
+
+### Changed
+
+- The README per-lexer status table is now **generated**
+  (`tools/gen_readme_table.py`; curated language notes live in
+  `tools/readme_lexer_notes.py`): 131 rows in catalogue order, SCLEX
+  ids parsed from `constants.rs`, and per-row measured suffixes
+  (fixture counts, upstream-corpus docs, named-style counts) computed
+  from the committed suite artifacts. The Status prose numbers are
+  auto-refreshed the same way (577 reference fixture documents /
+  1,154 expected files; 228 upstream documents in 61 directories —
+  the previous 231/60 had drifted). CI regenerates and diffs, so the
+  README can never silently diverge from the artifacts.
+- Engine coverage measured (`tools/coverage.py`, `-C
+  instrument-coverage`; full report at `bench/coverage-report.txt`):
+  **89.2% line / 79.2% function** coverage of `crates/syntax/src`,
+  128 of 139 files ≥ 80%. The misses are classified — `Lexer5`
+  default-surface implementations (exercised through the C ABI tests
+  instead), faithful ports of the reference's own dead branches (kept
+  by the porting policy), and defensive host-fallback paths; no
+  deletable dead code found.
 
 ## [0.10.1] — 2026-12-25
 

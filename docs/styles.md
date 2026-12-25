@@ -162,6 +162,7 @@ properties and an explicit note.
 | `zig` | `SCLEX_ZIG` | 19 | 4 | 1 | reference port |
 | `dockerfile` | `SCLEX_DOCKERFILE` | 8 | 2 | 2 | first-party (`extended`) |
 | `hcl` | `SCLEX_HCL` | 10 | 2 | 2 | first-party (`extended`) |
+| `swift` | `` | 11 | 2 | 2 | reference port |
 
 ## `a68k`
 
@@ -3232,3 +3233,29 @@ per the upstream headers).
 | 7 | `SCE_HCL_OPERATOR` | operator | Operator or delimiter (incl. <<[-]DELIM openers) |
 | 8 | `SCE_HCL_HEREDOC` | string heredoc | Heredoc content |
 | 9 | `SCE_HCL_INTERPOLATION` | variable interpolation | ${...} interpolation inside strings and heredocs |
+
+## `swift`
+
+**Properties**
+
+- `fold` (bool) — Set this property to 0 to disable block folding.
+- `fold.compact` (bool) — Set this property to 1 to mark blank lines as fold points.
+
+**Word lists** (slot order)
+
+0. Keywords
+1. Type names
+
+| Style | Constant | Tags | Description |
+| --- | --- | --- | --- |
+| 0 | `SCE_SWIFT_DEFAULT` | default | White space |
+| 1 | `SCE_SWIFT_COMMENT` | comment | Comment (//, nested /* */, #! shebang) |
+| 2 | `SCE_SWIFT_KEYWORD` | keyword | Keyword (word list 0) |
+| 3 | `SCE_SWIFT_IDENTIFIER` | identifier | Identifier (incl. backtick-quoted) |
+| 4 | `SCE_SWIFT_TYPE` | type | Type name (word list 1) |
+| 5 | `SCE_SWIFT_NUMBER` | number | Number |
+| 6 | `SCE_SWIFT_STRING` | string | String (single-line, raw #"..."#, multi-line content) |
+| 7 | `SCE_SWIFT_OPERATOR` | operator | Operator or delimiter (incl. the """ opener token) |
+| 8 | `SCE_SWIFT_INTERPOLATION` | variable interpolation | \( ... ) interpolation inside a string |
+| 9 | `SCE_SWIFT_ATTRIBUTE` | attribute | Attribute (@available, @objc, ...) |
+| 10 | `SCE_SWIFT_DIRECTIVE` | preprocessor directive | Compiler directive (#if, #selector, ...) |
