@@ -4,6 +4,7 @@ members = [
     "crates/syntax",
     "crates/syntax-cabi",
     "crates/syntax-wasm",
+    "examples/rust-host",
 ]
 default-members = ["crates/syntax"]
 

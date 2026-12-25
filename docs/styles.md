@@ -163,6 +163,7 @@ properties and an explicit note.
 | `dockerfile` | `SCLEX_DOCKERFILE` | 8 | 2 | 2 | first-party (`extended`) |
 | `hcl` | `SCLEX_HCL` | 10 | 2 | 2 | first-party (`extended`) |
 | `swift` | `` | 11 | 2 | 2 | reference port |
+| `kotlin` | `` | 11 | 2 | 2 | reference port |
 
 ## `a68k`
 
@@ -3259,3 +3260,29 @@ per the upstream headers).
 | 8 | `SCE_SWIFT_INTERPOLATION` | variable interpolation | \( ... ) interpolation inside a string |
 | 9 | `SCE_SWIFT_ATTRIBUTE` | attribute | Attribute (@available, @objc, ...) |
 | 10 | `SCE_SWIFT_DIRECTIVE` | preprocessor directive | Compiler directive (#if, #selector, ...) |
+
+## `kotlin`
+
+**Properties**
+
+- `fold` (bool) — Set this property to 0 to disable block folding.
+- `fold.compact` (bool) — Set this property to 1 to mark blank lines as fold points.
+
+**Word lists** (slot order)
+
+0. Hard keywords
+1. Soft keywords and modifiers
+
+| Style | Constant | Tags | Description |
+| --- | --- | --- | --- |
+| 0 | `SCE_KOTLIN_DEFAULT` | default | White space |
+| 1 | `SCE_KOTLIN_COMMENT` | comment | Comment (//, nested /* */, #! shebang) |
+| 2 | `SCE_KOTLIN_KEYWORD` | keyword | Hard keyword (word list 0) |
+| 3 | `SCE_KOTLIN_IDENTIFIER` | identifier | Identifier (incl. backtick-quoted) |
+| 4 | `SCE_KOTLIN_SOFTKEYWORD` | keyword modifier | Soft keyword or modifier (word list 1) |
+| 5 | `SCE_KOTLIN_NUMBER` | number | Number |
+| 6 | `SCE_KOTLIN_STRING` | string | String (escaped single-line, raw """ content) |
+| 7 | `SCE_KOTLIN_OPERATOR` | operator | Operator or delimiter (incl. the """ opener token) |
+| 8 | `SCE_KOTLIN_INTERPOLATION` | variable interpolation | $name / ${ ... } string template |
+| 9 | `SCE_KOTLIN_CHAR` | string char | Character literal ('c', '\n', '\u0041') |
+| 10 | `SCE_KOTLIN_ATTRIBUTE` | attribute | Annotation or label reference (@Inject, break@loop) |

@@ -6,78 +6,21 @@ versioning scheme is [Semantic Versioning](https://semver.org/).
 
 ## [0.12.0] — 2026-12-25
 
-Roadmap Phase 5 instalment 4: `kotlin` (the Kotlin language) joins the
-`extended` catalogue — the fourth first-party lexer beyond the
-reference, at the full ported-lexer evidence bar. The new campaign
-tail coverage earned its keep immediately: kotlin's first campaign
-run caught three genuine defects, all fixed here (below).
+(Renumbered from 0.11.0: the Phase 8 docs
+instalment landed as 0.11.0 first; two sessions shipped
+simultaneously and the version numbers collided. A SECOND
+simultaneous ship then collided again — the Kotlin instalment also
+claimed 0.12.0 — so this release carries BOTH Phase 5 instalments 3
+and 4, reconciled in the repair commit that also restored the Phase
+8 files the Kotlin push had unknowingly overwritten.)
 
-### Added — Phase 5, beyond the reference catalogue
-
-- `kotlin` (`SCLEX_KOTLIN`, id 203): hard keywords (overridable word
-  list 0) and soft keywords/modifiers (word list 1), case-sensitive
-  with member-access gating (a word directly after `.` is always a
-  member name); backtick-quoted identifiers; `//` line comments and
-  `/* ... */` block comments NESTED per the grammar with exact-depth
-  back-scan restart reconstruction (delimiters consumed atomically,
-  the `/*/` overlap resolves in favour of the opener); single-line
-  escaped strings with atomic escape skips (`\"` never closes, `\$`
-  suppresses a template) and line-local `$name` / `${ ... }`
-  templates (dots outside a simple template stay content, per the
-  grammar); raw strings `""" ... """` with NO escape processing,
-  templates still active, closing on `"""` anywhere (mid-line
-  closers) — restart-safe by a NEAREST-TRIPLE back-scan: the nearest
-  `"""` going back is either an opener (styled OPERATOR, verified
-  forward to its closer) or a closer (styled STRING, outside), which
-  also handles re-openers sitting mid-line inside an earlier
-  string's content lines — a case line-based reconstruction cannot
-  see; char literals; annotations and label references `@name`; the
-  `#!` shebang; cpp-convention numbers; brace folding style-gated
-  and derived per line from the previous line's stored level.
-
-### Fixed — caught by the campaign's first kotlin run
-
-- A multi-byte scan defect class shared by ALL first-party lexers:
-  token scans counted BYTES (`get_relative_char`) but advanced by
-  CHARACTERS (`forward_by` — character-based in UTF-8 documents), so
-  look-ahead-then-jump tokens overshot their ends whenever a
-  multi-byte character sat inside the span (kotlin:6 byte soup: an
-  unterminated char literal swallowed `\n\r` and desynchronised
-  every later restart). All affected scans (kotlin char literals
-  and `${...}` templates; swift `\(...)`, raw `\#(...)` and ml
-  interpolation; hcl `${...}` interpolation in strings and heredocs
-  plus the heredoc delimiter scan; dockerfile's heredoc delimiter
-  scan) now count the character starts in the scanned span
-  (trail bytes 0x80-0xBF are continuations) and advance by that
-  count — byte-exact in every encoding.
-- A stale `raw_active` flag: the raw-string closer reset the state
-  to DEFAULT but not the flag, so the NEXT single-line string lexed
-  as raw (no escapes, templates active) — a whole-run-only
-  divergence (kotlin:12 language soup).
-- The raw-string restart reconstruction's line-based walk could not
-  see re-openers sitting mid-line inside an earlier string's
-  content lines (closer and fresh opener on one line —
-  `... """ + """ ...`); replaced with the nearest-triple back-scan
-  (kotlin:13 language soup).
-
-### Evidence
-
-17 unit tests incl. per-line restart convergence and CRLF-twin
-equality; three hand-verified differential fixtures (styles by
-semantic region, levels against spec-derived arrays); firstparty
-metadata now four lexers; README row; SHA256SUMS regenerated; 5148
-campaign cases green under the feature; fmt and clippy -D warnings
-clean in all three feature configurations; both no_std builds
-compile. Catalogue count assertions track 143 modules under the
-feature; the C ABI catalogue stays frozen at 139.
-
-## [0.11.0] — 2026-12-25
-
-Roadmap Phase 5 instalment 3: `swift` (the Swift language) joins the
-`extended` catalogue — the third first-party lexer beyond the
-reference, at the full ported-lexer evidence bar. This instalment
-also closes an evidence-integrity hole the new lexer's campaign run
-flushed out (below).
+Roadmap Phase 5 instalments 3 and 4: `swift` (the Swift language)
+and `kotlin` (the Kotlin language) join the `extended` catalogue —
+the third and fourth first-party lexers beyond the reference, at
+the full ported-lexer evidence bar. The instalments also close an
+evidence-integrity hole the new lexers' campaign runs flushed out,
+and the Kotlin campaign's first run caught three genuine defects
+(fixed below).
 
 ### Added — Phase 5, beyond the reference catalogue
 
@@ -101,6 +44,26 @@ flushed out (below).
   folding style-gated and derived per line from the previous line's
   stored level (restart- and window-safe by construction), with
   `fold.compact`.
+- `kotlin` (`SCLEX_KOTLIN`, id 203): hard keywords (overridable word
+  list 0) and soft keywords/modifiers (word list 1), case-sensitive
+  with member-access gating (a word directly after `.` is always a
+  member name); backtick-quoted identifiers; `//` line comments and
+  `/* ... */` block comments NESTED per the grammar with exact-depth
+  back-scan restart reconstruction (the `/*/` overlap resolves in
+  favour of the opener, atomically consumed); single-line escaped
+  strings with atomic escape skips (`\"` never closes, `\$`
+  suppresses a template) and line-local `$name` / `${ ... }`
+  templates (dots outside a simple template stay content, per the
+  grammar); raw strings `""" ... """` with NO escape processing,
+  templates still active, closing on `"""` anywhere (mid-line
+  closers) — restart-safe by a NEAREST-TRIPLE back-scan: the nearest
+  `"""` going back is either an opener (styled OPERATOR, verified
+  forward to its closer) or a closer (styled STRING, outside),
+  which also handles re-openers sitting mid-line inside an earlier
+  string's content lines — a case line-based reconstruction cannot
+  see; char literals; annotations and label references `@name`; the
+  `#!` shebang; cpp-convention numbers; brace folding style-gated
+  and derived per line from the previous line's stored level.
 
 ### Fixed — evidence integrity
 
@@ -115,16 +78,100 @@ flushed out (below).
   reports 5004 cases) while the tail appends at 139, 140, 141 —
   5112 cases under the feature, all green on the first full run.
 
+### Fixed — caught by the campaign's first kotlin run
+
+- A multi-byte scan defect class shared by ALL first-party lexers:
+  token scans counted BYTES (`get_relative_char`) but advanced by
+  CHARACTERS (`forward_by` — character-based in UTF-8 documents), so
+  look-ahead-then-jump tokens overshot their ends whenever a
+  multi-byte character sat inside the span (kotlin:6 byte soup: an
+  unterminated char literal swallowed `\n\r` and desynchronised
+  every later restart). All affected scans (kotlin char literals
+  and `${...}` templates; swift `\(...)`, raw `\#(...)` and ml
+  interpolation; hcl `${...}` interpolation in strings and heredocs
+  plus the heredoc delimiter scan; dockerfile's heredoc delimiter
+  scan) now count the character starts in the scanned span (trail
+  bytes 0x80-0xBF are continuations) and advance by that count —
+  byte-exact in every encoding.
+- A stale `raw_active` flag: the raw-string closer reset the state
+  to DEFAULT but not the flag, so the NEXT single-line string lexed
+  as raw (no escapes, templates active) — a whole-run-only
+  divergence (kotlin:12 language soup).
+- The raw-string restart reconstruction's line-based walk could not
+  see re-openers sitting mid-line inside an earlier string's
+  content lines (closer and fresh opener on one line —
+  `... """ + """ ...`); replaced with the nearest-triple back-scan
+  (kotlin:13 language soup).
+
 ### Evidence
 
-17 unit tests incl. per-line restart convergence and CRLF-twin
-equality; three hand-verified differential fixtures (styles checked
-by semantic region, fold levels against spec-derived arrays);
-firstparty metadata now three lexers; README row; SHA256SUMS
-regenerated; 5112 campaign cases green under the feature; fmt and
-clippy -D warnings clean in all three feature configurations; both
-no_std builds compile. Catalogue count assertions track 142 modules
-under the feature; the C ABI catalogue stays frozen at 139.
+34 unit tests across the two lexers, each incl. per-line restart
+convergence and CRLF-twin equality; six hand-verified differential
+fixtures (styles checked by semantic region, fold levels against
+spec-derived arrays); firstparty metadata now four lexers; README
+rows (generated table); SHA256SUMS regenerated; 5148 campaign cases
+green under the feature; fmt and clippy -D warnings clean in all
+three feature configurations; both no_std builds compile. Catalogue
+count assertions track 143 modules under the feature; the C ABI
+catalogue stays frozen at 139.
+
+
+
+## [0.11.0] — 2026-12-25
+
+Roadmap Phase 8 complete — host ergonomics and documentation (closes
+#11). The repo now tells a host exactly how to embed the engine, on
+both API surfaces, with claims that trace to committed artifacts.
+
+### Added
+
+- **`docs/integration.md`** — the Rust host guide: the `Document`
+  trait (method groups, the defensive-host contract), creating and
+  configuring a lexer, whole-file styling, the **incremental re-lex
+  protocol** (the init-style rule: restart at the edited line's start
+  seeded with the previous byte's style, line-state carry, fold from
+  the edit onward), fold-level words, sub-styles, the instance and
+  threading model.
+- **`docs/abi.md`** — the C ABI guide: the eight protocol symbols
+  with signatures and buffer rules, the 28-slot ILexer5 and 24-slot
+  IDocument vtable orders, buffer lifetimes, linking artifacts per
+  platform (`cdylib` + `staticlib`), drop-in usage from C, and the
+  frozen-catalogue policy with the ABI-v2 pointer.
+- **`docs/styles.md`** — the per-lexer style catalogue, GENERATED from
+  the shipped `LexicalClass` arrays by `tools/gen_styles_md.py`
+  (141 lexers, 1014 named styles, word lists and properties per
+  lexer, first-party lexers marked). CI regenerates and diffs it.
+- **`examples/rust-host/`** — a minimal Rust host as a workspace
+  member: its own `Document` implementation (defensive, no panics), a
+  whole-file highlight dump with style names, and an edit + re-lex
+  demo of the incremental protocol. Compiled and run in CI on Linux,
+  Windows and macOS.
+- **`examples/c-host/`** — a minimal C host (load, create, lex,
+  release): both vtables declared inline in `ILexer.h` order, no
+  headers needed. Compiled with `-Wall -Wextra` (MSVC `/W4` on
+  Windows) and run against the built library in CI on all three
+  platforms.
+
+### Changed
+
+- The README per-lexer status table is now **generated**
+  (`tools/gen_readme_table.py`; curated language notes live in
+  `tools/readme_lexer_notes.py`): 131 rows in catalogue order, SCLEX
+  ids parsed from `constants.rs`, and per-row measured suffixes
+  (fixture counts, upstream-corpus docs, named-style counts) computed
+  from the committed suite artifacts. The Status prose numbers are
+  auto-refreshed the same way (577 reference fixture documents /
+  1,154 expected files; 228 upstream documents in 61 directories —
+  the previous 231/60 had drifted). CI regenerates and diffs, so the
+  README can never silently diverge from the artifacts.
+- Engine coverage measured (`tools/coverage.py`, `-C
+  instrument-coverage`; full report at `bench/coverage-report.txt`):
+  **89.2% line / 79.2% function** coverage of `crates/syntax/src`,
+  128 of 139 files ≥ 80%. The misses are classified — `Lexer5`
+  default-surface implementations (exercised through the C ABI tests
+  instead), faithful ports of the reference's own dead branches (kept
+  by the porting policy), and defensive host-fallback paths; no
+  deletable dead code found.
 
 ## [0.10.1] — 2026-12-25
 
