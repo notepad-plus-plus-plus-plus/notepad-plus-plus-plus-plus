@@ -466,15 +466,26 @@ impl LexerDockerfile {
                         // makes it `<<<`, not a heredoc).
                         let dashed = sc.get_relative_char(2, b' ') == b'-';
                         let mut delim = Vec::new();
-                        let mut n = if dashed { 3 } else { 2 };
+                        // Byte-counted scan, character-counted
+                        // advance (the trail-byte rule) so the
+                        // advance lands exactly on the token end in
+                        // multi-byte documents too; the `<<[-]`
+                        // prefix is ASCII.
+                        let prefix = if dashed { 3 } else { 2 };
+                        let mut n = 0; // bytes probed past the prefix
+                        let mut chars = 0; // characters to advance
                         loop {
-                            let c = i32::from(sc.get_relative_char(n, b'\n'));
+                            let c = i32::from(sc.get_relative_char(n + prefix, b'\n'));
                             if c == 0 || is_line_end(c) || is_a_space_or_tab(c) {
                                 break;
                             }
                             delim.push(c as u8);
                             n += 1;
+                            if !(0x80..=0xBF).contains(&c) {
+                                chars += 1;
+                            }
                         }
+                        let n = prefix + chars;
                         line_ws_only = false;
                         if delim.is_empty() {
                             sc.set_state(SCE_DOCKERFILE_PARAMETER);

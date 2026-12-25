@@ -5139,3 +5139,45 @@ pub const SCE_SWIFT_ATTRIBUTE: i32 = 9;
 /// `SCE_SWIFT_DIRECTIVE` — Swift compiler directive (`#if`,
 /// `#selector(...)`, ...).
 pub const SCE_SWIFT_DIRECTIVE: i32 = 10;
+
+/// `SCLEX_KOTLIN` — Kotlin (first-party, Phase 5; not in the
+/// reference catalogue).
+///
+/// The ID allocates from the first-party range documented at
+/// [`SCLEX_DOCKERFILE`]: 200+.
+pub const SCLEX_KOTLIN: i32 = 203;
+
+/// `SCE_KOTLIN_DEFAULT` — Kotlin white space.
+pub const SCE_KOTLIN_DEFAULT: i32 = 0;
+/// `SCE_KOTLIN_COMMENT` — Kotlin comment (`// ...` to end of line,
+/// `/* ... */` across lines, NESTED per the Kotlin grammar; `#!`
+/// shebang line at the document start).
+pub const SCE_KOTLIN_COMMENT: i32 = 1;
+/// `SCE_KOTLIN_KEYWORD` — Kotlin hard keyword (word list 0; a word
+/// directly after `.` is a member name, never a keyword).
+pub const SCE_KOTLIN_KEYWORD: i32 = 2;
+/// `SCE_KOTLIN_IDENTIFIER` — Kotlin identifier (including
+/// backtick-quoted form `` `if` ``).
+pub const SCE_KOTLIN_IDENTIFIER: i32 = 3;
+/// `SCE_KOTLIN_SOFTKEYWORD` — Kotlin soft keyword or modifier
+/// (word list 1: the contextual/modifier starter set, overridable).
+pub const SCE_KOTLIN_SOFTKEYWORD: i32 = 4;
+/// `SCE_KOTLIN_NUMBER` — Kotlin numeric literal (decimal, `0x`/`0b`
+/// prefixed, `_` separators, exponents; no octal in the language).
+pub const SCE_KOTLIN_NUMBER: i32 = 5;
+/// `SCE_KOTLIN_STRING` — Kotlin string: escaped single-line `"..."`
+/// and raw `""" ... """` content (including the closing `"""`).
+pub const SCE_KOTLIN_STRING: i32 = 6;
+/// `SCE_KOTLIN_OPERATOR` — Kotlin operator or delimiter (including
+/// the raw-string opener token `"""` — the heredoc-opener
+/// discipline, so restarts reconstruct by styled back-scan).
+pub const SCE_KOTLIN_OPERATOR: i32 = 7;
+/// `SCE_KOTLIN_INTERPOLATION` — Kotlin string template (`$name`,
+/// `${ ... }`) inside a string; line-local.
+pub const SCE_KOTLIN_INTERPOLATION: i32 = 8;
+/// `SCE_KOTLIN_CHAR` — Kotlin character literal (`'c'`, `'\n'`,
+/// `'\u0041'`).
+pub const SCE_KOTLIN_CHAR: i32 = 9;
+/// `SCE_KOTLIN_ATTRIBUTE` — Kotlin annotation or label reference
+/// (`@Inject`, `break@loop`).
+pub const SCE_KOTLIN_ATTRIBUTE: i32 = 10;

@@ -510,14 +510,25 @@ impl LexerSwift {
                             // Interpolation `\( ... )` inside the
                             // content: paren-depth aware, never past
                             // the line end.
-                            let mut n = 2;
+                            // Byte-counted scan, character-counted
+                            // advance: `forward_by` moves by
+                            // CHARACTERS in multi-byte documents, so
+                            // count the character starts in the
+                            // scanned span (trail bytes 0x80-0xBF are
+                            // multi-byte continuations) or the
+                            // advance would overshoot the token end.
+                            let mut n = 0; // bytes probed past `\(`
+                            let mut chars = 0; // characters to advance
                             let mut depth = 1i32;
                             loop {
-                                let c = i32::from(sc.get_relative_char(n, b'\n'));
+                                let c = i32::from(sc.get_relative_char(n + 2, b'\n'));
                                 if c == 0 || is_line_end(c) {
                                     break;
                                 }
                                 n += 1;
+                                if !(0x80..=0xBF).contains(&c) {
+                                    chars += 1;
+                                }
                                 if c == i32::from(b'(') {
                                     depth += 1;
                                 } else if c == i32::from(b')') {
@@ -528,7 +539,7 @@ impl LexerSwift {
                                 }
                             }
                             sc.set_state(SCE_SWIFT_INTERPOLATION);
-                            sc.forward_by(n);
+                            sc.forward_by(2 + chars);
                             sc.set_state(SCE_SWIFT_STRING);
                             continue 'outer;
                         }
@@ -555,14 +566,23 @@ impl LexerSwift {
                                 && sc.get_relative_char(raw_pounds as SciPosition + 1, b'\n')
                                     == b'(';
                             if opens {
-                                let mut n = raw_pounds as SciPosition + 2;
+                                // Byte-counted scan, character-counted
+                                // advance (the trail-byte rule), with
+                                // the `\#(` prefix's characters
+                                // counted in the base advance.
+                                let base = raw_pounds as SciPosition + 2;
+                                let mut n = 0; // bytes probed past the prefix
+                                let mut chars = 0; // characters to advance
                                 let mut depth = 1i32;
                                 loop {
-                                    let c = i32::from(sc.get_relative_char(n, b'\n'));
+                                    let c = i32::from(sc.get_relative_char(n + base, b'\n'));
                                     if c == 0 || is_line_end(c) {
                                         break;
                                     }
                                     n += 1;
+                                    if !(0x80..=0xBF).contains(&c) {
+                                        chars += 1;
+                                    }
                                     if c == i32::from(b'(') {
                                         depth += 1;
                                     } else if c == i32::from(b')') {
@@ -573,7 +593,7 @@ impl LexerSwift {
                                     }
                                 }
                                 sc.set_state(SCE_SWIFT_INTERPOLATION);
-                                sc.forward_by(n);
+                                sc.forward_by(base + chars);
                                 sc.set_state(SCE_SWIFT_STRING);
                                 continue 'outer;
                             }
@@ -597,14 +617,25 @@ impl LexerSwift {
                             continue 'outer;
                         } else if ch == i32::from(b'\\') && sc.ch_next == i32::from(b'(') {
                             // Interpolation: `\( ... )`.
-                            let mut n = 2;
+                            // Byte-counted scan, character-counted
+                            // advance: `forward_by` moves by
+                            // CHARACTERS in multi-byte documents, so
+                            // count the character starts in the
+                            // scanned span (trail bytes 0x80-0xBF are
+                            // multi-byte continuations) or the
+                            // advance would overshoot the token end.
+                            let mut n = 0; // bytes probed past `\(`
+                            let mut chars = 0; // characters to advance
                             let mut depth = 1i32;
                             loop {
-                                let c = i32::from(sc.get_relative_char(n, b'\n'));
+                                let c = i32::from(sc.get_relative_char(n + 2, b'\n'));
                                 if c == 0 || is_line_end(c) {
                                     break;
                                 }
                                 n += 1;
+                                if !(0x80..=0xBF).contains(&c) {
+                                    chars += 1;
+                                }
                                 if c == i32::from(b'(') {
                                     depth += 1;
                                 } else if c == i32::from(b')') {
@@ -615,7 +646,7 @@ impl LexerSwift {
                                 }
                             }
                             sc.set_state(SCE_SWIFT_INTERPOLATION);
-                            sc.forward_by(n);
+                            sc.forward_by(2 + chars);
                             sc.set_state(SCE_SWIFT_STRING);
                             continue 'outer;
                         } else if ch == i32::from(b'\\') && !is_line_end(sc.ch_next) {

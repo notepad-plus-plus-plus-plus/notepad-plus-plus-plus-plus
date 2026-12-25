@@ -88,6 +88,7 @@ pub mod inno;
 pub mod json;
 pub mod julia;
 pub mod kix;
+pub mod kotlin;
 pub mod kvirc;
 pub mod latex;
 pub mod lisp;

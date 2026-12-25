@@ -296,6 +296,7 @@ pub fn catalogue() -> &'static lexer_module::Catalogue {
         &lexers::dockerfile::LM_DOCKERFILE,
         &lexers::hcl::LM_HCL,
         &lexers::swift::LM_SWIFT,
+        &lexers::kotlin::LM_KOTLIN,
     ];
     #[cfg(not(feature = "extended"))]
     static EXTENDED_MODULES: &[&lexer_module::LexerModule] = &[];
@@ -384,7 +385,7 @@ mod tests {
         // The default build keeps the exact reference catalogue; the
         // `extended` feature appends the first-party lexers after it.
         #[cfg(feature = "extended")]
-        assert_eq!(cat.count(), 142);
+        assert_eq!(cat.count(), 143);
         #[cfg(not(feature = "extended"))]
         assert_eq!(cat.count(), 139);
         assert_eq!(cat.name(0), "a68k");
@@ -532,6 +533,8 @@ mod tests {
         assert_eq!(cat.name(140), "hcl");
         #[cfg(feature = "extended")]
         assert_eq!(cat.name(141), "swift");
+        #[cfg(feature = "extended")]
+        assert_eq!(cat.name(142), "kotlin");
         assert_eq!(
             cat.find_by_id(constants::SCLEX_BASH)
                 .map(|lm| lm.language_name),

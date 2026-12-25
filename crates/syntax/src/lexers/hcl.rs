@@ -433,19 +433,29 @@ impl LexerHcl {
                     if ch == i32::from(b'$') && sc.ch_next == i32::from(b'{') {
                         // Interpolation: `${` through the first `}`,
                         // never past the line end.
-                        let mut n = 2;
+                        // Byte-counted scan, character-counted
+                        // advance: `forward_by` moves by CHARACTERS
+                        // in multi-byte documents, so count the
+                        // character starts in the scanned span (trail
+                        // bytes 0x80-0xBF are continuations) or the
+                        // advance would overshoot the token end.
+                        let mut n = 0; // bytes probed past `${`
+                        let mut chars = 0; // characters to advance
                         loop {
-                            let c = i32::from(sc.get_relative_char(n, b'\n'));
+                            let c = i32::from(sc.get_relative_char(n + 2, b'\n'));
                             if c == 0 || is_line_end(c) {
                                 break;
                             }
                             n += 1;
+                            if !(0x80..=0xBF).contains(&c) {
+                                chars += 1;
+                            }
                             if c == i32::from(b'}') {
                                 break;
                             }
                         }
                         sc.set_state(SCE_HCL_INTERPOLATION);
-                        sc.forward_by(n);
+                        sc.forward_by(2 + chars);
                         sc.set_state(SCE_HCL_STRING);
                         continue 'outer;
                     }
@@ -494,19 +504,29 @@ impl LexerHcl {
                     } else if ch == i32::from(b'$') && sc.ch_next == i32::from(b'{') {
                         // Interpolation inside the heredoc body: same
                         // line-local discipline as in strings.
-                        let mut n = 2;
+                        // Byte-counted scan, character-counted
+                        // advance: `forward_by` moves by CHARACTERS
+                        // in multi-byte documents, so count the
+                        // character starts in the scanned span (trail
+                        // bytes 0x80-0xBF are continuations) or the
+                        // advance would overshoot the token end.
+                        let mut n = 0; // bytes probed past `${`
+                        let mut chars = 0; // characters to advance
                         loop {
-                            let c = i32::from(sc.get_relative_char(n, b'\n'));
+                            let c = i32::from(sc.get_relative_char(n + 2, b'\n'));
                             if c == 0 || is_line_end(c) {
                                 break;
                             }
                             n += 1;
+                            if !(0x80..=0xBF).contains(&c) {
+                                chars += 1;
+                            }
                             if c == i32::from(b'}') {
                                 break;
                             }
                         }
                         sc.set_state(SCE_HCL_INTERPOLATION);
-                        sc.forward_by(n);
+                        sc.forward_by(2 + chars);
                         sc.set_state(SCE_HCL_HEREDOC);
                         continue 'outer;
                     }
@@ -545,14 +565,24 @@ impl LexerHcl {
                         // opener token styles OPERATOR.
                         let dashed = sc.get_relative_char(2, b' ') == b'-';
                         let mut delim = Vec::new();
-                        let mut n = if dashed { 3 } else { 2 };
+                        // Byte-counted scan, character-counted
+                        // advance (the trail-byte rule) so the
+                        // advance lands exactly on the token end in
+                        // multi-byte documents too; the `<<[-]`
+                        // prefix is ASCII.
+                        let prefix = if dashed { 3 } else { 2 };
+                        let mut n = 0; // bytes probed past the prefix
+                        let mut chars = 0; // characters to advance
                         loop {
-                            let c = i32::from(sc.get_relative_char(n, b'\n'));
+                            let c = i32::from(sc.get_relative_char(n + prefix, b'\n'));
                             if c == 0 || is_line_end(c) || is_a_space_or_tab(c) {
                                 break;
                             }
                             delim.push(c as u8);
                             n += 1;
+                            if !(0x80..=0xBF).contains(&c) {
+                                chars += 1;
+                            }
                         }
                         if delim.is_empty() {
                             sc.set_state(SCE_HCL_OPERATOR);
@@ -562,7 +592,7 @@ impl LexerHcl {
                         }
                         heredoc = Some((delim, dashed, false));
                         sc.set_state(SCE_HCL_OPERATOR);
-                        sc.forward_by(n);
+                        sc.forward_by(prefix + chars);
                         sc.set_state(SCE_HCL_DEFAULT);
                         continue 'outer;
                     } else if is_number_char(ch)
