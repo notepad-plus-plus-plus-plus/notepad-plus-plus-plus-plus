@@ -543,14 +543,19 @@ impl LexerGroovy {
                             sc.forward_by(2);
                             continue 'outer;
                         }
-                        if k == StringKind::TripleDq
-                            && ch == i32::from(b'$')
-                            && let Some(span) = template_span(&mut sc)
-                        {
-                            sc.set_state(SCE_GROOVY_INTERPOLATION);
-                            sc.forward_by(span);
-                            sc.set_state(SCE_GROOVY_STRING);
-                            continue 'outer;
+                        #[allow(clippy::collapsible_if)]
+                        // the collapsed form is a let-chain (Rust 1.88); MSRV is 1.85
+                        if k == StringKind::TripleDq && ch == i32::from(b'$') {
+                            // Rust 1.85 has no let-chains, so the
+                            // template probe nests inside the guard
+                            // (the probe must not run unless the
+                            // earlier conditions matched).
+                            if let Some(span) = template_span(&mut sc) {
+                                sc.set_state(SCE_GROOVY_INTERPOLATION);
+                                sc.forward_by(span);
+                                sc.set_state(SCE_GROOVY_STRING);
+                                continue 'outer;
+                            }
                         }
                         // Any other content byte (including quotes
                         // that are not a triple, lone `$` and the
@@ -581,13 +586,15 @@ impl LexerGroovy {
                                 sc.forward_by(2);
                                 continue 'outer;
                             }
-                            if ch == i32::from(b'$')
-                                && let Some(span) = template_span(&mut sc)
-                            {
-                                sc.set_state(SCE_GROOVY_INTERPOLATION);
-                                sc.forward_by(span);
-                                sc.set_state(SCE_GROOVY_STRING);
-                                continue 'outer;
+                            #[allow(clippy::collapsible_if)]
+                            // the collapsed form is a let-chain (Rust 1.88); MSRV is 1.85
+                            if ch == i32::from(b'$') {
+                                if let Some(span) = template_span(&mut sc) {
+                                    sc.set_state(SCE_GROOVY_INTERPOLATION);
+                                    sc.forward_by(span);
+                                    sc.set_state(SCE_GROOVY_STRING);
+                                    continue 'outer;
+                                }
                             }
                             // Any other backslash is literal content
                             // (one advance, not a pair).
@@ -600,14 +607,19 @@ impl LexerGroovy {
                             prev_slashy_kw = false;
                             sc.forward_set_state(SCE_GROOVY_DEFAULT);
                             continue 'outer;
-                        } else if k == StringKind::SingleDq
-                            && ch == i32::from(b'$')
-                            && let Some(span) = template_span(&mut sc)
-                        {
-                            sc.set_state(SCE_GROOVY_INTERPOLATION);
-                            sc.forward_by(span);
-                            sc.set_state(SCE_GROOVY_STRING);
-                            continue 'outer;
+                        } else if k == StringKind::SingleDq && ch == i32::from(b'$') {
+                            // A lone `$` (no template span following) is
+                            // literal content: the fall-through advance
+                            // below styles it. The nested form keeps the
+                            // engine on Rust 1.85 (no let-chains).
+                            #[allow(clippy::collapsible_if)]
+                            // the collapsed form is a let-chain (Rust 1.88); MSRV is 1.85
+                            if let Some(span) = template_span(&mut sc) {
+                                sc.set_state(SCE_GROOVY_INTERPOLATION);
+                                sc.forward_by(span);
+                                sc.set_state(SCE_GROOVY_STRING);
+                                continue 'outer;
+                            }
                         } else if ch == i32::from(b'\\') && !is_line_end(sc.ch_next) {
                             // An escaped byte is consumed atomically:
                             // `\'`/`\"` never closes and `\$`
