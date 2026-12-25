@@ -110,6 +110,18 @@ jobs:
       - name: Benchmarks (quick run, recorded as an artifact)
         run: cargo bench -p notepadrust-syntax --bench lexing -- --quick --json | tee bench-results.jsonl
 
+      - name: Examples build and run (Rust host + C host)
+        run: |
+          cargo build -p notepadrust-syntax-example-rust-host
+          cargo run -q -p notepadrust-syntax-example-rust-host
+          cc -std=c11 -Wall -Wextra -o c_host_example examples/c-host/main.c -ldl
+          ./c_host_example target/debug/libLexilla.so
+
+      - name: Generated docs are current (styles.md, README table)
+        run: |
+          python3 tools/gen_styles_md.py --check
+          python3 tools/gen_readme_table.py --check
+
       - name: Upload benchmark results
         uses: actions/upload-artifact@v4
         with:
@@ -198,6 +210,22 @@ jobs:
           & .\host_roundtrip.exe $dll
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Examples build and run (Rust host + C host)
+        shell: pwsh
+        run: |
+          cargo build -p notepadrust-syntax-example-rust-host
+          cargo run -q -p notepadrust-syntax-example-rust-host
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { Write-Error "no Visual Studio C++ tools found"; exit 1 }
+          Import-Module (Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64"
+          cl /nologo /std:c11 /W4 examples\c-host\main.c
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & .\c_host_example.exe (Resolve-Path target\debug\Lexilla.dll).Path
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
   macos-test:
     name: macOS build, lint, and test (${{ matrix.label }})
     strategy:
@@ -281,6 +309,17 @@ jobs:
             crates/syntax-cabi/host/host_roundtrip.cxx -o host_roundtrip
           dylib=$(ls -1 target/$RUST_TARGET/debug/libLexilla.dylib target/debug/libLexilla.dylib 2>/dev/null | head -1)
           ./host_roundtrip "$dylib"
+
+      - name: Examples build (Rust host + C host; run on the native leg)
+        run: |
+          cargo build -p notepadrust-syntax-example-rust-host
+          cc -std=c11 -Wall -Wextra examples/c-host/main.c -o c_host_example
+          # the cross leg's dylib is x86_64: run only when built natively
+          if [ -z "$RUST_TARGET" ]; then
+            cargo run -q -p notepadrust-syntax-example-rust-host
+            dylib=$(ls -1 target/debug/libLexilla.dylib)
+            ./c_host_example "$dylib"
+          fi
 
       - name: no_std engine builds (alloc-only, std feature off)
         run: |

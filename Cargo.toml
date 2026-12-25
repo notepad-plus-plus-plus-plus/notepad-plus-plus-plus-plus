@@ -4,11 +4,12 @@ members = [
     "crates/syntax",
     "crates/syntax-cabi",
     "crates/syntax-wasm",
+    "examples/rust-host",
 ]
 default-members = ["crates/syntax"]
 
 [workspace.package]
-version = "0.10.1"
+version = "0.11.0"
 edition = "2024"
 authors = ["notepadrust contributors"]
 repository = "https://github.com/notepadrust/Syntax"
