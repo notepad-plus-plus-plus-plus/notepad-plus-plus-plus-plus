@@ -1,0 +1,27 @@
+[package]
+name = "npp-git"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# libgit2 bindings: repository discovery, status, diff, staging, commit,
+# and clone with real progress callbacks — no external `git` binary is
+# required at runtime. Windows links WinHTTP through libgit2; Unix uses
+# the OpenSSL feature set of libgit2-sys.
+git2 = "0.20"
+thiserror = "2"
+
+[dev-dependencies]
+# The integration tests build real temporary repositories and clone
+# between them; nothing is mocked.
+tempfile = "3"
+
+[features]
+status_debug_print = []
+
+[lints]
+workspace = true
