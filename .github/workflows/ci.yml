@@ -128,7 +128,7 @@ jobs:
       - name: Package release binaries
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path dist | Out-Null
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
           Copy-Item target/release/notepad.exe dist/
           Copy-Item target/release/notepad-updater.exe dist/
           Compress-Archive -Path dist/notepad.exe,dist/notepad-updater.exe -DestinationPath notepad-x86_64-pc-windows-msvc.zip
@@ -362,7 +362,7 @@ jobs:
       - name: Build the Windows installer
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path dist | Out-Null
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
           $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
           # makensis compiles relative paths against the script's own
           # directory, so ICON, MAINBINPATH and OUTFILE are passed
@@ -447,7 +447,7 @@ jobs:
       - name: Package the release binaries
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path dist | Out-Null
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
           Copy-Item target/release/notepad.exe dist/
           Copy-Item target/release/notepad-updater.exe dist/
           Compress-Archive -Path dist/notepad.exe,dist/notepad-updater.exe -DestinationPath notepad-x86_64-pc-windows-msvc.zip
@@ -659,7 +659,7 @@ jobs:
       - name: Build the Windows installer
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path dist | Out-Null
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
           $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
           # makensis compiles relative paths against the script's own
           # directory, so ICON, MAINBINPATH and OUTFILE are passed
@@ -744,7 +744,7 @@ jobs:
       - name: Package the release binaries
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path dist | Out-Null
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
           Copy-Item target/release/notepad.exe dist/
           Copy-Item target/release/notepad-updater.exe dist/
           Compress-Archive -Path dist/notepad.exe,dist/notepad-updater.exe -DestinationPath notepad-x86_64-pc-windows-msvc.zip
