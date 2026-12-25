@@ -137,11 +137,16 @@ Function .onInit
   SetShellVarContext all
   SetRegView 64
 
-  ; The default location, or the previous installation's location.
-  StrCpy $INSTDIR "$PROGRAMFILES64\Notepad"
-  ReadRegStr $R0 SHCTX "${VENDORKEY}" ""
-  ${If} $R0 != ""
-    StrCpy $INSTDIR "$R0"
+  ; The install location: NSIS fills $INSTDIR from the /D= command
+  ; line before .onInit runs, so a location the caller chose is kept;
+  ; a run without one falls back to the default location, or to the
+  ; previous installation's location.
+  ${If} $INSTDIR == ""
+    StrCpy $INSTDIR "$PROGRAMFILES64\Notepad"
+    ReadRegStr $R0 SHCTX "${VENDORKEY}" ""
+    ${If} $R0 != ""
+      StrCpy $INSTDIR "$R0"
+    ${EndIf}
   ${EndIf}
 
   ; The existing installation's version, and this build's relation to
