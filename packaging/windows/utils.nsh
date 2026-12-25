@@ -196,17 +196,17 @@ Function ${PREFIX}NotepadAppRunning
 
   System::Alloc 128
   Pop $R2
-  System::Call "rstrtmgr::RmStartSession(*i .R1, i 0, i R2) i .R8"
+  System::Call "rstrtmgr::RmStartSession(*i .R1, i 0, p $R2) i .R8"
   IntCmp $R8 0 0 _notepad_rm_done _notepad_rm_done
 
   ; The registered path: one PCWSTR in an array of one.
   System::Alloc 2048
   Pop $R3
-  System::Call "kernel32::GetFullPathNameW(t '$INSTDIR\$R0', i 1024, i R3, i 0) i ."
+  System::Call "kernel32::GetFullPathNameW(t '$INSTDIR\$R0', i 1024, p $R3, i 0) i ."
   System::Alloc 16
   Pop $R4
-  System::Call "*$R4(i R3)"
-  System::Call "rstrtmgr::RmRegisterResources(i R1, i 1, i R4, i 0, i 0, i 0, i 0) i .R8"
+  System::Call "*$R4(p $R3)"
+  System::Call "rstrtmgr::RmRegisterResources(i $R1, i 1, p $R4, i 0, i 0, i 0, i 0) i .R8"
   IntCmp $R8 0 0 _notepad_rm_session _notepad_rm_session
 
   System::Alloc ${NOTEPAD_RM_BUFFER}
@@ -214,11 +214,11 @@ Function ${PREFIX}NotepadAppRunning
   StrCpy $R5 0
   StrCpy $R6 0
   StrCpy $R7 0
-  System::Call "rstrtmgr::RmGetList(i R1, *i .R5, *i .R6, i R2, *i .R7) i .R8"
+  System::Call "rstrtmgr::RmGetList(i $R1, *i .R5, *i .R6, p $R2, *i .R7) i .R8"
   IntCmp $R8 0 0 _notepad_rm_session _notepad_rm_session
 
 _notepad_rm_session:
-  System::Call "rstrtmgr::RmEndSession(i R1) i ."
+  System::Call "rstrtmgr::RmEndSession(i $R1) i ."
 
 _notepad_rm_done:
   ; Either count being positive means the image is running (an
@@ -293,16 +293,16 @@ Function ${PREFIX}NotepadAppShutdown
 
   System::Alloc 128
   Pop $R2
-  System::Call "rstrtmgr::RmStartSession(*i .R1, i 0, i R2) i .R8"
+  System::Call "rstrtmgr::RmStartSession(*i .R1, i 0, p $R2) i .R8"
   IntCmp $R8 0 0 _notepad_rm_shutdown_done _notepad_rm_shutdown_done
 
   System::Alloc 2048
   Pop $R3
-  System::Call "kernel32::GetFullPathNameW(t '$INSTDIR\$R0', i 1024, i R3, i 0) i ."
+  System::Call "kernel32::GetFullPathNameW(t '$INSTDIR\$R0', i 1024, p $R3, i 0) i ."
   System::Alloc 16
   Pop $R4
-  System::Call "*$R4(i R3)"
-  System::Call "rstrtmgr::RmRegisterResources(i R1, i 1, i R4, i 0, i 0, i 0, i 0) i .R8"
+  System::Call "*$R4(p $R3)"
+  System::Call "rstrtmgr::RmRegisterResources(i $R1, i 1, p $R4, i 0, i 0, i 0, i 0) i .R8"
   IntCmp $R8 0 0 _notepad_rm_shutdown_session _notepad_rm_shutdown_session
 
   System::Alloc ${NOTEPAD_RM_BUFFER}
@@ -310,13 +310,13 @@ Function ${PREFIX}NotepadAppShutdown
   StrCpy $R5 0
   StrCpy $R6 0
   StrCpy $R7 0
-  System::Call "rstrtmgr::RmGetList(i R1, *i .R5, *i .R6, i R2, *i .R7) i .R8"
+  System::Call "rstrtmgr::RmGetList(i $R1, *i .R5, *i .R6, p $R2, *i .R7) i .R8"
   IntCmp $R8 0 0 _notepad_rm_shutdown_session _notepad_rm_shutdown_session
   IntCmp $R6 0 _notepad_rm_shutdown_session _notepad_rm_shutdown_session 0
-  System::Call "rstrtmgr::RmShutdown(i R1, i 1, i 0) i .R8" ; RmForceShutdown
+  System::Call "rstrtmgr::RmShutdown(i $R1, i 1, i 0) i .R8" ; RmForceShutdown
 
 _notepad_rm_shutdown_session:
-  System::Call "rstrtmgr::RmEndSession(i R1) i ."
+  System::Call "rstrtmgr::RmEndSession(i $R1) i ."
 
 _notepad_rm_shutdown_done:
   System::Free $R2
@@ -402,7 +402,7 @@ Function ${PREFIX}NotepadShortcutTargets
   Pop $R5
   System::Call "*$R2(i .R3)"
   System::Call "*$R3(i .R7, i .R8, i .R9, i .R4)"
-  System::Call "$R4(i R2, i R5, i 512, i 0, i 4) i .R9"
+  System::Call "$R4(p $R2, p $R5, i 512, i 0, i 4) i .R9"
   IntCmp $R9 0 _notepad_lnk_read 0 0
   StrCpy $R9 0
   Goto _notepad_lnk_release

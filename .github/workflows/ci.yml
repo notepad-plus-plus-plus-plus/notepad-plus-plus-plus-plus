@@ -401,6 +401,25 @@ jobs:
           if ($exe.VersionInfo.ProductName -ne "Notepad") { Write-Error "ProductName is $($exe.VersionInfo.ProductName)"; exit 1 }
           if ($exe.VersionInfo.ProductVersion -ne $v) { Write-Error "ProductVersion is $($exe.VersionInfo.ProductVersion), expected $v"; exit 1 }
 
+      - name: Smoke the passive installation
+        # /P exercises the styled GUI surface (theme, fonts, pages) that
+        # the silent smoke never touches, and its auto-close contract:
+        # -Wait only returns when the installer closed itself.
+        shell: pwsh
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          $setup = "dist\Notepad_${v}_x64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke-passive"
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList "/P", "/NS", "/D=$dir"
+          if ($p.ExitCode -ne 0) { Write-Error "the passive install exited $($p.ExitCode)"; exit 1 }
+          foreach ($f in "notepad.exe", "notepad-updater.exe", "uninstall.exe") {
+            if (-not (Test-Path (Join-Path $dir $f))) { Write-Error "$f is missing after the passive install"; exit 1 }
+          }
+          $key = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad"
+          if ($key.DisplayVersion -ne $v) { Write-Error "passive: DisplayVersion is $($key.DisplayVersion), expected $v"; exit 1 }
+
       - name: Smoke the reinstall path with data preservation
         shell: pwsh
         run: |
@@ -697,6 +716,25 @@ jobs:
           $exe = Get-Item (Join-Path $dir "notepad.exe")
           if ($exe.VersionInfo.ProductName -ne "Notepad") { Write-Error "ProductName is $($exe.VersionInfo.ProductName)"; exit 1 }
           if ($exe.VersionInfo.ProductVersion -ne $v) { Write-Error "ProductVersion is $($exe.VersionInfo.ProductVersion), expected $v"; exit 1 }
+
+      - name: Smoke the passive installation
+        # /P exercises the styled GUI surface (theme, fonts, pages) that
+        # the silent smoke never touches, and its auto-close contract:
+        # -Wait only returns when the installer closed itself.
+        shell: pwsh
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          $setup = "dist\Notepad_${v}_x64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke-passive"
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList "/P", "/NS", "/D=$dir"
+          if ($p.ExitCode -ne 0) { Write-Error "the passive install exited $($p.ExitCode)"; exit 1 }
+          foreach ($f in "notepad.exe", "notepad-updater.exe", "uninstall.exe") {
+            if (-not (Test-Path (Join-Path $dir $f))) { Write-Error "$f is missing after the passive install"; exit 1 }
+          }
+          $key = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad"
+          if ($key.DisplayVersion -ne $v) { Write-Error "passive: DisplayVersion is $($key.DisplayVersion), expected $v"; exit 1 }
 
       - name: Smoke the reinstall path with data preservation
         shell: pwsh
