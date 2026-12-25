@@ -16,11 +16,11 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "encode-detect"
-version = "0.10.0"
+version = "1.0.0"
 
 [[package]]
 name = "encode-detect-capi"
-version = "0.10.0"
+version = "1.0.0"
 dependencies = [
  "encode-detect",
  "encode-detect-ffi",
@@ -28,7 +28,7 @@ dependencies = [
 
 [[package]]
 name = "encode-detect-encoding-rs"
-version = "0.10.0"
+version = "1.0.0"
 dependencies = [
  "encode-detect",
  "encoding_rs",
@@ -36,7 +36,7 @@ dependencies = [
 
 [[package]]
 name = "encode-detect-ffi"
-version = "0.10.0"
+version = "1.0.0"
 dependencies = [
  "encode-detect",
 ]
@@ -81,7 +81,7 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "uchardet-compat"
-version = "0.10.0"
+version = "1.0.0"
 dependencies = [
  "encode-detect",
  "encode-detect-ffi",

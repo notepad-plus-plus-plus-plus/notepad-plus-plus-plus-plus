@@ -819,6 +819,7 @@ impl Encoding {
     /// assert_eq!(Encoding::Koi8R.name(), "KOI8-R");
     /// assert_eq!(Encoding::Uhc.name(), "UHC");
     /// ```
+    #[must_use]
     pub fn name(&self) -> &'static str {
         self.info().name
     }
@@ -832,6 +833,7 @@ impl Encoding {
     /// assert_eq!(Encoding::MacCyrillic.canonical_name(), "x-mac-cyrillic");
     /// assert_eq!(Encoding::Windows1252.canonical_name(), "windows-1252");
     /// ```
+    #[must_use]
     pub fn canonical_name(&self) -> &'static str {
         self.info().canonical_name
     }
@@ -851,12 +853,14 @@ impl Encoding {
     /// assert_eq!(Encoding::from_id(Encoding::Big5.id()), Some(Encoding::Big5));
     /// assert_eq!(Encoding::from_id(9999), None);
     /// ```
+    #[must_use]
     pub fn id(&self) -> u32 {
         *self as u32
     }
 
     /// The encoding for an identifier from [`id`](Self::id) — `None`
     /// outside the registered range.
+    #[must_use]
     pub fn from_id(id: u32) -> Option<Encoding> {
         ALL.get(id as usize).copied()
     }
@@ -868,6 +872,7 @@ impl Encoding {
     /// assert_eq!(Encoding::HzGb2312.family(), Family::Escape);
     /// assert_eq!(Encoding::Viscii.family(), Family::Sbcs);
     /// ```
+    #[must_use]
     pub fn family(&self) -> Family {
         self.info().family
     }
@@ -877,6 +882,7 @@ impl Encoding {
     /// encodings the WHATWG registry carries, extended with public
     /// charset-registry and iconv aliases for the rest. Every label
     /// is non-empty lower-case ASCII.
+    #[must_use]
     pub fn labels(&self) -> &'static [&'static str] {
         self.info().labels
     }
@@ -893,6 +899,7 @@ impl Encoding {
     /// assert!(Encoding::Iso2022Jp.is_ascii_compatible());
     /// assert!(!Encoding::Utf16.is_ascii_compatible());
     /// ```
+    #[must_use]
     pub fn is_ascii_compatible(&self) -> bool {
         !matches!(self, Encoding::Utf16 | Encoding::Utf32)
     }
@@ -908,6 +915,7 @@ impl Encoding {
     /// assert_eq!(Encoding::from_name("big5"), None); // case-sensitive
     /// assert_eq!(Encoding::Big5.name(), "BIG5");     // round trip
     /// ```
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Encoding> {
         ALL.iter().copied().find(|e| e.name() == name)
     }
@@ -926,6 +934,7 @@ impl Encoding {
     /// assert_eq!(Encoding::for_label(b"ms_kanji"), Some(Encoding::ShiftJis));
     /// assert_eq!(Encoding::for_label(b"gibberish"), None);
     /// ```
+    #[must_use]
     pub fn for_label(label: &[u8]) -> Option<Encoding> {
         // Normalize per WHATWG: trim ASCII whitespace, lower-case
         // ASCII. Labels are short (< 32 bytes); a stack buffer keeps

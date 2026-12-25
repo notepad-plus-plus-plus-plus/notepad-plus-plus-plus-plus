@@ -1,9 +1,93 @@
 # Changelog
 
 All notable changes to EncodeDetect are documented here. The format
-follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
-project is pre-1.0, so minor-version bumps may carry breaking Rust API
-changes (the C ABI never breaks additively-see below).
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Since
+1.0 the public Rust API and the C ABI are stable: additions are
+additive (enum variants extend, encoding ids append, no renaming, no
+renumbering), and any breaking change would require a new major
+version.
+
+## [1.0.0] — 2026-12-25
+
+Phase 9 of the mastery roadmap
+([`docs/roadmap-strongest.md`](docs/roadmap-strongest.md)): **the
+release-discipline phase — the eleven-box Definition of Done (§12) is
+ticked and 1.0 is tagged.**
+
+### Added
+
+- **`tools/fuzz/` — the deterministic fuzz/soak harness** (roadmap
+  §10.4): a zero-dependency, seeded, reproducible campaign over every
+  public surface — whole-buffer detection (compat and Modern),
+  incremental chunk schedules, detector reuse, the encoding registry,
+  the hints API, language weighting and the streaming adapters. Nine
+  targets, ten input-generator families, `--seed/--cycles/--only/
+  --replay` for byte-exact replay, in-crate self-tests, and a README
+  with the findings log and the campaign ledger. CI runs a 50k-cycle
+  campaign on every push on both OSes.
+- **The Phase 9 campaign: 510,000 cycles across three seeds (~27
+  minutes), zero violations** (plus 200k dev-run cycles during
+  invariant tuning), with the maximum observed confidence 1.0526316 —
+  the first-party Thai model's formula overflow, the same family as
+  the reference's own 1.0010. The six findings the campaign raised
+  were all resolved by an oracle ruling against the pinned uchardet
+  before release — five documentation over-claims (double-`finish`
+  re-appending language-less answers; cross-schedule top-answer
+  dependence on adversarial escape input; region-prior confidences
+  beyond 1.0; the reference's own 1.0010 formula overflow; the
+  Phase-4 models' 1.0408) and one soak-probe shape (a zero-length
+  feed is a no-op even for a NULL handle). Every one is now precisely
+  documented where it was over-claimed; the engine was bit-exact with
+  the oracle in all six rulings.
+- **`c-tests/soak.c` + `ci/soak-abi.sh` — the 200k-cycle C-ABI
+  soak**: the v1 handle API, the v2 one-shot and id/name/label
+  tables, weighting, lifecycle quirks and the committed sample
+  table, driven by a seeded PRNG with contract assertions
+  throughout (error-code sets, id ranges, bit-exact determinism
+  across two fresh handles). Runs in the Native-ABI workflow on
+  Linux on every push.
+- **`tools/coverage.sh` — the §10.5 measurement, reproducible**:
+  llvm-tools instrumented run of the engine's full test suite,
+  per-module and total line coverage. Measured at 1.0:
+  **96.1% of the engine core** (3,910 of 4,069 instrumented lines;
+  the deliberately dormant reference-parity `latin1` module is the
+  main uncovered island, 61.8%).
+- **API stability audit** (roadmap Phase 9 "API review"): the
+  `missing_docs`/`unreachable_pub` lints pass with zero warnings on
+  the engine and the bridge; the audit table (surface inventory,
+  since-versions) is committed in
+  [docs/compatibility.md](docs/compatibility.md); `#[must_use]` now
+  hardens the pure lookups (`detect`, `detect_encoding`,
+  `Encoding::{from_id, from_name, for_label, name, canonical_name,
+  id, family, labels, is_ascii_compatible}`,
+  `Candidate::{encoding_name, calibrated_confidence}`).
+- **AGENTS.md verification block** now pins the full Phase 9 gate:
+  fuzz-clippy, harness tests, the 200k-cycle campaign and the ABI
+  soak, alongside the existing differential pipeline.
+
+### Fixed (documentation over-claims, oracle-verified)
+
+- `Detector::finish`'s doc claimed plain idempotency; the precise
+  behaviour is now documented (language-carrying candidates
+  re-deduplicate, language-less answers re-append — the reference's
+  own second `data_end`, differential-pinned).
+- The crate-level API-model bullet and `detect_reader`'s doc claimed
+  chunk-schedule independence of the answer; both now state the
+  true, oracle-verified scope (one-block sources are bit-identical;
+  adversarially mixed escape input can flip the top answer between
+  schedules exactly like the pinned reference).
+- `Candidate::confidence`'s field doc claimed a hard `[0, 1]`
+  interval; it now states the weighed-view multiplication semantics
+  and the reference-inherited formula overflows.
+- The README's streaming bullet carried the same over-claim; fixed
+  with the rest.
+
+### Unchanged (verified)
+
+- The compat pipeline, the differential oracle suite (6,141 /
+  33,957 / 375,931 lines IDENTICAL), the bake-off baseline, the
+  ABI symbol sets (24 + 7 + 12), the SONAMEs, and the engine's
+  zero-dependency `#![forbid(unsafe_code)]` invariants.
 
 ## [0.10.0] — 2026-12-25
 

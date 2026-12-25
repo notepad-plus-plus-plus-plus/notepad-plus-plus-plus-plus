@@ -100,8 +100,12 @@
 //!
 //! * [`Detector::feed`] feeds bytes; empty slices are no-ops.
 //! * [`Detector::finish`] finalizes the result (the ASCII /
-//!   ISO-8859-1 decision is taken here, not per chunk, so results do
-//!   not depend on how input is chunked).
+//!   ISO-8859-1 decision is taken here, not per chunk). For
+//!   ordinary text the top answer is stable across chunk
+//!   schedules (test-pinned on the corpus ladder); adversarially
+//!   mixed escape input can still flip it between schedules —
+//!   exactly like the pinned reference, verified bit-exact in
+//!   both directions during the Phase 9 fuzz campaign.
 //! * [`Detector::candidates`] returns the ranked candidate list;
 //!   [`Detector::best`] the top answer. Candidates below the
 //!   reporting threshold are not included; empty input reports none.
@@ -243,7 +247,10 @@ pub struct Candidate {
     pub encoding: Encoding,
     /// ISO language code when the encoding implies one (`ru`, `zh`, ...).
     pub language: Option<&'static str>,
-    /// Confidence between 0.0 and 1.0.
+    /// Confidence between 0.0 and 1.0 for unweighted rankings.
+    /// The language-weighted view multiplies these scores for
+    /// ranking, and may legitimately exceed 1.0 (the reference's
+    /// weigh semantics, preserved exactly).
     pub confidence: f32,
     /// How this answer was reached (BOM, validation, statistics,
     /// heuristic). Compat-mode answers carry the same provenance
@@ -258,6 +265,7 @@ impl Candidate {
     /// (`candidate.encoding == "UTF-8"`) migrates to either a typed
     /// comparison (`candidate.encoding == Encoding::Utf8`) or this
     /// accessor.
+    #[must_use]
     pub fn encoding_name(&self) -> &'static str {
         self.encoding.name()
     }
@@ -272,6 +280,7 @@ impl Candidate {
     /// it is an upper-bound estimate. BOM-less UTF-16/32 heuristic
     /// answers have no labelled samples yet — their provenance
     /// ([`Method::Heuristic`]) is the honest signal.
+    #[must_use]
     pub fn calibrated_confidence(&self) -> f32 {
         calibration::calibrated(self.confidence)
     }
@@ -483,8 +492,13 @@ impl Detector {
     /// the results are available through
     /// [`candidates`](Self::candidates) and [`best`](Self::best).
     ///
-    /// Calling `finish` again without new data is idempotent for the
-    /// reported results.
+    /// Calling `finish` again without new data re-runs the finalize
+    /// pass exactly like the reference's second `data_end`
+    /// (differential-verified bit-exact): candidates that carry a
+    /// language re-deduplicate, so their reported entries are
+    /// unchanged; language-less answers (BOM and pure-ASCII hits)
+    /// are re-appended as duplicates. The top answer and every
+    /// deduplicated entry stay the same.
     pub fn finish(&mut self) {
         self.inner.data_end();
         for i in 0..self.inner.n_candidates() {
@@ -662,6 +676,7 @@ impl Detector {
 ///
 /// Returns the candidate list sorted by descending confidence; an
 /// empty list means "unknown".
+#[must_use]
 pub fn detect(data: &[u8]) -> Vec<Candidate> {
     let mut d = Detector::new();
     d.feed(data);
@@ -671,6 +686,7 @@ pub fn detect(data: &[u8]) -> Vec<Candidate> {
 
 /// One-shot convenience: the encoding of the best candidate, or
 /// `None` when nothing was detected.
+#[must_use]
 pub fn detect_encoding(data: &[u8]) -> Option<Encoding> {
     detect(data).first().map(|c| c.encoding)
 }

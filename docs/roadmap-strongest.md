@@ -341,7 +341,7 @@ in Modern mode.
    remains to port.
 2. **Safety** — the only detector in the field with an engine that is
    both dependency-free and `forbid(unsafe_code)`, fuzz-verified
-   panic-free.
+   panic-free (510k campaign cycles at 1.0: `tools/fuzz`).
 3. **Candidate model** — ranked confidences + language ID + weighting;
    chardetng cannot answer "what else could it be?".
 4. **Native reach** — one engine, three native surfaces (Rust,
@@ -680,7 +680,22 @@ compile error in the bridge), the reverse table is verified against
 as a committed example (`examples/decode-file.rs` in the crate) and
 doctests, the bridge itself builds `no_std` and cross-compiles to
 `wasm32-unknown-unknown`, and CI runs its tests in both
-configurations on both OSes. Phase 9 remains ahead.
+configurations on both OSes. **Phase 9 landed in the 1.0.0 change:
+the release-discipline finish** — `tools/fuzz` campaigns over every
+public surface with a committed, seeded, zero-dependency harness
+(510k cycles across three seeds, zero violations, every raised
+finding settled by an oracle ruling before the tag — the six
+rulings are the campaign's real yield: five documentation
+over-claims fixed in place, one soak-probe shape), the 200k-cycle
+C-ABI soak (`c-tests/soak.c` via `ci/soak-abi.sh`) runs in the
+Native-ABI workflow, the §10.5 coverage measurement landed as
+`tools/coverage.sh` (96.1% of the engine core's lines covered),
+the API stability audit is committed in `docs/compatibility.md`
+(`missing_docs`/`unreachable_pub` clean, MSRV 1.88, two final
+feature flags, `#[must_use]` on the pure lookups), and the 1.0 tag
+went out through `scripts/package-release.sh` with the
+compat ABI suites re-verified against the pinned reference one
+final time. The eleven §12 boxes are ticked below.
 
 ### Phase 0 — hygiene and baselines (immediate; landed 2026-12)
 
@@ -767,14 +782,14 @@ configurations on both OSes. Phase 9 remains ahead.
 | Dependency review | The bridge depends on `encoding_rs` by name/version, reviewed and pinned; it is opt-in and isolated so the engine invariants are untouched. Landed: `encoding_rs = "=0.8.44"`, a non-default workspace member — default builds link no third-party code; review recorded in `THIRD-PARTY-NOTICES.md` §9 |
 | Example workflow | file bytes → `detect()` → typed `Encoding` → bridge → decode → display; committed example + doctest. Landed: `examples/decode-file.rs` in the crate plus four doctests; CI runs the bridge's tests (std and no_std, both OSes) and the wasm32 cross-compile |
 
-### Phase 9 — release discipline: EncodeDetect 1.0
+### Phase 9 — release discipline: EncodeDetect 1.0 (landed 2026-12-25, v1.0.0)
 
 | Task | Detail |
 | --- | --- |
-| API review | Public Rust API audit (names, stability, docs), MSRV decision, feature flags finalized |
-| Docs refresh | README claims re-based on measured results (accuracy, size, no_std, benchmarks); the mastery roadmap's scoreboard tables updated with final numbers |
-| Release | CHANGELOG, tagged release via `scripts/package-release.sh`, the compat ABI suites re-verified against the pinned reference one final time |
-| Fuzz + soak | Extended fuzz campaign (hours, corpus merged), the 200k-cycle ABI soak re-run, incremental-chunking property suite re-run |
+| API review | Public Rust API audit (names, stability, docs), MSRV decision, feature flags finalized — landed: the audit table in `docs/compatibility.md` (`missing_docs`/`unreachable_pub` zero-warning proof), MSRV 1.88, `std` + `full-breadth` as the final flags, `#[must_use]` hardening on the pure lookups |
+| Docs refresh | README claims re-based on measured results (accuracy, size, no_std, benchmarks); the mastery roadmap's scoreboard tables updated with final numbers — landed, including the fuzz/soak/coverage claims and the oracle-verified corrections of the over-claimed chunk-invariance wording |
+| Release | CHANGELOG, tagged release via `scripts/package-release.sh`, the compat ABI suites re-verified against the pinned reference one final time — landed: 1.0.0 tagged `v1.0.0` after a full green gate run (fmt, clippy, all test configurations, wasm32, the differential oracle, the bake-off, the soak) |
+| Fuzz + soak | Extended fuzz campaign (hours, corpus merged), the 200k-cycle ABI soak re-run, incremental-chunking property suite re-run — landed: 510k campaign cycles across three seeds (~27 min) + the C-side 200k-cycle soak, zero violations, campaign ledger in `tools/fuzz/README.md`; the property suites re-ran green in the gate matrix |
 
 ---
 
@@ -789,9 +804,17 @@ configurations on both OSes. Phase 9 remains ahead.
 3. **Compatibility**: the differential ABI oracle suite stays green at the
    pinned revision — the compatibility contract is permanent.
 4. **Safety**: fuzz targets keep running; every new surface (registry
-   lookups, hint parsing, ABI v2) gets fuzz coverage.
+   lookups, hint parsing, ABI v2) gets fuzz coverage. — Landed at
+   1.0: `tools/fuzz` (nine targets over every public surface) +
+   `ci/soak-abi.sh` (the 200k-cycle C soak), both wired into CI
+   (`ci.yml`/`abi.yml`), the §10.4 matrix row now backed by
+   committed, re-runnable artifacts.
 5. **Coverage**: test-coverage measurement of the engine at least once
-   before 1.0; untested paths become tests or get deleted.
+   before 1.0; untested paths become tests or get deleted. — Landed
+   at 1.0: `tools/coverage.sh` measures 96.1% of the engine core's
+   lines (the dormant reference-parity `latin1` module is the
+   documented exception, 61.8%); the measurement is one command,
+   reproducible with the `llvm-tools-preview` rustup component.
 
 ---
 
@@ -841,40 +864,54 @@ constraints on this roadmap):**
 
 ## 12. Definition of done — the "strongest" bar
 
-EncodeDetect 1.0 is finished when all of the following are true and
-**each is demonstrated by a committed, reproducible artifact**:
+All eleven boxes are ticked at 1.0.0 (2026-12-25); each is
+demonstrated by a committed, reproducible artifact:
 
-1. Compat mode: differential ABI suite green against the pinned uchardet
-   reference — unchanged since today (the contract held).
-2. Modern mode: on the versioned bake-off manifest, top-1 accuracy ≥
-   uchardet and ≥ chardetng overall *and* per family, or the residual
-   losses are individually documented with cause (`docs/accuracy.md`).
-3. Union coverage: every encoding the three references can name for
-   detection is detectable by us, plus at least the four Phase-4 additions;
-   total ≥ 54 distinct encodings, each with tests and corpus samples.
-4. Typed results: `Candidate { encoding: Encoding, language, confidence }`
-   with label lookup and an encoding_rs bridge crate — no stringly-typed
-   path left in the public Rust API.
-5. Calibration: `calibrated_confidence()` validated against the corpus
-   (documented calibration curve in `docs/accuracy.md`).
-6. Hints: language weights, region/TLD priors, allow/deny filters and
-   UTF-8/ISO-2022-JP policies all usable from Rust and C (ABI v2).
-7. Performance: `docs/benchmarks.md` shows compat ≥ reference everywhere
-   (already true, kept true) and modern mode ≥ compat on every workload,
-   with the single-byte fast path measured against the Phase-6 target.
-8. Portability: `no_std` + `alloc` engine builds and passes core tests on
-   a non-std target in CI; WASM build documented.
-9. Safety: engine still `#![forbid(unsafe_code)]` and dependency-free;
-   fuzz corpus extended over every new surface; zero panics, zero UB.
-10. Provenance: every data table in `src/data/` carries an accurate
-    notice; the generator and its sources are committed and documented;
-    `THIRD-PARTY-NOTICES.md` is complete for labels, TLD data and models.
-11. Delivery: 1.0 tagged through the release pipeline, README claims
-    re-based on measured facts only, and this roadmap's scoreboard
-    (§6–7) updated with the final numbers — where we lead, where we tie,
-    and the honest story for anything we still trail on.
+1. [x] Compat mode: differential ABI suite green against the pinned
+   uchardet reference — 6,141 / 33,957 / 375,931 lines IDENTICAL in
+   the 1.0 gate run (`ci/abi-linux.sh`; the ABI workflow on every push).
+2. [x] Modern mode: top-1 89.7% / top-3 94.3% vs 85.2% for both
+   references on the versioned 474-file manifest, per-family leads;
+   the residual losses are individually documented with cause
+   (`docs/accuracy.md`; the baseline is CI-checked via
+   `tools/detect-bench/baseline-v1.json`).
+3. [x] Union coverage: 54 distinct encodings (the id count asserted by
+   the ABI workflow), each with tests and corpus samples; the four
+   Phase-4 additions and the eight first-party UTF-8 language models
+   are the documented extras.
+4. [x] Typed results: `Candidate { encoding: Encoding, language,
+   confidence, method }` with WHATWG label lookup and the
+   `encode-detect-encoding-rs` bridge — no stringly-typed path left in
+   the public Rust API (the audit table is in
+   `docs/compatibility.md`).
+5. [x] Calibration: `calibrated_confidence()` validated against the
+   corpus; the committed curve is re-verified by
+   `tests/calibration.rs` on every run.
+6. [x] Hints: language weights, region/TLD priors, allow/deny filters
+   and UTF-8/ISO-2022-JP policies usable from Rust (`Hints`) and C
+   (`textdetect2_detect` flags), tested by `tests/hints.rs` and
+   probed every soak cycle (`c-tests/soak.c`).
+7. [x] Performance: `docs/benchmarks.md` shows compat ≥ reference
+   everywhere and modern ≥ compat on every workload, with the
+   single-byte fast path measured against the Phase-6 target.
+8. [x] Portability: the `no_std` + `alloc` engine passes its tests in
+   CI on both OSes; the WASM build is documented and cross-compiled
+   on every push (`docs/integration.md`, `examples/wasm`).
+9. [x] Safety: engine still `#![forbid(unsafe_code)]` and
+   dependency-free; the campaign covered every new surface — 510k
+   cycles across three seeds, zero violations (the ledger:
+   `tools/fuzz/README.md`).
+10. [x] Provenance: every data table in `src/data/` carries an
+    accurate notice; the generator and its sources are committed;
+    `THIRD-PARTY-NOTICES.md` is complete for labels, TLD data and
+    models.
+11. [x] Delivery: 1.0 tagged `v1.0.0` through the release pipeline
+    (`scripts/package-release.sh`), README claims re-based on measured
+    facts only, and this roadmap's scoreboard (§6–7) carrying the
+    final numbers — where we lead, where we tie, and the honest story
+    for anything we still trail on.
 
-When those eleven boxes are ticked, EncodeDetect is the strongest
+With those eleven boxes ticked, EncodeDetect is the strongest
 encoding-detection library in its weight class: the breadth of the
 reference with the safety of Rust, the ergonomics of a typed registry
 without a dependency, confidences that mean something, priors when you

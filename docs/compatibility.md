@@ -304,3 +304,47 @@ differential ABI suite is run on default builds only.
 The engine's zero-dependency invariant is unaffected: the feature
 adds no dependency, and the model data compiles in every build
 (activation in compat is the only thing gated).
+
+## The Rust API at 1.0 — the stability audit (Phase 9)
+
+The Phase 9 audit pinned the public Rust surface before the 1.0 tag.
+Three commitments, each verifiable from the repository:
+
+**MSRV: 1.88, held deliberately.** The engine uses let-chains
+(1.88+); 1.85 does not compile them. The MSRV is `rust-version`- declared and
+CI-covered by the toolchain that builds every push. Bumping it is a
+documented, minor-version-only change.
+
+**Feature flags are final for 1.x: two, no experimental gate.**
+`std` (default) and `full-breadth` (opt-in compat deviation, see
+above). Modern mode, hints, ABI v2 — everything ships in the default
+build; nothing hides behind an `unstable` flag, and no flag exists
+whose removal would be silently breaking.
+
+**Every public item is documented and non-stringly-typed.** The
+audit ran `-W missing_docs -W unreachable_pub` over the engine and
+the bridge: zero missing docs. The public surface is:
+
+| Item | Kind | Since |
+| --- | --- | --- |
+| `detect`, `detect_encoding` | free functions | 0.1 |
+| `Detector` (+ `Default`, `Debug`, `Send`/`Sync`) | type | 0.1 |
+| `Candidate { encoding, language, confidence, method }` | type | 0.2 (typed since 0.4) |
+| `Encoding` (+ `name`, `canonical_name`, `id`/`from_id`, `family`, `labels`, `from_name`, `for_label`, `is_ascii_compatible`) | enum, 54 variants | 0.4 |
+| `Family`, `Method`, `Mode` | enums | 0.4 |
+| `Hints`, `Region`, `Utf8Policy`, `Iso2022JpPolicy` | config types | 0.6 |
+| `DetectingReader`, `detect_reader` (`std` only) | io adapters | 0.2 |
+| `VERSION`, `LANGUAGE_CODES` | constants | 0.1 / 0.4 |
+| `calibrated_confidence` | method | 0.5 |
+
+Additions stay additive (the same append-only rule as ABI v2: enum
+variants extend, ids append, no renaming or renumbering). The 1.0
+release also hardened the pure lookups with `#[must_use]` — a
+lint-level, non-breaking change.
+
+The behavioral contracts behind the API — determinism, chunk-schedule
+behaviour, the finish/reuse lifecycle, the confidence envelope — are
+fuzz-pinned by the Phase 9 campaign (`tools/fuzz/README.md`): every
+claim above survived 200k+ cycles, and the six findings it raised
+(all documentation over-claims, each verified bit-exact against the
+pinned oracle before resolution) are recorded there.

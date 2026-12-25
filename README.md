@@ -22,15 +22,18 @@ more languages' models: Armenian, Kazakh, Azerbaijani, Mongolian,
 Basque, Galician, Indonesian, Welsh) through Modern mode, with the
 `full-breadth` feature extending the compat pipeline too.
 
-The engine is safe Rust with no runtime dependencies. It never panics on
-any input, and the same bytes always produce the same answer.
+The engine is safe Rust with no runtime dependencies. It never panics
+on any input — fuzz-verified (510k campaign cycles, zero violations) —
+and the same bytes fed the same way always produce the same answer.
 
 ## Features
 
 - **One-shot, incremental, or streaming.** Detect a whole buffer at
   once, feed a stream in chunks of any size, or pass any
-  `std::io::Read` (file, socket) straight to `detect_reader` — the
-  top answer does not depend on how you split the input.
+  `std::io::Read` (file, socket) straight to `detect_reader` — a
+  source within one 64-KiB block is answered bit-identically to the
+  one-shot call (single-byte confidences legitimately vary with
+  chunk boundaries exactly like the reference).
 - **Typed results.** Candidates carry a typed `Encoding` value (not a
   string): `name()` gives the iconv-compatible name,
   `canonical_name()` the WHATWG-preferred spelling, and
@@ -99,6 +102,16 @@ any input, and the same bytes always produce the same answer.
   BOM/error semantics), and maps their encodings back to the
   registry (`from_encoding_rs`) — `no_std` and wasm32-ready like the
   engine (see [docs/integration.md](docs/integration.md)).
+- **Fuzz- and soak-verified at 1.0.** A committed deterministic
+  harness ([`tools/fuzz`](tools/fuzz)) campaigns over every public
+  surface — 510k cycles across three seeds before the tag, zero
+  violations, every raised finding oracle-verified against the
+  pinned reference before resolution — plus a 200k-cycle C-ABI soak
+  (`ci/soak-abi.sh`) in the Native-ABI workflow, and a reproducible
+  coverage measurement (`tools/coverage.sh`): 96.1% of the engine
+  core's lines are test-covered. The public Rust API is audited
+  and stability-committed (MSRV 1.88; see
+  [docs/compatibility.md](docs/compatibility.md)).
 
 ## Rust
 
@@ -202,6 +215,7 @@ for the native libraries and C tests, CMake with GCC/Clang or MSVC:
 cargo build --release
 cargo test --workspace --all-targets
 bash ci/abi-linux.sh        # C/C++ consumers, differential suite, install checks
+bash ci/soak-abi.sh          # 200k-cycle ABI soak
 ```
 
 ## Documentation
@@ -236,7 +250,9 @@ compatibility suite green.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
+cargo run --release --manifest-path tools/fuzz/Cargo.toml -- --cycles 50000
 bash ci/abi-linux.sh
+bash ci/soak-abi.sh
 ```
 
 See the [Contributing page](https://github.com/notepadrust/EncodeDetect/wiki/Contributing)

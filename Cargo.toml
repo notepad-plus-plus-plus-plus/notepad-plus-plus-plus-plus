@@ -27,7 +27,7 @@ exclude = ["examples/rust", "examples/alloc-bench", "examples/wasm"]
 # (`cargo build -p encode-detect-encoding-rs`) or via --workspace.
 
 [workspace.package]
-version = "0.10.0"
+version = "1.0.0"
 edition = "2024"
 authors = ["notepadrust contributors"]
 repository = "https://github.com/notepadrust/EncodeDetect"

@@ -17,3 +17,13 @@ examples/wasm/target/
 # Phase-5 bake-off oracle binaries (built out-of-tree, never shipped)
 tools/detect-bench/oracle/
 tools/detect-bench/driver/target/
+
+# Phase-9 fuzz campaign failure dumps (replay files, never shipped)
+fuzz-failures/
+tools/fuzz/target/
+# Phase-9 coverage measurement output
+cov-target/
+cov.profdata
+cov.lcov
+coverage-*.profraw
+*.profraw

@@ -34,9 +34,14 @@ applies first; this file adds EncodeDetect-specific invariants.
 
 ```sh
 cargo fmt --all -- --check
+cargo fmt --manifest-path tools/fuzz/Cargo.toml -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --manifest-path tools/fuzz/Cargo.toml --all-targets -- -D warnings
 cargo test --workspace --all-targets
+cargo test --manifest-path tools/fuzz/Cargo.toml
+cargo run --release --manifest-path tools/fuzz/Cargo.toml -- --cycles 200000
 bash ci/abi-linux.sh   # native ABI + differential, where toolchain allows
+bash ci/soak-abi.sh    # 200k-cycle ABI soak, where toolchain allows
 ```
 
 ## Licensing

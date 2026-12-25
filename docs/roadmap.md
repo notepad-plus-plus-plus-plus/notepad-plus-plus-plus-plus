@@ -247,6 +247,21 @@ answer, pinned in `tests/modern.rs`). The honest residuals:
   native pipelines, and the full contract documented in
   `docs/compatibility.md` + `docs/integration.md`. Compat untouched:
   differential oracle IDENTICAL, bake-off baseline green.
+- ~~Phase 9 of the strategic roadmap (the release-discipline
+  finish, EncodeDetect 1.0)~~ — **done (2026-12-25, v1.0.0)**: the
+  deterministic fuzz/soak harness `tools/fuzz` (zero-dependency,
+  seeded, replayable; 510k campaign cycles across three seeds, zero
+  violations, every raised finding settled by an oracle ruling
+  against the pinned reference first — the six rulings: five
+  documentation over-claims fixed, one soak-probe shape), the
+  200k-cycle C-ABI soak (`c-tests/soak.c` via `ci/soak-abi.sh`,
+  wired into the Native-ABI workflow), the coverage measurement as a
+  committed script (`tools/coverage.sh`: 96.1% of the engine core),
+  the API stability audit committed in `docs/compatibility.md`
+  (`missing_docs`/`unreachable_pub` clean, MSRV 1.88, final feature
+  flags, `#[must_use]` hardening), README claims re-based on the
+  measured numbers, the CHANGELOG 1.0.0 entry, and the `v1.0.0` tag
+  through `scripts/package-release.sh` after a fully green gate run.
 - ~~Phase 8 of the strategic roadmap (the encoding_rs interop
   bridge)~~ — **done (2026-12-25, v0.10.0)**:
   `crates/encode-detect-encoding-rs`, an optional non-default

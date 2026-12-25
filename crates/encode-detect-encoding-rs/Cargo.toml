@@ -35,7 +35,7 @@ default = ["std"]
 [dependencies]
 # The engine rides its no_std detection core (default-features = false):
 # the bridge needs no std-only conveniences from it — no io adapters.
-encode-detect = { path = "../encode-detect", version = "0.10.0", default-features = false }
+encode-detect = { path = "../encode-detect", version = "1.0.0", default-features = false }
 
 # Reviewed and pinned (roadmap §9, Phase 8 dependency review):
 # encoding_rs 0.8.44, Apache-2.0 OR MIT (Mozilla), the Rust

@@ -22,15 +22,20 @@ const READ_CHUNK: usize = 64 * 1024;
 /// Detects the encoding of everything readable from `reader`.
 ///
 /// Reads the source to its end in fixed-size chunks and returns the
-/// ranked candidates — the same answer [`crate::detect`] gives for the
-/// whole byte sequence. A source that is at EOF immediately yields no
-/// candidates.
+/// ranked candidates. A source smaller than one 64 KiB block is fed
+/// as a single whole buffer, so the streamed answer is bit-identical
+/// to [`crate::detect`] over the same bytes; a source that spans
+/// blocks is a multi-chunk schedule, whose single-byte confidences
+/// legitimately vary with the boundaries — the documented reference
+/// behaviour (the ASCII / ISO-8859-1 decision is taken in
+/// [`finish`](Detector::finish), not per chunk, and adversarially
+/// mixed escape input can flip the top answer between schedules
+/// exactly like the pinned reference). A source that is at EOF
+/// immediately yields no candidates.
 ///
-/// The read granularity is 64 KiB. The reported encoding does not
-/// depend on how input is chunked, while single-byte confidence values
-/// vary slightly with chunk size — the documented reference behaviour
-/// (the ASCII / ISO-8859-1 decision is taken in
-/// [`finish`](Detector::finish), not per chunk).
+/// The read granularity is 64 KiB. Single-byte confidence values
+/// vary slightly with chunk size — the documented reference
+/// behaviour.
 ///
 /// If reading fails mid-stream the `io::Error` is returned and no
 /// candidates are produced; the bytes read before the error have been

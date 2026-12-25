@@ -11,6 +11,9 @@ name: Native ABI
 #   - build upstream uchardet at the pinned revision and run the
 #     byte-exact ABI-level differential (synthetic + samples + corpus,
 #     all chunk schedules, weighting and lifecycle scenarios)
+#   - run the 200k-cycle ABI soak (c-tests/soak.c via ci/soak-abi.sh):
+#     v1 handles, v2 one-shot and id tables, weighting and the sample
+#     table, deterministic seed, contract assertions throughout
 #   - install via CMake into a clean prefix and compile an external
 #     consumer against the installed package
 #   - package the release artifact
@@ -92,6 +95,11 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: bash ci/abi-linux.sh
+
+      - name: ABI soak - 200k-cycle stress (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash ci/soak-abi.sh
 
       # ----------------------------------------------------------------
       # Windows: same pipeline with MSVC
