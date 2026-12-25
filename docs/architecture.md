@@ -98,15 +98,72 @@ A file's journey, and who owns each step:
    engine document through the `edit` adapter (text, styles, fold
    levels stay in the engine; no copy). The app's
    `syntax_bridge::FirstPartyHighlighter` presents the analysis to the
-   editor widget; documents above 1 MiB keep their last analysis rather
-   than re-lexing on every edit.
+   editor widget. Documents at most 1 MiB re-analyse synchronously on
+   every edit; larger documents switch to a background pass whose
+   result carries the generation it was spawned for — a stale result
+   (the buffer moved on while the engine worked) is dropped, and a
+   fresh pass replaces it, so the highlight converges when typing
+   pauses without a keystroke ever waiting on a megabyte-scale lex.
 10. **Save** — `npp-core` streams the engine document through the
     detected-or-selected encoding to a temporary file, fsyncs, and
     atomically renames over the destination; the original survives any
     failure.
-11. **Persist** — settings, sessions, recents, and bookmarks flow
-    through `npp-settings`; the file watcher (`crates/app/src/watch.rs`)
-    prompts before reloading externally changed files.
+11. **Persist** — settings, sessions, recents, bookmarks, and each
+    file's reading position (caret and viewport) flow through
+    `npp-settings`; the file watcher (`crates/app/src/watch.rs`)
+    coalesces its events to the latest state per path and prompts
+    before reloading externally changed files.
+
+## One write-back path, one revision guard
+
+Every whole-document replacement the shell performs — the split view's
+merge, the plugin bridge's drain, whole-scope transforms — goes through
+one helper (`swap_document_text`): a single undoable transaction whose
+scroll and selection come back afterwards, clamped into the new text.
+The shape of a swap (one undo step, the reader's position preserved)
+cannot drift between callers.
+
+Operations scoped to a range take a different, cheaper path: the range
+is selected and replaced (`apply_scoped`'s line-scope transforms, the
+macro recorder's relative deletions) — one undo step over just the
+changed region, O(region) work, and the reader's scroll never moves.
+
+Background work obeys one rule: **a result computed from a snapshot
+never lands on a buffer that has moved on.** Each tab counts a revision
+on every content change; the deferred census/stats recompute for large
+buffers captures the revision with its snapshot and applies only when
+the revision still holds, rescheduling when it does not. The syntax
+highlighter's background pass uses the same guard through generation
+counts.
+
+## Interaction patterns
+
+- **Language editing configurations.** The served languages register
+  their auto-closing pairs and brackets at startup
+  (`crates/app/src/language_config.rs`), refining the editor stack's
+  defaults: Rust never auto-closes the lifetime apostrophe, Python
+  pairs the docstring delimiter, the script family pairs template
+  literals. Registration happens through the editor stack's
+  application-registration point, so the stack's own language service
+  stays untouched.
+- **The Document Switcher.** The Windows… dialog narrows and ranks its
+  rows through `npp-search`'s fuzzy ranker (`fuzzy.rs`): subsequence
+  matching with word-boundary, run, acronym, case, and gap scoring;
+  open tabs weigh more than path-only matches; recency breaks ties.
+  Walking the rows previews open tabs without moving the keyboard focus
+  out of the dialog's query field, and cancelling restores the tab the
+  dialog opened over — a preview never commits the reader.
+- **Watcher coalescing.** Both watcher bridges drain a batch, reduce it
+  to the latest event per path, and let the shell handle one decision
+  per file: a file modified and then removed inside one window surfaces
+  as removed, and a burst of changes prompts once.
+- **Error channels.** Three report paths, by intent: `window.prompt`
+  modals for errors the reader must act on (open/save/search failures,
+  external-modification decisions); transient notifications for results
+  that need no decision (search misses, update states); `eprintln!` for
+  environmental diagnostics on paths that can also run before a window
+  exists (startup load problems, session and preferences save
+  failures). A failure belongs on the channel its decision belongs to.
 
 ## Engineering rules
 
