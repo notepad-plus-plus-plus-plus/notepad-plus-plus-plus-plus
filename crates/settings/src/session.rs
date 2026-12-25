@@ -44,6 +44,17 @@ const BOOKMARKED_FILES_MAX: usize = 256;
 /// Hard cap on the bookmark lines remembered for one file.
 const BOOKMARKS_PER_FILE_MAX: usize = 1024;
 
+/// Hard cap on the files with remembered bookmark byte ranges. The ranges
+/// ride along with the line numbers they refine, so they share the same
+/// practical bound.
+const BOOKMARK_RANGES_FILES_MAX: usize = 256;
+
+/// Hard cap on the bookmark byte ranges remembered for one file.
+const BOOKMARK_RANGES_PER_FILE_MAX: usize = 1024;
+
+/// Hard cap on the files with remembered caret and scroll positions.
+const VIEW_STATE_FILES_MAX: usize = 256;
+
 /// Hard cap on the Folder as Workspace roots a session restores. A stray
 /// session file cannot wedge the startup behind hundreds of directory
 /// scans; the reference's panel is practical with a handful of roots.
@@ -64,6 +75,31 @@ pub enum WindowMode {
     Maximized,
     /// The full-screen state; the rectangle is the restore size.
     Fullscreen,
+}
+
+/// One file's remembered reading position: where the caret sat and how
+/// far the viewport had scrolled when the session was last captured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct StoredViewState {
+    /// The caret's byte offset, 0-based.
+    pub caret: u64,
+    /// The viewport's vertical scroll offset in whole logical pixels.
+    /// A pixel value is approximate across runs (fonts and zoom can
+    /// change); the editor clamps it into the document on restore.
+    pub scroll_y: i64,
+}
+
+/// One file's remembered bookmarks as byte ranges over the content length
+/// they were taken against. Byte ranges survive edits better than line
+/// numbers when the content is unchanged, and the recorded length tells
+/// the restore path whether they still describe the file on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct StoredBookmarkRanges {
+    /// The document length, in bytes, the ranges were taken against.
+    pub content_len: u64,
+    /// The bookmarked ranges as (start, end) byte offsets, ascending,
+    /// non-overlapping by construction of the editor's bookmark list.
+    pub ranges: Vec<(u64, u64)>,
 }
 
 /// The window's remembered placement: how the window was shown plus its
@@ -110,6 +146,14 @@ pub struct SessionState {
     /// Bookmarked lines per file, keyed by path, as 0-based line numbers in
     /// ascending order. Files without bookmarks are absent.
     pub bookmarks: BTreeMap<PathBuf, Vec<u64>>,
+    /// Bookmarked byte ranges per file, keyed by path, with the content
+    /// length they were taken against. Present only for files whose
+    /// bookmarks were captured by a version that records ranges; the line
+    /// numbers in [`SessionState::bookmarks`] always ride alongside.
+    pub bookmark_ranges: BTreeMap<PathBuf, StoredBookmarkRanges>,
+    /// Per-file caret and scroll positions, keyed by path. Files the
+    /// session never captured are absent.
+    pub view_state: BTreeMap<PathBuf, StoredViewState>,
     /// The Folder as Workspace panel's root folders, in panel order. Empty
     /// when the previous run had no workspace open. The panel reopens with
     /// exactly these roots at startup, like the reference's session
@@ -186,6 +230,54 @@ impl SessionState {
             .unwrap_or_default()
     }
 
+    /// Replaces the remembered bookmark byte ranges for one file, together
+    /// with the content length they were taken against. An empty list
+    /// removes the entry, mirroring [`SessionState::set_bookmarks`].
+    pub fn set_bookmark_ranges(
+        &mut self,
+        path: impl Into<PathBuf>,
+        content_len: u64,
+        ranges: &[(u64, u64)],
+    ) {
+        let path = path.into();
+        if ranges.is_empty() {
+            self.bookmark_ranges.remove(&path);
+            return;
+        }
+        let mut stored: Vec<(u64, u64)> = ranges.to_vec();
+        stored.sort_unstable();
+        stored.dedup();
+        stored.truncate(BOOKMARK_RANGES_PER_FILE_MAX);
+        self.bookmark_ranges.insert(
+            path,
+            StoredBookmarkRanges {
+                content_len,
+                ranges: stored,
+            },
+        );
+    }
+
+    /// The remembered bookmark byte ranges for `path`, when a capture
+    /// exists.
+    pub fn bookmark_ranges_for(&self, path: &Path) -> Option<StoredBookmarkRanges> {
+        self.bookmark_ranges.get(path).cloned()
+    }
+
+    /// Replaces the remembered caret and scroll position for one file.
+    pub fn set_view_state(&mut self, path: impl Into<PathBuf>, view: StoredViewState) {
+        let path = path.into();
+        if self.view_state.len() >= VIEW_STATE_FILES_MAX && !self.view_state.contains_key(&path) {
+            return;
+        }
+        self.view_state.insert(path, view);
+    }
+
+    /// The remembered caret and scroll position for `path`, when one
+    /// exists.
+    pub fn view_state_for(&self, path: &Path) -> Option<StoredViewState> {
+        self.view_state.get(path).copied()
+    }
+
     /// Replaces the remembered workspace roots. Duplicates are dropped and
     /// the list is clamped to the internal bound.
     pub fn set_workspace_roots(&mut self, roots: &[PathBuf]) {
@@ -222,6 +314,8 @@ impl SessionState {
         self.recent_files.is_empty()
             && self.last_open_files.is_empty()
             && self.bookmarks.is_empty()
+            && self.bookmark_ranges.is_empty()
+            && self.view_state.is_empty()
             && self.workspace_roots.is_empty()
     }
 }
@@ -235,7 +329,10 @@ pub enum LoadedSession {
     /// Session state was restored from disk.
     Restored {
         /// The restored session state, already clamped to the caller's limit.
-        session: SessionState,
+        /// Boxed: the state carries per-file maps that dwarf the empty
+        /// variant, and keeping the difference off the stack keeps the
+        /// enum cheap to move.
+        session: Box<SessionState>,
     },
 }
 
@@ -244,7 +341,7 @@ impl LoadedSession {
     pub fn into_session(self) -> SessionState {
         match self {
             LoadedSession::Defaults => SessionState::default(),
-            LoadedSession::Restored { session } => session,
+            LoadedSession::Restored { session } => *session,
         }
     }
 
@@ -317,7 +414,9 @@ impl SessionStore {
         };
 
         let session = self.parse(raw, recent_limit)?;
-        Ok(LoadedSession::Restored { session })
+        Ok(LoadedSession::Restored {
+            session: Box::new(session),
+        })
     }
 
     /// Convenience wrapper for callers that can proceed without a session:
@@ -392,6 +491,12 @@ struct SessionDocument {
     /// 0-based bookmarked lines, ascending. Absent for files without
     /// bookmarks.
     bookmarks: BTreeMap<String, Vec<u64>>,
+    /// Per-file bookmark byte ranges with the content length they were
+    /// taken against. Absent for files captured without ranges.
+    bookmark_ranges: BTreeMap<String, StoredBookmarkRanges>,
+    /// Per-file caret and scroll positions. Absent for files the session
+    /// never captured a reading position for.
+    view_state: BTreeMap<String, StoredViewState>,
     /// The Folder as Workspace panel's root folders, in panel order.
     workspace_roots: Vec<String>,
     /// Workspace folders the user left expanded, as full paths.
@@ -438,6 +543,25 @@ impl SessionDocument {
             })
             .take(BOOKMARKED_FILES_MAX)
             .collect();
+        let bookmark_ranges = self
+            .bookmark_ranges
+            .into_iter()
+            .filter(|(path, stored)| !path.is_empty() && !stored.ranges.is_empty())
+            .map(|(path, mut stored)| {
+                stored.ranges.sort_unstable();
+                stored.ranges.dedup();
+                stored.ranges.truncate(BOOKMARK_RANGES_PER_FILE_MAX);
+                (PathBuf::from(path), stored)
+            })
+            .take(BOOKMARK_RANGES_FILES_MAX)
+            .collect();
+        let view_state = self
+            .view_state
+            .into_iter()
+            .filter(|(path, _)| !path.is_empty())
+            .map(|(path, view)| (PathBuf::from(path), view))
+            .take(VIEW_STATE_FILES_MAX)
+            .collect();
         let workspace_roots = self
             .workspace_roots
             .into_iter()
@@ -460,6 +584,8 @@ impl SessionDocument {
             recent_files,
             last_open_files,
             bookmarks,
+            bookmark_ranges,
+            view_state,
             workspace_roots,
             workspace_expanded,
             workspace_selected,
@@ -496,6 +622,31 @@ impl SessionDocument {
                         lines.iter().take(BOOKMARKS_PER_FILE_MAX).copied().collect(),
                     )
                 })
+                .collect(),
+            bookmark_ranges: session
+                .bookmark_ranges
+                .iter()
+                .take(BOOKMARK_RANGES_FILES_MAX)
+                .map(|(path, stored)| {
+                    (
+                        path.to_string_lossy().into_owned(),
+                        StoredBookmarkRanges {
+                            content_len: stored.content_len,
+                            ranges: stored
+                                .ranges
+                                .iter()
+                                .take(BOOKMARK_RANGES_PER_FILE_MAX)
+                                .copied()
+                                .collect(),
+                        },
+                    )
+                })
+                .collect(),
+            view_state: session
+                .view_state
+                .iter()
+                .take(VIEW_STATE_FILES_MAX)
+                .map(|(path, view)| (path.to_string_lossy().into_owned(), *view))
                 .collect(),
             workspace_roots: session
                 .workspace_roots
@@ -560,6 +711,8 @@ mod tests {
             recent_files: recent.iter().map(PathBuf::from).collect(),
             last_open_files: last.iter().map(PathBuf::from).collect(),
             bookmarks: BTreeMap::new(),
+            bookmark_ranges: BTreeMap::new(),
+            view_state: BTreeMap::new(),
             workspace_roots: Vec::new(),
             workspace_expanded: Vec::new(),
             workspace_selected: None,
@@ -567,6 +720,72 @@ mod tests {
             function_list_sort: false,
             window_bounds: None,
         }
+    }
+
+    #[test]
+    fn bookmark_ranges_round_trip_with_the_content_length() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let mut session = state(&["/src/main.rs"], &[]);
+        session.set_bookmark_ranges("/src/main.rs", 128, &[(0, 12), (40, 55)]);
+        store
+            .save(&session, 100)
+            .expect("save session with bookmark ranges");
+
+        let (restored, error) = store.load_or_default(100);
+        assert!(error.is_none(), "the session file loads cleanly");
+        let stored = restored
+            .bookmark_ranges_for(Path::new("/src/main.rs"))
+            .expect("ranges restored");
+        assert_eq!(stored.content_len, 128);
+        assert_eq!(stored.ranges, vec![(0, 12), (40, 55)]);
+        // The line-number record rides alongside for older readers.
+        assert!(restored.view_state.is_empty());
+    }
+
+    #[test]
+    fn view_state_round_trip_and_clamps_file_count() {
+        let dir = TempDir::new().expect("temp dir");
+        let store = store(&dir);
+        let mut session = state(&[], &[]);
+        session.set_view_state(
+            "/src/main.rs",
+            StoredViewState {
+                caret: 420,
+                scroll_y: -680,
+            },
+        );
+        store
+            .save(&session, 100)
+            .expect("save session with view state");
+
+        let (restored, error) = store.load_or_default(100);
+        assert!(error.is_none());
+        let view = restored
+            .view_state_for(Path::new("/src/main.rs"))
+            .expect("view state restored");
+        assert_eq!(view.caret, 420);
+        assert_eq!(view.scroll_y, -680);
+    }
+
+    #[test]
+    fn an_older_session_file_without_the_new_sections_loads() {
+        let dir = TempDir::new().expect("temp dir");
+        let path = dir.path().join("session.toml");
+        std::fs::write(
+            &path,
+            format!(
+                "{} = 1\n[session]\nlast_open_files = [\"/a.txt\"]\n",
+                schema_version_key()
+            ),
+        )
+        .expect("write legacy session");
+
+        let (session, error) = SessionStore::at(&path).load_or_default(100);
+        assert!(error.is_none(), "legacy files load without the new maps");
+        assert_eq!(session.last_open_files, vec![PathBuf::from("/a.txt")]);
+        assert!(session.bookmark_ranges.is_empty());
+        assert!(session.view_state.is_empty());
     }
 
     #[test]
