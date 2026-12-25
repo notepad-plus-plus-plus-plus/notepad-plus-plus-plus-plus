@@ -407,7 +407,16 @@ FunctionEnd
 ; ---------------------------------------------------------------------------
 
 !macro NotepadInstallSizeMacro OUT
-  ${GetSize} "$INSTDIR" "/S=0K" ${OUT} $0 $0
+  ; GetSize delivers three results: the size first, then the file and
+  ; directory counts. Sharing one variable for all three keeps only
+  ; the last count (the directory count, zero for a flat install) and
+  ; reports a zero EstimatedSize, so the counts land in scratch
+  ; registers this macro preserves.
+  Push $R1
+  Push $R2
+  ${GetSize} "$INSTDIR" "/S=0K" ${OUT} $R1 $R2
+  Pop $R2
+  Pop $R1
 !macroend
 !define NotepadInstallSize "!insertmacro NotepadInstallSizeMacro"
 
