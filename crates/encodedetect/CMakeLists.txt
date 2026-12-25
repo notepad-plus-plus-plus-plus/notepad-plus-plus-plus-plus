@@ -265,8 +265,8 @@ install(CODE "
 # License texts (MPL 1.1 §3.1/3.2 notice duty for binary
 # distributions of the MPL-covered data tables).
 install(FILES
-    LICENSE-MIT
-    LICENSE-APACHE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../LICENSE-MIT"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../LICENSE-APACHE"
     LICENSE-MPL-1.1
     THIRD-PARTY-NOTICES.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/textdetect)

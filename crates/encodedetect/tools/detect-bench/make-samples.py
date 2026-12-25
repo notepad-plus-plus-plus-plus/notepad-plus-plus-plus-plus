@@ -31,7 +31,7 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-CORPUS = os.path.join(REPO, "crates", "encode-detect", "tests", "corpus")
+CORPUS = os.path.join(REPO, "tests", "corpus")
 OUT = os.path.join(HERE, "samples")
 
 # --- encoding classification (from the corpus file-stem labels) ------

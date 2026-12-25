@@ -433,7 +433,7 @@
  "meta": {
   "chardetng_version": "1.0.0",
   "files": 474,
-  "manifest_sha256": "3ef0234b8759412afcaf5ebeaaba25b4d1c3579145e3ffac6183d8ff89504e01",
+  "manifest_sha256": "2ab688b38bf4cbdfcc12283e2e96ceaeef73ac6414b5c2bf6d1cfb23fac4a93b",
   "manifest_version": 1,
   "repeat": 5,
   "uchardet_pin": "06029ec3340cdf6bf9a6a537dafb3f39eda0560e"

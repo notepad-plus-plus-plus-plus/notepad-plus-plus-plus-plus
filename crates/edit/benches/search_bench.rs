@@ -75,7 +75,7 @@ fn build_document() -> Vec<u8> {
             doc.push(b' ');
         }
         // ~1 in 3 lines carries a Unicode word.
-        if rng.next() % 3 == 0 {
+        if rng.next().is_multiple_of(3) {
             doc.extend_from_slice(
                 UNICODE_WORDS[(rng.next() as usize) % UNICODE_WORDS.len()].as_bytes(),
             );
