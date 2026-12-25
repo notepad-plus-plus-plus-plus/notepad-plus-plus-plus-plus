@@ -1,0 +1,38 @@
+# Exported symbols of the primary libtextdetect C API, plus the twelve
+# uchardet_* compatibility symbols (same engine, one library).
+# Keep in sync with src/lib.rs, include/textdetect.h and
+# include/uchardet.h.
+textdetect_new
+textdetect_free
+textdetect_feed
+textdetect_finish
+textdetect_reset
+textdetect_num_candidates
+textdetect_encoding
+textdetect_language
+textdetect_confidence
+textdetect_weigh_language
+textdetect_set_default_weight
+textdetect_version
+# ABI v2 (Phase 7): additive symbols, frozen like v1 from here on.
+# The 24 symbols above never change; the SONAME stays
+# libtextdetect.so.0 while the surface stays purely additive.
+textdetect2_abi_version
+textdetect2_id_count
+textdetect2_id_name
+textdetect2_id_label
+textdetect2_name_id
+textdetect2_label_id
+textdetect2_detect
+uchardet_new
+uchardet_delete
+uchardet_handle_data
+uchardet_data_end
+uchardet_reset
+uchardet_get_charset
+uchardet_get_n_candidates
+uchardet_get_confidence
+uchardet_get_encoding
+uchardet_get_language
+uchardet_weigh_language
+uchardet_set_default_weight

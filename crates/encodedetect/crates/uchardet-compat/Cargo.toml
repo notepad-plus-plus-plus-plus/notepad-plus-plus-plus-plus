@@ -1,0 +1,35 @@
+[package]
+name = "uchardet-compat"
+description = "Drop-in uchardet-compatible native library (libuchardet.so.0 / uchardet.dll) exporting exactly upstream uchardet's twelve public symbols, powered by the EncodeDetect engine"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["uchardet", "encoding", "ffi", "cdylib", "charsets"]
+categories = ["text-processing", "external-ffi-bindings"]
+# Thin `#[no_mangle]` wrapper layer: all logic lives in
+# `textdetect-ffi` (and ultimately in the safe `textdetect` engine).
+
+[lib]
+# Not part of `cargo doc`: the lib name collides with the engine
+# crate's documentation output, and the C surface is documented in the
+# public headers and in the `textdetect-ffi` crate.
+doc = false
+# The library is named `uchardet` so that the produced cdylib/staticlib
+# are drop-in replacements for upstream libuchardet (link with
+# `-luchardet`, `uchardet.dll`, `libuchardet.so.0`, ...).
+name = "uchardet"
+crate-type = ["cdylib", "staticlib"]
+
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+encode-detect = { path = "../encode-detect", version = "1.0.0" }
+encode-detect-ffi = { path = "../encode-detect-ffi", version = "1.0.0" }

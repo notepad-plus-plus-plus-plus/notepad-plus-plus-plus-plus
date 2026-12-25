@@ -1,0 +1,23 @@
+[package]
+name = "encode-detect-fuzz"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+# Standalone satellite crate (not a workspace member), the same
+# pattern as tools/detect-bench/driver: the harness builds against
+# the engine's published surface only. It is dev-time tooling — the
+# roadmap's §8.4 exception — and like everything else in this repo
+# it carries ZERO third-party dependencies: the driver, PRNG, input
+# generators and invariant checks are all first-party.
+[workspace]
+
+[dependencies]
+encode-detect = { path = "../../crates/encode-detect" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

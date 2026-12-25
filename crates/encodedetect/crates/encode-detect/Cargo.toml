@@ -1,0 +1,57 @@
+[package]
+name = "encode-detect"
+description = "EncodeDetect: character encoding detection for byte streams: Unicode, CJK multibyte, legacy single-byte and escape encodings, with per-candidate confidence"
+version.workspace = true
+edition.workspace = true
+# Verified: builds and passes all tests with 1.88.0 (let-chains are used);
+# 1.85.0 does not compile them.
+rust-version = "1.88"
+# Original code is MIT OR Apache-2.0; the generated data tables in
+# src/data/ are MPL-1.1 (elected from the upstream Mozilla
+# tri-license; see THIRD-PARTY-NOTICES.md).
+license = "(MIT OR Apache-2.0) AND MPL-1.1"
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["encoding", "charset", "detection", "unicode", "encodedetect"]
+categories = ["text-processing", "encoding", "parser-implementations"]
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[features]
+# The default configuration: the full library with the std-only
+# conveniences — the `io::Read` streaming adapters (`src/stream.rs`)
+# and the command-line binary. Disabling it (default-features = false)
+# builds the engine as `#![no_std]` over `core` + `alloc` alone: the
+# WASM/embedded configuration (see docs/integration.md). The
+# detection core is identical in both builds; only the conveniences
+# disappear.
+std = []
+default = ["std"]
+
+# Full breadth: the Phase-4 first-party models (the KOI8-U, mac-roman,
+# windows-874 and ISO-8859-14 single-byte models plus the eight new
+# Unicode language models) also join the COMPAT pipeline. Modern mode
+# always runs them without any feature; the default build keeps the
+# compat pipeline bit-exact with the pinned uchardet reference, and
+# enabling this grows the compat answer set beyond it — a documented,
+# opt-in deviation (docs/compatibility.md). The models themselves are
+# first-party generated data (tools/gen-lang-model.py) and compile in
+# every build; only their activation in compat is feature-gated.
+full-breadth = []
+
+# The CLI tool is a std-only convenience: it needs `std::env`, files
+# and stdin, so it is skipped in no-default-features builds.
+[[bin]]
+name = "encode-detect"
+required-features = ["std"]
+
+# The timing harness is std-only like the CLI (std::time,
+# std::env); no-default-features builds skip it.
+[[bench]]
+name = "timings"
+harness = false
+required-features = ["std"]

@@ -1,0 +1,16 @@
+# Exported symbols of the uchardet-compatible C ABI (drop-in library).
+# Keep in sync with crates/uchardet-compat/src/lib.rs and upstream
+# uchardet's src/symbols.cmake (pinned revision
+# 06029ec3340cdf6bf9a6a537dafb3f39eda0560e).
+uchardet_new
+uchardet_delete
+uchardet_handle_data
+uchardet_data_end
+uchardet_reset
+uchardet_get_charset
+uchardet_get_n_candidates
+uchardet_get_confidence
+uchardet_get_encoding
+uchardet_get_language
+uchardet_weigh_language
+uchardet_set_default_weight

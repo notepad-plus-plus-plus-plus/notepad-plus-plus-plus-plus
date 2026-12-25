@@ -1,0 +1,11 @@
+# Normalize line endings in the repository: everything is stored with
+# LF and checked out with LF on all platforms.
+* text=auto eol=lf
+
+# Encoding-detection corpora are exact byte sequences; line-ending
+# conversion would change the bytes under test.
+crates/encode-detect/tests/corpus/** binary
+
+# Bake-off samples are exact byte sequences too (their SHA-256s are
+# pinned in the manifest; normalization would break the verification).
+tools/detect-bench/samples/** binary

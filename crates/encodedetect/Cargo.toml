@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/encode-detect",
+    "crates/encode-detect-ffi",
+    "crates/encode-detect-capi",
+    "crates/uchardet-compat",
+    "crates/encode-detect-encoding-rs",
+]
+default-members = [
+    "crates/encode-detect",
+    "crates/encode-detect-ffi",
+    "crates/encode-detect-capi",
+    "crates/uchardet-compat",
+]
+
+# The Rust example consumer is a standalone project (it must show how an
+# external crate depends on encode-detect), so is the wasm one (it must
+# show the no_std + wasm32 build path a WebAssembly consumer takes);
+# both are excluded from the workspace.
+exclude = ["examples/rust", "examples/alloc-bench", "examples/wasm"]
+
+# The encoding_rs bridge is a workspace member but NOT a default member
+# (Phase 8 of the mastery roadmap): default builds (`cargo build` at the
+# root) never link encoding_rs — the engine's zero-runtime-dependency
+# invariant is untouched; the bridge builds only when explicitly named
+# (`cargo build -p encode-detect-encoding-rs`) or via --workspace.
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+authors = ["notepadrust contributors"]
+repository = "https://github.com/notepadrust/EncodeDetect"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
