@@ -141,6 +141,7 @@ pub mod spice;
 pub mod sql;
 pub mod stata;
 pub mod sttxt;
+pub mod swift;
 pub mod tacl;
 pub mod tads3;
 pub mod tal;

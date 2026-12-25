@@ -1,0 +1,11 @@
+let doc = """
+first line \(items.count)
+  second "quoted" line
+"""
+after = 1
+"""
+bare opener at line start
+   """
+final = 0xFF
+/* /* double-nested */ still open */
+done = true

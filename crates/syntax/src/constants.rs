@@ -5096,3 +5096,46 @@ pub const SCE_HCL_HEREDOC: i32 = 8;
 /// `SCE_HCL_INTERPOLATION` — HCL interpolation (`${...}`) inside a
 /// string or heredoc.
 pub const SCE_HCL_INTERPOLATION: i32 = 9;
+
+/// `SCLEX_SWIFT` — Swift (first-party, Phase 5; not in the reference
+/// catalogue).
+///
+/// The ID allocates from the first-party range documented at
+/// [`SCLEX_DOCKERFILE`]: 200+.
+pub const SCLEX_SWIFT: i32 = 202;
+
+/// `SCE_SWIFT_DEFAULT` — Swift white space.
+pub const SCE_SWIFT_DEFAULT: i32 = 0;
+/// `SCE_SWIFT_COMMENT` — Swift comment (`// ...` to end of line,
+/// `/* ... */` across lines, NESTED per the Swift grammar; `#!`
+/// shebang line at the document start).
+pub const SCE_SWIFT_COMMENT: i32 = 1;
+/// `SCE_SWIFT_KEYWORD` — Swift keyword (word list 0; a word directly
+/// after `.` is a member name, never a keyword).
+pub const SCE_SWIFT_KEYWORD: i32 = 2;
+/// `SCE_SWIFT_IDENTIFIER` — Swift identifier (including backtick-
+/// quoted form `` `if` ``).
+pub const SCE_SWIFT_IDENTIFIER: i32 = 3;
+/// `SCE_SWIFT_TYPE` — Swift type name (word list 1: the built-in and
+/// common protocol types, a starter set, overridable).
+pub const SCE_SWIFT_TYPE: i32 = 4;
+/// `SCE_SWIFT_NUMBER` — Swift numeric literal (decimal, `0x`/`0o`/`0b`
+/// prefixed, `_` separators, exponents).
+pub const SCE_SWIFT_NUMBER: i32 = 5;
+/// `SCE_SWIFT_STRING` — Swift string: single-line `"..."` with
+/// escapes, raw `#"..."#`, and multi-line `""" ... """` content
+/// (including the closing delimiter line).
+pub const SCE_SWIFT_STRING: i32 = 6;
+/// `SCE_SWIFT_OPERATOR` — Swift operator or delimiter (including the
+/// multi-line string opener token `"""` — the hcl heredoc-opener
+/// discipline, so restarts reconstruct by styled back-scan).
+pub const SCE_SWIFT_OPERATOR: i32 = 7;
+/// `SCE_SWIFT_INTERPOLATION` — Swift interpolation (`\( ... )`, raw
+/// `\#( ... )`) inside a string; line-local, paren-depth aware.
+pub const SCE_SWIFT_INTERPOLATION: i32 = 8;
+/// `SCE_SWIFT_ATTRIBUTE` — Swift attribute (`@available`, `@objc`,
+/// ...).
+pub const SCE_SWIFT_ATTRIBUTE: i32 = 9;
+/// `SCE_SWIFT_DIRECTIVE` — Swift compiler directive (`#if`,
+/// `#selector(...)`, ...).
+pub const SCE_SWIFT_DIRECTIVE: i32 = 10;

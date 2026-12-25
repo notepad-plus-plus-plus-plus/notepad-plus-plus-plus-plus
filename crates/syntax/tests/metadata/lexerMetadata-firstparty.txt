@@ -1,6 +1,7 @@
-There are 2 first-party lexers (Phase 5, `extended` feature only).
+There are 3 first-party lexers (Phase 5, `extended` feature only).
     dockerfile
     hcl
+    swift
 
 Lexer dockerfile
     Properties:
@@ -41,3 +42,25 @@ Lexer hcl
           7 SCE_HCL_OPERATOR [operator] Operator or delimiter (incl. <<[-]DELIM openers)
           8 SCE_HCL_HEREDOC [string heredoc] Heredoc content
           9 SCE_HCL_INTERPOLATION [variable interpolation] ${...} interpolation inside strings and heredocs
+
+Lexer swift
+    Properties:
+        bool   fold
+               Set this property to 0 to disable block folding.
+        bool   fold.compact
+               Set this property to 1 to mark blank lines as fold points.
+    Word Lists:
+        Keywords
+        Type names
+    Styles:
+          0 SCE_SWIFT_DEFAULT [default] White space
+          1 SCE_SWIFT_COMMENT [comment] Comment (//, nested /* */, #! shebang)
+          2 SCE_SWIFT_KEYWORD [keyword] Keyword (word list 0)
+          3 SCE_SWIFT_IDENTIFIER [identifier] Identifier (incl. backtick-quoted)
+          4 SCE_SWIFT_TYPE [type] Type name (word list 1)
+          5 SCE_SWIFT_NUMBER [number] Number
+          6 SCE_SWIFT_STRING [string] String (single-line, raw #"..."#, multi-line content)
+          7 SCE_SWIFT_OPERATOR [operator] Operator or delimiter (incl. the """ opener token)
+          8 SCE_SWIFT_INTERPOLATION [variable interpolation] \( ... ) interpolation inside a string
+          9 SCE_SWIFT_ATTRIBUTE [attribute] Attribute (@available, @objc, ...)
+         10 SCE_SWIFT_DIRECTIVE [preprocessor directive] Compiler directive (#if, #selector, ...)

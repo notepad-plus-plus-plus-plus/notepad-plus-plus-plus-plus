@@ -7782,5 +7782,29 @@
   "props": "fold=1",
   "text_file": "hcl_heredocs.txt",
   "expected_file": "hcl_heredocs.expected"
- }
+ },
+  {
+    "lexer": "swift",
+    "name": "language",
+    "keywords": ["-", "-", "-", "-", "-", "-", "-", "-", "-"],
+    "props": "fold=1",
+    "text_file": "swift_language.txt",
+    "expected_file": "swift_language.expected"
+  },
+  {
+    "lexer": "swift",
+    "name": "comments_strings",
+    "keywords": ["-", "-", "-", "-", "-", "-", "-", "-", "-"],
+    "props": "fold=1",
+    "text_file": "swift_comments_strings.txt",
+    "expected_file": "swift_comments_strings.expected"
+  },
+  {
+    "lexer": "swift",
+    "name": "multiline",
+    "keywords": ["-", "-", "-", "-", "-", "-", "-", "-", "-"],
+    "props": "fold=1",
+    "text_file": "swift_multiline.txt",
+    "expected_file": "swift_multiline.expected"
+  }
 ]

@@ -1,5 +1,6 @@
 //! Property-based correctness engine: a deterministic fuzz/stability
-//! campaign over every one of the 139 catalogue lexers.
+//! campaign over every catalogue lexer (the 139 reference modules
+//! plus the `extended` feature's first-party tail when enabled).
 //!
 //! The test generates, per lexer, a deterministic corpus of documents
 //! (random "byte soup", "language soup" spliced from the lexer's own
@@ -53,7 +54,7 @@
 //! `tests/fixtures/`: `manifest.json` maps each fixture text file to
 //! its lexer (the convention learned from `differential.rs`), and the
 //! manifest is scanned with a built-in reader so this test binary has
-//! zero dependencies. 138 of the 139 catalogue lexers have fixtures;
+//! zero dependencies. 138 of the 139 reference lexers have fixtures;
 //! the first-party `bib` lexer has none, so every corpus-derived
 //! document of its campaign is generated soup, and its truncation
 //! battery falls back to a generated document, per the contract.
@@ -2135,14 +2136,19 @@ fn known_engine_bugs() {
     let catalogue = notepadrust_syntax::catalogue();
     let mut still_failing = 0usize;
     for (name, doc_index) in KNOWN_BUGS {
-        let Some(li) = (0..catalogue.count()).find(|&i| catalogue.name(i) == *name) else {
-            panic!("KNOWN_BUGS references unknown lexer {name}");
-        };
+        let module = catalogue
+            .find_by_name(name)
+            .unwrap_or_else(|| panic!("KNOWN_BUGS references unknown lexer {name}"));
+        // The catalogue index (reference order + extended tail) seeds
+        // the case's document stream, exactly like the campaign loop.
+        let lexer_index = (0..catalogue.count())
+            .find(|&i| catalogue.name(i) == *name)
+            .unwrap_or_else(|| panic!("KNOWN_BUGS lexer {name} not in the catalogue"));
         let result = panic::catch_unwind(AssertUnwindSafe(|| {
             execute_case(
                 &corpus,
-                catalogue,
-                li,
+                module,
+                lexer_index,
                 *doc_index,
                 DEFAULT_MASTER_SEED,
                 1,
@@ -2254,7 +2260,7 @@ fn failures() -> &'static Mutex<Vec<String>> {
 #[allow(clippy::too_many_arguments)]
 fn execute_case(
     corpus: &Corpus,
-    catalogue: &notepadrust_syntax::lexer_module::Catalogue,
+    module: &'static notepadrust_syntax::lexer_module::LexerModule,
     lexer_index: usize,
     doc_index: usize,
     master: u64,
@@ -2263,7 +2269,6 @@ fn execute_case(
     progress: Option<&Mutex<String>>,
     counters: &mut CaseCounters,
 ) -> Result<(), String> {
-    let module = catalogue.modules()[lexer_index];
     let name = module.language_name;
     let corpus_docs: Option<&[Vec<u8>]> = corpus.by_lexer.get(name).map(Vec::as_slice);
     let trunc = build_trunc_plan(master, lexer_index, mult, corpus_docs);
@@ -2354,7 +2359,24 @@ fn campaign(master: u64, mult: usize, progress: &Arc<Mutex<String>>) -> CaseCoun
         let (a, b) = v.split_once(':')?;
         Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?))
     });
-    for (lexer_index, module) in catalogue.modules().iter().enumerate() {
+    // The catalogue iteration covers the frozen reference order AND
+    // the `extended` tail (Phase 5 first-party lexers, present only
+    // under the feature). Chaining (not merging) keeps the reference
+    // indices — and therefore every seed stream — byte-identical to
+    // the default run; the tail appends at 139, 140, ... This was
+    // 0.11.0's evidence-integrity fix: the loop previously iterated
+    // `modules()` alone, so the first-party lexers' campaign
+    // "coverage" claims (0.9.0/0.10.0) were hollow — their fixtures
+    // ran in the differential suite, but not one campaign case
+    // (soup, truncation, CRLF, window, restart) ever executed them.
+    let extended: Vec<&notepadrust_syntax::lexer_module::LexerModule> =
+        catalogue.extended_modules().to_vec();
+    for (lexer_index, module) in catalogue
+        .modules()
+        .iter()
+        .chain(extended.iter())
+        .enumerate()
+    {
         let name = module.language_name;
         if let Some((lo, hi)) = range
             && !(lexer_index >= lo && lexer_index <= hi)
@@ -2404,7 +2426,7 @@ fn campaign(master: u64, mult: usize, progress: &Arc<Mutex<String>>) -> CaseCoun
             let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
                 execute_case(
                     &corpus,
-                    catalogue,
+                    module,
                     lexer_index,
                     doc_index,
                     master,
@@ -2474,8 +2496,8 @@ fn campaign(master: u64, mult: usize, progress: &Arc<Mutex<String>>) -> CaseCoun
 }
 
 /// The full deterministic property campaign — PART OF THE DEFAULT SUITE
-/// since 2026-12-24 (0.7.2): 5004 cases over all 139 lexers (5076 with
-/// the `extended` feature's dockerfile and hcl cases), every
+/// since 2026-12-24 (0.7.2): 5004 cases over all 139 lexers (5112 with
+/// the `extended` feature's dockerfile, hcl and swift cases), every
 /// invariant check executed, ZERO pinned port bugs (see the empty
 /// [`KNOWN_BUGS`] — every defect found by the campaign is fixed and
 /// probe-verified: edifact's truncated-UNA styling, x12's
