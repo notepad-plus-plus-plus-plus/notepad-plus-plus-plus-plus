@@ -586,6 +586,15 @@ static LEXER_OBJECT_VTABLE: LexerObjectVTable = LexerObjectVTable {
 /// `LV_RELEASE_5` as reported by lexer objects.
 const LV_RELEASE_5: i32 = 3;
 
+/// The frozen reference catalogue the C ABI exposes: the exact 139
+/// registration order, independent of the `extended` feature — its
+/// first-party lexers are Rust-API-only by the documented 0.9.0
+/// decision (see `docs/abi-v2-decision.md`, catalogue extension
+/// points). Feature-unified builds pin every C surface to this slice.
+fn reference_modules() -> &'static [&'static notepadrust_syntax::lexer_module::LexerModule] {
+    notepadrust_syntax::catalogue().modules()
+}
+
 /// Create a lexer instance by name (`CreateLexer`).
 ///
 /// Returns null when `name` is unknown, mirroring the C++ library.
@@ -597,7 +606,12 @@ const LV_RELEASE_5: i32 = 3;
 pub unsafe extern "system" fn CreateLexer(name: *const c_char) -> *mut c_void {
     let name_bytes = unsafe { c_bytes(name) };
     let name_str = String::from_utf8_lossy(name_bytes);
-    match notepadrust_syntax::create_lexer(&name_str) {
+    match reference_modules()
+        .iter()
+        .copied()
+        .find(|lm| lm.language_name == name_str)
+        .map(|lm| lm.create())
+    {
         Some(lexer) => Box::into_raw(Box::new(CLexerObject::new(lexer))) as *mut c_void,
         None => std::ptr::null_mut(),
     }
@@ -606,7 +620,7 @@ pub unsafe extern "system" fn CreateLexer(name: *const c_char) -> *mut c_void {
 /// Number of lexers in the catalogue (`GetLexerCount`).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetLexerCount() -> c_int {
-    notepadrust_syntax::catalogue().count() as c_int
+    reference_modules().len() as c_int
 }
 
 /// Copy the name of lexer `index` into `name` (`GetLexerName`).
@@ -620,7 +634,9 @@ pub extern "system" fn GetLexerCount() -> c_int {
 /// `name` must be writable for `buflength` bytes and must not be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn GetLexerName(index: c_uint, name: *mut c_char, buflength: c_int) {
-    let lexer_name = notepadrust_syntax::catalogue().name(index as usize);
+    let lexer_name = reference_modules()
+        .get(index as usize)
+        .map_or("", |lm| lm.language_name);
     unsafe { *name = 0 };
     let name_len = lexer_name.len();
     if (buflength as usize) > name_len {
@@ -635,8 +651,10 @@ pub type LexerFactoryFunction = unsafe extern "system" fn() -> *mut c_void;
 
 /// Create the lexer at catalogue `index` as a C object.
 unsafe extern "system" fn create_by_index(index: u32) -> *mut c_void {
-    let catalogue = notepadrust_syntax::catalogue();
-    match catalogue.create(index as usize) {
+    match reference_modules()
+        .get(index as usize)
+        .map(|lm| lm.create())
+    {
         Some(lexer) => Box::into_raw(Box::new(CLexerObject::new(lexer))) as *mut c_void,
         None => std::ptr::null_mut(),
     }
@@ -948,7 +966,7 @@ pub extern "system" fn GetLexerFactory(index: c_uint) -> Option<LexerFactoryFunc
         factory_137,
         factory_138,
     ];
-    if (index as usize) < notepadrust_syntax::catalogue().count() {
+    if (index as usize) < reference_modules().len() {
         THUNKS.get(index as usize).copied()
     } else {
         None
@@ -964,7 +982,12 @@ pub extern "system" fn GetLexerFactory(index: c_uint) -> Option<LexerFactoryFunc
 #[unsafe(no_mangle)]
 pub extern "system" fn LexerNameFromID(identifier: c_int) -> *const c_char {
     static NAME_BUFFER: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
-    match notepadrust_syntax::lexer_name_from_id(identifier) {
+    match reference_modules()
+        .iter()
+        .copied()
+        .find(|lm| lm.language == identifier)
+        .map(|lm| lm.language_name)
+    {
         Some(name) => {
             let mut buffer = NAME_BUFFER.lock().expect("name buffer");
             buffer.clear();

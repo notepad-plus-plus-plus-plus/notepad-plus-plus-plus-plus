@@ -75,6 +75,18 @@ New measured facts about the reference (probe tools committed):
   `tests/property_engine.rs`) now records the campaign-configured
   evidence per lexer.
 
+  Resolved 2026-12-25 (0.9.1): the 0.7.1 batch's adjudications had
+  been measured with keyword-file PATHS as literal word lists (a
+  harness-script defect, found during the 0.7.2 raku re-adjudication).
+  The content-fed re-audit re-measured all 1007 campaign-failing
+  ledger cases against the compiled reference with the campaign's
+  real keyword contents: zero verdicts flipped (every entry hides a
+  reference instability, not a port bug), 35 assert-abort cases
+  re-verified under `-DNDEBUG` (all diverge), and seven unused
+  exemptions were removed (fsharp, inno, modula, perl, rust,
+  scriptol, cppnocase) — the campaign wall is tighter and still
+  green.
+
 
 ## Ledger
 

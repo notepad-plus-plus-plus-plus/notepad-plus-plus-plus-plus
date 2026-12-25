@@ -560,9 +560,12 @@ fn run_fixture_case(entry: &FixtureEntry, quick: bool) -> Metrics {
         .unwrap_or_else(|| panic!("no lexer {}", entry.lexer));
     for (n, kw) in entry.keywords.iter().take(8).enumerate() {
         if kw != "-" {
+            // 0 means the list changed, -1 means it was already that
+            // value (first-party lexers ship non-empty defaults — the
+            // same accepted contract as the differential harness).
             let result = lexer.word_list_set(n as i32, kw.as_bytes());
-            assert_eq!(
-                result, 0,
+            assert!(
+                result == 0 || result == -1,
                 "word list {n} rejected for fixture {}",
                 entry.name
             );
@@ -681,6 +684,12 @@ fn main() {
     if fixtures {
         let manifest = fs::read_to_string(fixtures_dir().join("manifest.json")).expect("manifest");
         fixture_jobs = serde_json::from_str(&manifest).expect("parse manifest");
+        // First-party `extended` lexers (dockerfile) live outside the
+        // reference catalogue and the C ABI: without the feature their
+        // fixtures are absent from the catalogue and bench only under
+        // `--features extended` (the reference-comparison corpus never
+        // includes them — the reference has no such lexer).
+        fixture_jobs.retain(|e| notepadrust_syntax::create_lexer(&e.lexer).is_some());
         if !filter.is_empty() {
             fixture_jobs.retain(|e| {
                 format!("fixtures/{}", e.text_file).contains(&filter) || e.lexer.contains(&filter)

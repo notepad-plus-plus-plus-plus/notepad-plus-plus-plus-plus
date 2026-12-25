@@ -75,6 +75,10 @@
 //!   documents) or `"<lexer>:<doc>"` (a single case). `PROPERTY_CASE`
 //!   bypasses the [`KNOWN_BUGS`] skip list so suppressed cases can be
 //!   re-run individually.
+//! - `PROPERTY_AUDIT_DIR=<dir>` — with `PROPERTY_CASE`/`PROPERTY_COLLECT`
+//!   runs: dump every failing case's reproduction artifacts (document,
+//!   keyword-list contents, properties) under `<dir>`, for the
+//!   reference-probe re-audit of the exemption ledger.
 //!
 //! # Known engine defects and protocol exemptions
 //!
@@ -1797,7 +1801,7 @@ const KNOWN_BUG_SKIP_LEXERS: &[&str] = &[];
 /// diverges from its whole-file run in both style and fold level
 /// (`probe_window.cxx` on the exact windows: up to 23 style diffs and
 /// 5 level diffs), same shape as our port.
-const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "cppnocase", "latex", "raku"];
+const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "latex", "raku"];
 
 /// Measured 2026-12-24 for `freebasic` (the one member classified from
 /// a campaign-configured case rather than the six-soup survey): with the
@@ -1856,10 +1860,33 @@ const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "cppnocase", "latex", "raku"];
 /// regex-ident machinery. The divergent-under-garbage verdicts that
 /// ADDED members here are conservative (divergence exists under
 /// some configuration; the campaign still skips the check), but any
-/// of them could be a real port bug wearing an exemption. The
-/// content-fed re-audit of this whole ledger — `@`-prefixed file
-/// arguments were added to all three probes for it — is the standing
-/// next convergence task.
+/// of them could be a real port bug wearing an exemption.
+///
+/// RESOLVED by the content-fed re-audit (2026-12-25, 0.9.1): every
+/// campaign-failing case of every ledger lexer was re-measured
+/// against the compiled reference with the campaign's real
+/// keyword-list CONTENTS (`@`-file arguments, the campaign's
+/// documents, `PROPERTY_AUDIT_DIR` dumps; the audit collected 1007
+/// failing cases — 611 per-line/window re-measured, 396 CRLF-phase
+/// cases out of scope for this ledger). ZERO verdicts flipped:
+/// every re-measured case shows the reference itself diverging
+/// whole-vs-per-line or window-re-lex — no exemption hides a port
+/// bug, `KNOWN_BUGS` stays empty. Thirty-five cases abort the
+/// assert-enabled reference outright (COBOL/bib `vector::_M_range_check`,
+/// x12 `basic_string::_M_replace_aux`, haskell/maxima/nncrontab
+/// `LexAccessor::ColourTo`/`LexerHaskell` assertions) and were
+/// re-measured with `-DNDEBUG` probe builds: all diverge as well
+/// (haskell 1 line-state diff each, maxima 2–647 style diffs,
+/// nncrontab 4). The re-audit also ran every ledger lexer with all
+/// exemptions bypassed: seven exemptions proved UNUSED (fsharp,
+/// inno, modula, perl, rust, scriptol restart — cppnocase window)
+/// and were removed; the campaign is green without them. The
+/// case-level counts quoted above (`lua` doc #10: 13 state diffs,
+/// freebasic 69 level diffs, gdscript 11 style diffs) were verified
+/// identical under the content-fed re-measure. Content-fed worst
+/// cases superseding the batch numbers where they differ:
+/// freebasic 90 level diffs, SML 349 / lout 759 / vhdl 652 /
+/// oscript 586 style diffs, lua 32 line-state diffs.
 const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "COBOL",
     "DMIS",
@@ -1886,22 +1913,16 @@ const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "escript",
     "f77",
     "freebasic",
-    "fsharp",
     "gdscript",
     "gui4cli",
     "haskell",
-    "inno",
     "lout",
     "magiksf",
     "maxima",
     "mmixal",
-    "modula",
     "oscript",
-    "perl",
     "registry",
-    "rust",
     "SML",
-    "scriptol",
     "julia",
     "literatehaskell",
     "lot",
@@ -2270,7 +2291,47 @@ fn execute_case(
     counters.per_line_restart_checks += 1;
     counters.window_checks += 3;
     counters.crlf_checks += 1;
-    run_case(&ctx)
+    let result = run_case(&ctx);
+    // PROPERTY_AUDIT_DIR: dump every failing case's reproduction
+    // artifacts (recipe, document, keyword-list CONTENTS, properties)
+    // for the reference-probe re-audit of the exemption ledger. No
+    // effect on the campaign itself.
+    if result.is_err()
+        && let Ok(dir) = env::var("PROPERTY_AUDIT_DIR")
+    {
+        dump_audit_case(&dir, &ctx, result.as_ref().unwrap_err());
+    }
+    result
+}
+
+/// Write one failing case's audit artifacts (see
+/// [`PROPERTY_AUDIT_DIR`]): the recipe, the document bytes, each
+/// declared keyword slot's contents (empty slots become empty files —
+/// `WordListSet(wl, "")` clears, same as skipping) and the probe
+/// property string (`fold=1` plus the case's properties).
+fn dump_audit_case(dir: &str, ctx: &CaseCtx, recipe: &str) {
+    let safe: String = ctx
+        .name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    let case_dir = std::path::Path::new(dir).join(format!("{}_{}", safe, ctx.doc_index));
+    if std::fs::create_dir_all(&case_dir).is_err() {
+        return;
+    }
+    let _ = std::fs::write(case_dir.join("case.txt"), recipe);
+    let _ = std::fs::write(case_dir.join("doc.bin"), ctx.doc);
+    for (slot, words) in ctx.config.keywords.iter().enumerate() {
+        let _ = std::fs::write(case_dir.join(format!("kw{slot}.txt")), words);
+    }
+    let mut props = String::from("fold=1");
+    for (key, value) in &ctx.config.props {
+        props.push(';');
+        props.push_str(key);
+        props.push('=');
+        props.push_str(&String::from_utf8_lossy(value));
+    }
+    let _ = std::fs::write(case_dir.join("props.txt"), props);
 }
 
 /// Run the whole campaign. Panics (first violation) with a complete
