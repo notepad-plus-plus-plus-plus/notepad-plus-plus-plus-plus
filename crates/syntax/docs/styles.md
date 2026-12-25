@@ -2,7 +2,7 @@
 
 Generated from the shipped `LexicalClass` arrays, word-list
 descriptions and property surfaces — the byte-compared metadata
-suite outputs (`crates/syntax/tests/metadata/lexerMetadata*.txt`,
+suite outputs (`tests/metadata/lexerMetadata*.txt`,
 verified against the engine in `tests/metadata.rs`). The same
 idea as the reference's `LexicalStyles.iface`, but generated,
 tagged and per-lexer. **Never edit by hand**: regenerate with

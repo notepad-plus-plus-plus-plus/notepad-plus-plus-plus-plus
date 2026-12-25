@@ -462,7 +462,7 @@ against `bench/head-to-head-baseline.json`, and attaches
 
 def load_case_tables():
     manifest = json.loads(
-        (REPO / "crates" / "syntax" / "tests" / "fixtures" / "manifest.json").read_text()
+        (REPO / "tests" / "fixtures" / "manifest.json").read_text()
     )
     fixtures = [
         {
@@ -471,9 +471,9 @@ def load_case_tables():
             "keywords": (e["keywords"] + ["-", "-", "-", "-", "-", "-", "-", "-"])[:8],
             "props": [{"key": k, "value": v} for k, _, v in
                       (p.partition("=") for p in e["props"].split(";") if p and p != "-")],
-            "file": str(REPO / "crates" / "syntax" / "tests" / "fixtures" / e["text_file"]),
+            "file": str(REPO / "tests" / "fixtures" / e["text_file"]),
             "bytes": os.path.getsize(
-                REPO / "crates" / "syntax" / "tests" / "fixtures" / e["text_file"]
+                REPO / "tests" / "fixtures" / e["text_file"]
             ),
         }
         for e in manifest
@@ -513,7 +513,7 @@ def main():
             "lexer": c["lexer"],
             "keywords": c["keywords"],
             "props": c["props"],
-            "file": str(REPO / "crates" / "syntax" / "tests" / "upstream-examples" / c["file"]),
+            "file": str(REPO / "tests" / "upstream-examples" / c["file"]),
         }
         for c in corpus_dump
     ]

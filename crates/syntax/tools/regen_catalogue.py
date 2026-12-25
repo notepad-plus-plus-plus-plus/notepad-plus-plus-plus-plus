@@ -163,7 +163,7 @@ TABLE = [
 
 def ported_names():
     """Catalogue names in exact upstream order, raising on unported modules."""
-    lexers_dir = ROOT / "crates" / "syntax" / "src" / "lexers"
+    lexers_dir = ROOT / "src" / "lexers"
     existing = {p.stem for p in lexers_dir.glob("*.rs")}
     result = []
     for name, _sclex, mod, desc in TABLE:
@@ -188,7 +188,7 @@ def main():
     names = ported_names()
     n = len(names)
 
-    lib = ROOT / "crates" / "syntax" / "src" / "lib.rs"
+    lib = ROOT / "src" / "lib.rs"
     s = lib.read_text()
     body = catalogue_body(names)
     s = re.sub(
@@ -218,7 +218,7 @@ def main():
     s = re.sub(r"assert_eq!\(cat\.count\(\), \d+\);", f"assert_eq!(cat.count(), {n});", s)
     lib.write_text(s)
 
-    abi = ROOT / "crates" / "syntax-cabi" / "src" / "abi_tests.rs"
+    abi = ROOT.parent / "syntax-cabi" / "src" / "abi_tests.rs"
     s = abi.read_text()
     s = re.sub(r"assert_eq!\(count, \d+\);", f"assert_eq!(count, {n});", s)
     abi_lines = []

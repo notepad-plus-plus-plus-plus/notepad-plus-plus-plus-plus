@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure engine coverage: run the notepadrust-syntax test suite with
 -C instrument-coverage, merge the profiles and report per-source-file
-line coverage of the engine (crates/syntax/src).
+line coverage of the engine (src).
 
 Usage: python3 tools/coverage.py   (needs: rustup component add llvm-tools)
 """
