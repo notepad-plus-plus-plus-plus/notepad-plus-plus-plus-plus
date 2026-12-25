@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+use gpui_kit::Priority;
 use gpui_kit::component::input::{GutterDecoration, Rope, RopeExt};
 use gpui_kit::*;
 
@@ -227,6 +228,22 @@ impl AppShell {
         self.workspace_roots.first().map(|root| root.path.clone())
     }
 
+    /// Whether the active document's directory moved out of the
+    /// repository the panel currently describes — a tab switch into
+    /// another repository (or out of one) reads as `true`.
+    pub(crate) fn git_lookup_dir_changed(&self) -> bool {
+        let lookup = self.git_lookup_dir();
+        match (lookup, self.git.snapshot.root.as_ref()) {
+            (Some(dir), Some(root)) => {
+                // Equal only when `dir` still sits inside `root`.
+                !dir.starts_with(root)
+            }
+            (Some(_), None) => true,
+            (None, Some(_)) => true,
+            (None, None) => false,
+        }
+    }
+
     /// Runs one status refresh round on the background executor and
     /// applies the snapshot when no newer refresh superseded it.
     pub(crate) fn run_git_refresh(&mut self, cx: &mut Context<Self>) {
@@ -245,7 +262,7 @@ impl AppShell {
 
         let (sender, receiver) = mpsc::channel();
         cx.background_executor()
-            .spawn(async move {
+            .spawn_with_priority(Priority::Low, async move {
                 let result = Self::git_snapshot(&lookup);
                 let _ = sender.send((generation, result));
             })
@@ -770,7 +787,7 @@ impl AppShell {
         let (done_sender, done_receiver) = mpsc::channel::<Result<(), GitError>>();
         let options = npp_git::CloneOptions { url, into: target };
         cx.background_executor()
-            .spawn(async move {
+            .spawn_with_priority(Priority::Low, async move {
                 let mut progress = |event: CloneProgress| -> bool {
                     // The cancel flag checked here mirrors the engine's
                     // internal check: one more stop at the reporting
@@ -960,7 +977,9 @@ impl AppShell {
                 let compare_path = path.clone();
                 let decorations = cx
                     .background_executor()
-                    .spawn(async move { Self::gutter_decorations_for(&root, &path, &rope) })
+                    .spawn_with_priority(Priority::Low, async move {
+                        Self::gutter_decorations_for(&root, &path, &rope)
+                    })
                     .await;
                 let stale = this.update(cx, |shell, cx| {
                     let Some(tab) = shell.tabs.get_mut(index) else {

@@ -42,6 +42,8 @@ use gpui_kit::{
 // pinned in Cargo.toml to the one the gpui stack resolves to.
 use sum_tree::Bias;
 
+use gpui_kit::Priority;
+
 // The Git integration: the engine-side plumbing lives in the git module,
 // the render half in git_ui; both are impl blocks on this shell.
 mod git;
@@ -4163,7 +4165,7 @@ impl AppShell {
             for (index, revision, rope) in pending {
                 let result = cx
                     .background_executor()
-                    .spawn(async move {
+                    .spawn_with_priority(Priority::Low, async move {
                         let engine = npp_core::from_chunks(rope.chunks());
                         (
                             npp_core::line_ending_census(&engine),
@@ -4304,6 +4306,15 @@ impl AppShell {
         editor.update(cx, |state, cx| {
             state.focus(window, cx);
         });
+        // The Git panel describes the repository around the active
+        // document; a tab in another repository refreshes it, and the
+        // gutter indicators of the newly active tab follow the flush.
+        let lookup_changed = self.git_lookup_dir_changed();
+        if lookup_changed {
+            self.schedule_git_refresh(cx);
+        }
+        self.git.gutters_dirty = true;
+        self.schedule_git_gutter_flush(cx);
         cx.notify();
     }
 

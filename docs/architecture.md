@@ -31,6 +31,7 @@ notepad (app)
   │        └─────► notepadrust-syntax (its `edit` adapter)
   │        └─────► encode-detect
   ├─► npp-search, npp-plugin-bridge ──► notepadrust-edit
+  ├─► npp-git (leaf subsystem, libgit2)
   └─► npp-settings, npp-function-list, npp-updater (leaf subsystems)
 
 Compatibility targets (never consumed by the application):
@@ -59,7 +60,8 @@ Compatibility targets (never consumed by the application):
 | `notepadrust-edit` | UTF-8 document storage, styles, markers, folding, undo, selections, the `SCI_*` message surface | Filesystem, threads, GUI |
 | `notepadrust-syntax` | Lexers, style classes, fold rules, the catalogue; drives Edit through its adapter | GUI, filesystem |
 | `encode-detect` | Charset detection (one-shot, streaming, hints); zero dependencies | Conversion (that is `encoding_rs`, used by `npp-core`) |
-| `npp-search` | Search/replace engines over engine documents and the filesystem | UI |
+| `npp-search` | Search/replace engines over engine documents and the filesystem; the fuzzy ranker | UI |
+| `npp-git` | Repository discovery, status, diffs, staging (whole file and single hunk), commit, clone with phase progress | GPUI, threads (the application schedules it) |
 | `npp-settings` | Preferences and session persistence formats | UI |
 | `npp-plugin-bridge` | Plugin discovery, ABI marshalling, the Scintilla gateway | Document semantics beyond the engine's message surface |
 | `npp-updater` | Update manifests, signature verification, installer flow | UI |
@@ -148,11 +150,24 @@ counts.
   stays untouched.
 - **The Document Switcher.** The Windows… dialog narrows and ranks its
   rows through `npp-search`'s fuzzy ranker (`fuzzy.rs`): subsequence
-  matching with word-boundary, run, acronym, case, and gap scoring;
+  matching whose alignment maximises the documented scoring model —
+  word-boundary, run, acronym, case, and gap terms — via a dynamic
+  program verified against brute-force enumeration;
   open tabs weigh more than path-only matches; recency breaks ties.
   Walking the rows previews open tabs without moving the keyboard focus
   out of the dialog's query field, and cancelling restores the tab the
   dialog opened over — a preview never commits the reader.
+- **The Git panel.** Repository work runs on `npp-git` behind the
+  shell's background discipline: one status generation counter guards
+  refreshes and diff views, the per-tab revision guards the gutter
+  indicators, and staging flips the panel optimistically before the
+  operation runs, rolling the snapshot back on failure. Refreshes,
+  gutter flushes, and watcher bursts collapse through debounces, and
+  background Git work spawns at low priority so it never competes with
+  the frame loop. Clone progress reports only the phases and counts
+  libgit2 actually supplies — never a fabricated percentage — and
+  cancellation flows through a shared flag the engine's callbacks
+  check, with the partial directory cleaned up on failure.
 - **Watcher coalescing.** Both watcher bridges drain a batch, reduce it
   to the latest event per path, and let the shell handle one decision
   per file: a file modified and then removed inside one window surfaces
