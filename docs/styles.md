@@ -164,6 +164,7 @@ properties and an explicit note.
 | `hcl` | `SCLEX_HCL` | 10 | 2 | 2 | first-party (`extended`) |
 | `swift` | `` | 11 | 2 | 2 | reference port |
 | `kotlin` | `` | 11 | 2 | 2 | reference port |
+| `groovy` | `` | 10 | 2 | 2 | reference port |
 
 ## `a68k`
 
@@ -3286,3 +3287,28 @@ per the upstream headers).
 | 8 | `SCE_KOTLIN_INTERPOLATION` | variable interpolation | $name / ${ ... } string template |
 | 9 | `SCE_KOTLIN_CHAR` | string char | Character literal ('c', '\n', '\u0041') |
 | 10 | `SCE_KOTLIN_ATTRIBUTE` | attribute | Annotation or label reference (@Inject, break@loop) |
+
+## `groovy`
+
+**Properties**
+
+- `fold` (bool) — Set this property to 0 to disable block folding.
+- `fold.compact` (bool) — Set this property to 1 to mark blank lines as fold points.
+
+**Word lists** (slot order)
+
+0. Hard keywords
+1. Modifiers, primitive types and soft keywords
+
+| Style | Constant | Tags | Description |
+| --- | --- | --- | --- |
+| 0 | `SCE_GROOVY_DEFAULT` | default | White space |
+| 1 | `SCE_GROOVY_COMMENT` | comment | Comment (//, nested /* */, #! shebang) |
+| 2 | `SCE_GROOVY_KEYWORD` | keyword | Hard keyword (word list 0) |
+| 3 | `SCE_GROOVY_IDENTIFIER` | identifier | Identifier |
+| 4 | `SCE_GROOVY_SOFTKEYWORD` | keyword type | Modifier, primitive type or soft keyword (word list 1) |
+| 5 | `SCE_GROOVY_NUMBER` | number | Number |
+| 6 | `SCE_GROOVY_STRING` | string | String ('...', "...", '''...''', """...""", /slashy/) |
+| 7 | `SCE_GROOVY_OPERATOR` | operator | Operator or delimiter (incl. the '''/""" opener tokens) |
+| 8 | `SCE_GROOVY_INTERPOLATION` | variable interpolation | $name / ${ ... } GString interpolation |
+| 9 | `SCE_GROOVY_ATTRIBUTE` | attribute | Annotation (@SuppressWarnings) |

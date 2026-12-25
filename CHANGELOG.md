@@ -4,6 +4,75 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [0.13.0] — 2026-12-25
+
+Roadmap Phase 5 instalment 5: `groovy` (the Groovy language) joins
+the `extended` catalogue — the FIFTH and last of the declared
+Phase 5 candidate set (dockerfile, hcl, swift, kotlin, groovy), at
+the full ported-lexer evidence bar. The instalment also repairs a
+latent defect the new lexer's restart reconstruction design
+exposed in `kotlin`.
+
+### Added — Phase 5, beyond the reference catalogue
+
+- `groovy` (`SCLEX_GROOVY`, id 204): hard keywords (overridable
+  word list 0) and modifiers, primitive types and soft keywords
+  (word list 1: `public`, `static`, `int`, `it`, …), both
+  case-sensitive with member-access gating (a word directly after
+  `.` is never a keyword); `//` line comments, NESTED `/* … */`
+  block comments with exact-depth back-scan restart reconstruction
+  (the `/*/` overlap resolves in favour of the opener,
+  atomically consumed) and the `#!` shebang; FIVE quoted string
+  forms — single-quoted `'…'` (escapes, no interpolation),
+  double-quoted GStrings `"…"` with `$name` templates that consume
+  the DOTTED CHAIN (the Groovy grammar templates the qualified
+  name, unlike Kotlin) and brace-depth, line-local `${ … }`
+  (`\$` suppresses), triple-quoted `'''…'''` (escapes, no
+  templates) and `"""…"""` (escapes, templates active) with
+  mid-line closers and re-openers, opener tokens styled OPERATOR
+  (the heredoc-opener discipline) and unterminated bodies covering
+  the rest of the document; and slashy regex strings `/…/` —
+  line-local (a documented first-party contract choice), `\/` the
+  only escape, templates active, expression-position gated by a
+  previous-significant-byte tracker recomputed within each line
+  (division after `)`, `]`, `}`, identifiers, numbers, string
+  closers and the `++`/`--` pairs; the `->` arrow (Groovy 4
+  arrow-case bodies), every other operator byte and the
+  `return`/`case`/`else`/`throw` keywords read as expression
+  positions); dollar-slashy strings `$/…/$` lex as `$` operator
+  plus a slashy (identical content highlighting). Annotations
+  `@name`; cpp-convention numbers; style-gated stored-level brace
+  folding with `fold.compact`. 23 unit tests including per-line
+  restart convergence and full CRLF-twin equality, three
+  hand-verified differential fixtures, firstparty metadata now
+  five lexers.
+
+### Fixed
+
+- `kotlin`: raw-string restart reconstruction now uses a BALANCED
+  back-scan over the `"""` windows (an OPERATOR-styled window is
+  an opener — exact by construction; arriving with no unmatched
+  closer in between means its string contains the restart
+  position; a STRING-styled window is a closer the next opener
+  going back pairs with; template bodies and comments are
+  transparent). The previous nearest-triple rule mis-lexed a
+  nesting case valid Kotlin allows: a raw string opened inside a
+  `${ … }` template of an ENCLOSING raw string — after the inner
+  string closed, the forward verification treated the inner
+  opener as the enclosing string's closer and a per-line restart
+  styled the enclosing string's remaining content as code.
+  Covered by a new regression test
+  (`raw_string_nested_in_template_restart`); groovy implements
+  the generalized kind-separated form from the start.
+
+### Changed
+
+- The property campaign now runs 5184 cases under the `extended`
+  feature (5148 + 36 for groovy's three fixtures — determinism,
+  per-line-fresh, per-line-restart, three window sizes and CRLF
+  checks, all green); the default configuration keeps the frozen
+  reference streams at 5004.
+
 ## [0.12.0] — 2026-12-25
 
 (Renumbered from 0.11.0: the Phase 8 docs

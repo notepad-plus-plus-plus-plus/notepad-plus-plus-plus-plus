@@ -7830,5 +7830,29 @@
     "props": "fold=1",
     "text_file": "kotlin_rawstrings.txt",
     "expected_file": "kotlin_rawstrings.expected"
+  },
+  {
+   "lexer": "groovy",
+   "name": "language",
+   "keywords": ["-", "-", "-", "-", "-", "-", "-", "-", "-"],
+   "props": "fold=1",
+   "text_file": "groovy_language.txt",
+   "expected_file": "groovy_language.expected"
+  },
+  {
+   "lexer": "groovy",
+   "name": "strings_gstrings",
+   "keywords": ["-", "-", "-", "-", "-", "-", "-", "-", "-"],
+   "props": "fold=1",
+   "text_file": "groovy_strings_gstrings.txt",
+   "expected_file": "groovy_strings_gstrings.expected"
+  },
+  {
+   "lexer": "groovy",
+   "name": "triplestrings",
+   "keywords": ["-", "-", "-", "-", "-", "-", "-", "-", "-"],
+   "props": "fold=1",
+   "text_file": "groovy_triplestrings.txt",
+   "expected_file": "groovy_triplestrings.expected"
   }
-]
+ ]

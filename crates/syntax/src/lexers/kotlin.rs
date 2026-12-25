@@ -34,14 +34,21 @@
 //!   OPERATOR — the hcl/Swift heredoc-opener discipline — so the
 //!   bare-opener line is never mistaken for content by the styled
 //!   back-scan; the content and the closing `"""` style STRING.
-//!   A restart inside a raw string reconstructs it by walking back
-//!   over STRING-styled line starts to the opener line, then a PURE
-//!   BYTE scan: the first `"""` on that line whose matching closer
-//!   (the next `"""`) lies at or after the restart position (earlier
-//!   candidates' strings closed before the restart; an unterminated
-//!   candidate covers the rest of the document) — verified forward,
-//!   so styling stays a pure function of (document, styles,
-//!   position), the campaign's invariant. The opener line's newline
+//!   A restart inside a raw string reconstructs it by a BALANCED
+//!   BACK-SCAN over the `"""` windows: a window styled OPERATOR is
+//!   an opener (exact by construction — nothing else styles three
+//!   consecutive quote bytes as operators), and arriving at one
+//!   with no unmatched closer in between means its string contains
+//!   the restart position; a window styled STRING is a closer that
+//!   the next opener going back pairs with; INTERPOLATION and
+//!   COMMENT windows (template bodies, comments) are transparent.
+//!   Styling stays a pure function of (document, styles,
+//!   position), the campaign's invariant, and the pairing sees
+//!   what a NEAREST-triple rule cannot: a raw string opened inside
+//!   a `${ ... }` template of an enclosing raw string that has
+//!   since closed — the walk reaches the ENCLOSING opener with
+//!   pending zero — and re-openers sitting mid-line inside an
+//!   earlier string's content lines. The opener line's newline
 //!   styles STRING as the reconstructable restart marker.
 //! - **Char literals** `'c'` (with `'\n'`, `'\u0041'` forms) scan to
 //!   the next `'` or the line end, whichever comes first — line-local
@@ -251,22 +258,28 @@ fn comment_depth_at(styler: &mut LexAccessor<'_>, pos: SciPosition) -> i32 {
     depth
 }
 
-/// Reconstruct whether `pos` lies inside a raw string: the NEAREST
-/// `"""` going back decides. One styled OPERATOR is an OPENER —
-/// `pos` is inside iff its string's closer (the next `"""`, a pure
-/// byte scan — raw content can hold no other construct, so the next
-/// triple IS the closer) lies at or after `pos`, or never comes. One
-/// styled STRING is a CLOSER — no raw string contains `pos`: its
-/// string ended at or before `pos`, and no opener can sit between
-/// (this is the nearest triple). Triples inside char literals or
-/// comments carry their own styles and are skipped. A pure function
-/// of the document bytes and the already-written styles — the
-/// restart discipline, and unlike a line-based walk it handles
-/// re-openers sitting mid-line inside an earlier string's content
-/// lines, which the Kotlin grammar allows (a closer and a fresh
-/// opener on one line: `... """ + """ ...`).
+/// Reconstruct whether `pos` lies inside a raw string: a BALANCED
+/// BACK-SCAN over the `"""` delimiters. Walking back from `pos`,
+/// a window styled OPERATOR is an OPENER — exact by construction,
+/// since no other construct styles three consecutive quote bytes
+/// as operators; arriving at one with the pending count at ZERO
+/// means no closer lies between it and `pos`, so its string
+/// CONTAINS `pos`. A window styled STRING is a closer and bumps
+/// the pending count, which the next opener going back consumes.
+/// Windows styled INTERPOLATION (inside `${ ... }` templates,
+/// which are byte-scanned wholesale) and COMMENT are content of
+/// another construct and are skipped — which is what makes the
+/// nesting case exact: a raw string opened inside a template of an
+/// enclosing raw string is transparent to the walk, and the
+/// ENCLOSING opener arrives with pending zero. The pairing also
+/// handles re-openers sitting mid-line inside an earlier string's
+/// content lines, which the previous nearest-triple rule (return
+/// "outside" at the first STRING-styled window) could not see.
+/// A pure function of the document bytes and the already-written
+/// styles — the restart discipline.
 fn locate_raw_string(styler: &mut LexAccessor<'_>, pos: SciPosition) -> bool {
     let len = styler.length();
+    let mut pending = 0i32; // unmatched closers going back
     let mut i = (pos - 3).min(len - 3);
     while i >= 0 {
         if styler.char_at(i) == b'"'
@@ -275,25 +288,17 @@ fn locate_raw_string(styler: &mut LexAccessor<'_>, pos: SciPosition) -> bool {
         {
             let style = i32::from(styler.style_at(i));
             if style == SCE_KOTLIN_OPERATOR {
-                // Opener: find its closer (the next `"""` after it).
-                let mut j = i + 3;
-                while j + 2 < len {
-                    if styler.char_at(j) == b'"'
-                        && styler.char_at(j + 1) == b'"'
-                        && styler.char_at(j + 2) == b'"'
-                    {
-                        break;
-                    }
-                    j += 1;
+                if pending == 0 {
+                    // No closer between this opener and pos: its
+                    // string contains pos.
+                    return true;
                 }
-                return j + 2 >= len || pos <= j + 2;
+                pending -= 1;
+            } else if style == SCE_KOTLIN_STRING {
+                pending += 1;
             }
-            if style == SCE_KOTLIN_STRING {
-                // A closer: `pos` lies outside every raw string.
-                return false;
-            }
-            // CHAR/COMMENT-styled triple: content of another
-            // construct — keep scanning.
+            // CHAR/COMMENT/INTERPOLATION-styled windows are content
+            // of another construct — keep scanning.
         }
         i -= 1;
     }
@@ -1118,6 +1123,30 @@ mod tests {
         // The first raw string is complete on line 0; the second
         // opener's content runs to the document end.
         assert_eq!(s[at(text, b"still open")], SCE_KOTLIN_STRING as u8);
+        assert_eq!(per_line_styles(text), s);
+    }
+
+    #[test]
+    fn raw_string_nested_in_template_restart() {
+        // A raw string opened INSIDE a `${ ... }` template of an
+        // enclosing raw string: the restart after the inner string
+        // closed sits in the OUTER string's content. The balanced
+        // back-scan must reach the enclosing opener (the previous
+        // nearest-triple rule returned "outside" at the forward
+        // verification and mis-lexed the content line as code).
+        let text = b"val s = \"\"\"a ${\"\"\"b\"\"\"} c\nstill content\n\"\"\" + x\n";
+        let s = styles_of(text);
+        // The outer raw string's content spans both lines; the
+        // template — including the nested raw string — styles
+        // INTERPOLATION (the template span is byte-scanned).
+        assert_eq!(s[at(text, b"a ${")], SCE_KOTLIN_STRING as u8);
+        assert_eq!(s[at(text, b"${\"\"\"b")], SCE_KOTLIN_INTERPOLATION as u8);
+        assert_eq!(s[at(text, b"b\"\"\"}") + 4], SCE_KOTLIN_INTERPOLATION as u8);
+        assert_eq!(s[at(text, b"still content")], SCE_KOTLIN_STRING as u8);
+        let closer = at(text, b"\"\"\" + x");
+        assert_eq!(s[closer + 2], SCE_KOTLIN_STRING as u8);
+        assert_eq!(s[closer + 3], SCE_KOTLIN_DEFAULT as u8);
+        // Per-line restart converges — the reconstruction case.
         assert_eq!(per_line_styles(text), s);
     }
 

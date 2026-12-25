@@ -75,6 +75,7 @@ pub mod fortran;
 pub mod fsharp;
 pub mod gap;
 pub mod gdscript;
+pub mod groovy;
 pub mod gui4cli;
 pub mod haskell;
 /// First-party lexer beyond the reference catalogue (Phase 5).

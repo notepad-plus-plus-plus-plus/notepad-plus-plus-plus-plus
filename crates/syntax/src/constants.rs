@@ -5181,3 +5181,42 @@ pub const SCE_KOTLIN_CHAR: i32 = 9;
 /// `SCE_KOTLIN_ATTRIBUTE` — Kotlin annotation or label reference
 /// (`@Inject`, `break@loop`).
 pub const SCE_KOTLIN_ATTRIBUTE: i32 = 10;
+
+/// `SCLEX_GROOVY` — Groovy (first-party, Phase 5; not in the
+/// reference catalogue; allocated from the first-party 200 block
+/// behind the `extended` feature).
+pub const SCLEX_GROOVY: i32 = 204;
+
+/// `SCE_GROOVY_DEFAULT` — Groovy white space.
+pub const SCE_GROOVY_DEFAULT: i32 = 0;
+/// `SCE_GROOVY_COMMENT` — Groovy comment (`// ...` to end of line,
+/// NESTED `/* ... */` block comments, `#!` shebang at the document
+/// start).
+pub const SCE_GROOVY_COMMENT: i32 = 1;
+/// `SCE_GROOVY_KEYWORD` — Groovy hard keyword (word list 0;
+/// case-sensitive, never directly after a `.`).
+pub const SCE_GROOVY_KEYWORD: i32 = 2;
+/// `SCE_GROOVY_IDENTIFIER` — Groovy identifier.
+pub const SCE_GROOVY_IDENTIFIER: i32 = 3;
+/// `SCE_GROOVY_SOFTKEYWORD` — Groovy modifier, primitive type or
+/// soft keyword (word list 1: `public`, `static`, `int`, `it`, …).
+pub const SCE_GROOVY_SOFTKEYWORD: i32 = 4;
+/// `SCE_GROOVY_NUMBER` — Groovy numeric literal (decimal, `0x`/`0b`,
+/// underscores, exponents, suffixes; the cpp convention).
+pub const SCE_GROOVY_NUMBER: i32 = 5;
+/// `SCE_GROOVY_STRING` — Groovy string: all five quoted forms —
+/// single-line `'...'` and `"..."`, triple-quoted `'''...'''` and
+/// `"""..."""` (content AND closer; the opener token styles
+/// OPERATOR), and slashy `/.../` regex strings.
+pub const SCE_GROOVY_STRING: i32 = 6;
+/// `SCE_GROOVY_OPERATOR` — Groovy operator or delimiter (including
+/// the `'''`/`"""` triple-string opener tokens — the heredoc-opener
+/// discipline, so restarts reconstruct by styled back-scan).
+pub const SCE_GROOVY_OPERATOR: i32 = 7;
+/// `SCE_GROOVY_INTERPOLATION` — Groovy GString interpolation
+/// (`$name` with dotted chains, `${ ... }`); active in `"..."`,
+/// `"""..."""` and slashy strings, line-local.
+pub const SCE_GROOVY_INTERPOLATION: i32 = 8;
+/// `SCE_GROOVY_ATTRIBUTE` — Groovy annotation (`@SuppressWarnings`,
+/// `@Indexed`).
+pub const SCE_GROOVY_ATTRIBUTE: i32 = 9;
