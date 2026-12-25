@@ -352,7 +352,7 @@ jobs:
         run: |
           choco install nsis -y --no-progress
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "PATH=C:\Program Files (x86)\NSIS" | Add-Content -Path $env:GITHUB_ENV
+          "PATH=C:\Program Files (x86)\NSIS;$env:PATH" | Add-Content -Path $env:GITHUB_ENV
           # The bare makensis call races the Chocolatey shim when both
           # the nsis and nsis.install packages claim the executable;
           # the install directory itself is stable, and GITHUB_ENV
@@ -649,7 +649,7 @@ jobs:
         run: |
           choco install nsis -y --no-progress
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "PATH=C:\Program Files (x86)\NSIS" | Add-Content -Path $env:GITHUB_ENV
+          "PATH=C:\Program Files (x86)\NSIS;$env:PATH" | Add-Content -Path $env:GITHUB_ENV
           # The bare makensis call races the Chocolatey shim when both
           # the nsis and nsis.install packages claim the executable;
           # the install directory itself is stable, and GITHUB_ENV
