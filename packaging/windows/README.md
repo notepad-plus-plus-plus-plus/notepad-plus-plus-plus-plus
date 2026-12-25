@@ -96,9 +96,13 @@ release binaries, and run the smoke suite before publishing:
 1. silent install into a temporary directory (`/S /D=`),
 2. file presence, registry values, shortcut presence, and the
    executable's own version resource assertions,
-3. uninstall through the installed `uninstall.exe /S _?=` with polling
+3. passive install (`/P /NS /D=`): the styled GUI surface (theme,
+   fonts, pages) that the silent run never touches, plus the
+   auto-close contract — the wait only returns when the installer
+   closed itself,
+4. uninstall through the installed `uninstall.exe /S _?=` with polling
    until the key and files are gone,
-4. a same-version reinstall over a seeded settings file to prove the
+5. a same-version reinstall over a seeded settings file to prove the
    upgrade path preserves user data.
 
 The installer joins the release assets and `SHA256SUMS.txt`.

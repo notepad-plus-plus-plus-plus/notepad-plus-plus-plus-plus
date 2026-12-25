@@ -48,6 +48,7 @@ Var NotepadPChecked
 Var NotepadPWeight ; the font weight a constructor uses, in $NotepadPX units
 
 Var NotepadLogo            ; the logo STATIC handle
+Var NotepadDialog           ; the page's nsDialogs container handle
 Var NotepadTitle           ; the hero/title STATIC handle
 Var NotepadBody            ; a body-text STATIC handle
 Var NotepadStatus          ; the status-line STATIC handle
@@ -150,9 +151,9 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
     ${EndIf}
 
     ; The session's DPI from the installer window's device context.
-    System::Call "user32::GetDC(i $HWNDPARENT) i .r0"
-    System::Call "gdi32::GetDeviceCaps(i r0, i 88) i .r1" ; LOGPIXELSX
-    System::Call "user32::ReleaseDC(i $HWNDPARENT, i r0) i ."
+    System::Call "user32::GetDC(i $HWNDPARENT) p .r0"
+    System::Call "gdi32::GetDeviceCaps(p r0, i 88) p .r1" ; LOGPIXELSX
+    System::Call "user32::ReleaseDC(i $HWNDPARENT, p r0) i ."
     StrCpy $NotepadDpi $1
 
     StrCpy $NotepadPX 30
@@ -191,15 +192,14 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
   FunctionEnd
 
   ; $NotepadPX (point size) and $NotepadPWeight in, HFONT out on the
-  ; stack. The face is Segoe UI with ClearType quality. The result
-  ; rides in $2 so the saved registers survive.
+  ; stack. The face is Segoe UI with ClearType quality. The handle
+  ; rides in $2; Exch returns it on the stack and restores $2.
   Function ${PREFIX}NotepadCreateFont
     Push $2
-    System::Call "user32::MulDiv(i $NotepadPX, i $NotepadDpi, i 96) i .r0"
+    System::Call "kernel32::MulDiv(i $NotepadPX, i $NotepadDpi, i 96) i .r0"
     IntOp $0 $0 * -1
-    System::Call 'gdi32::CreateFontW(i r0, i 0, i 0, i 0, i $NotepadPWeight, i 0, i 0, i 0, i 0, i 0, i 0, i 5, i 0, t "Segoe UI") i .r2'
-    Pop $2
-    Push $2
+    System::Call 'gdi32::CreateFontW(i r0, i 0, i 0, i 0, i $NotepadPWeight, i 0, i 0, i 0, i 0, i 0, i 0, i 5, i 0, t "Segoe UI") p .r2'
+    Exch $2
   FunctionEnd
 
   ; Applies the theme to the window frame: an immersive dark caption
@@ -208,9 +208,9 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
   Function ${PREFIX}NotepadApplyWindowTheme
     ${If} $NotepadDark == "1"
       StrCpy $0 1
-      System::Call "dwmapi::DwmSetWindowAttribute(i $HWNDPARENT, i 20, *i r0, i 4) i ."
+      System::Call "dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i r0, i 4) i ."
       StrCpy $0 0x001C1D24
-      System::Call "dwmapi::DwmSetWindowAttribute(i $HWNDPARENT, i 35, *i r0, i 4) i ."
+      System::Call "dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 35, *i r0, i 4) i ."
     ${EndIf}
   FunctionEnd
 
@@ -259,11 +259,11 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
     ; The frame's delta between the window rect and the client rect.
     System::Alloc 16
     Pop $2
-    System::Call "user32::GetClientRect(i $HWNDPARENT, i r2) i ."
+    System::Call "user32::GetClientRect(i $HWNDPARENT, p r2) i ."
     System::Call "*$2(i .r3, i .r4, i .r5, i .r6)"
     IntOp $3 $5 - $3 ; current client width
     IntOp $4 $6 - $4 ; current client height
-    System::Call "user32::GetWindowRect(i $HWNDPARENT, i r2) i ."
+    System::Call "user32::GetWindowRect(i $HWNDPARENT, p r2) i ."
     System::Call "*$2(i .r7, i .r8, i .r9, i .r1)"
     System::Free $2
     IntOp $7 $9 - $7 ; window width
@@ -279,14 +279,16 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
     IntOp $2 $2 / 2
     IntOp $3 $3 - $1
     IntOp $3 $3 / 2
-    System::Call "user32::SetWindowPos(i $HWNDPARENT, i 0, i r2, i r3, i r0, i r1, i 0x250) i ."
+    System::Call "user32::SetWindowPos(p $HWNDPARENT, i 0, i r2, i r3, i r0, i r1, i 0x250) i ."
   FunctionEnd
 
-  ; Stack: <96-DPI units> → the scaled value.
+  ; Stack: <96-DPI units> → the scaled value. Net zero: two Exch ops
+  ; exchange the parameter for the result and restore $0. MulDiv is a
+  ; kernel32 export; user32 has no MulDiv (the System plugin would
+  ; push "error" and corrupt the stack on every call).
   Function ${PREFIX}NotepadScale
     Exch $0
-    System::Call "user32::MulDiv(i $0, i $NotepadDpi, i 96) i .r0"
-    Pop $0
+    System::Call "kernel32::MulDiv(i r0, i $NotepadDpi, i 96) i .r0"
     Exch $0
   FunctionEnd
 
@@ -311,7 +313,7 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
     Push $NotepadPH
     Call ${PREFIX}NotepadScale
     Pop $4
-    System::Call "user32::SetWindowPos(i $0, i 0, i r1, i r2, i r3, i r4, i 0x250) i ."
+    System::Call "user32::SetWindowPos(p $0, i 0, i r1, i r2, i r3, i r4, i 0x250) i ."
     Pop $4
     Pop $3
     Pop $2
@@ -322,19 +324,23 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
   ; $NotepadPX/PY/PSize in, the logo STATIC handle out on the stack.
   ; The icon comes from the installer executable's first icon group;
   ; a miss falls back to the shell's associated icon for this file.
+  ; The control constructors position themselves: nsDialogs creates
+  ; controls in dialog units on the 1018 rect, but the geometry is
+  ; authored in 96-DPI client pixels, so every constructor re-places
+  ; its control with NotepadMoveControl immediately after creation.
   Function ${PREFIX}NotepadCreateLogo
     Push $1
     Push $2
     Push $3
     ${NSD_CreateIcon} $NotepadPX $NotepadPY $NotepadPSize $NotepadPSize ""
     Pop $NotepadLogo
-    System::Call "kernel32::GetModuleHandleW(i 0) i .r2"
-    System::Call "user32::LoadImageW(i r2, i 1, i 1, i $NotepadPSize, i $NotepadPSize, i 0) i .r3" ; IMAGE_ICON, resource 1
+    System::Call "kernel32::GetModuleHandleW(i 0) p .r2"
+    System::Call "user32::LoadImageW(p r2, i 1, i 1, i $NotepadPSize, i $NotepadPSize, i 0) p .r3" ; IMAGE_ICON, resource 1
     IntCmp $3 0 0 _notepad_logo_ready _notepad_logo_ready
     System::Alloc 352 ; SHFILEINFOW
     Pop $1
-    System::Call "shell32::SHGetFileInfoW(t '$EXEPATH', i 0, i r1, i 352, i 0x100) i ." ; SHGFI_ICON
-    System::Call "*$1(i .r3)"
+    System::Call "shell32::SHGetFileInfoW(t '$EXEPATH', i 0, p r1, i 352, i 0x100) i ." ; SHGFI_ICON
+    System::Call "*$1(p .r3)"
     System::Free $1
 _notepad_logo_ready:
     SendMessage $NotepadLogo 0x0170 $3 0 ; STM_SETICON
@@ -342,6 +348,8 @@ _notepad_logo_ready:
     Pop $2
     Pop $1
     Push $NotepadLogo
+    Push $NotepadLogo
+    Call ${PREFIX}NotepadMoveControl
   FunctionEnd
 
   ; $NotepadPX/PY/PW/PH/PText/PFont/PInk in (1 ink, 2 ink2, 3 accent),
@@ -369,6 +377,8 @@ _notepad_logo_ready:
     Pop $1
     Pop $0
     Push $3
+    Push $3
+    Call ${PREFIX}NotepadMoveControl
   FunctionEnd
 
   ; $NotepadPX/PY/PW/PH/PText in, the BUTTON handle out on the stack.
@@ -378,7 +388,7 @@ _notepad_logo_ready:
     Push $0
     nsDialogs::CreateControl BUTTON ${BS_PUSHBUTTON}|${WS_TABSTOP}|${WS_CHILD}|${WS_VISIBLE} 0 $NotepadPX $NotepadPY $NotepadPW $NotepadPH "$NotepadPText"
     Pop $NotepadAction
-    System::Call "uxtheme::SetWindowTheme(i $NotepadAction, w '', w '') i ."
+    System::Call "uxtheme::SetWindowTheme(p $NotepadAction, w '', w '') i ."
     ${If} $NotepadDark == "1"
       SetCtlColors $NotepadAction 0x00001B2B 0x004CC2FF
     ${Else}
@@ -387,6 +397,8 @@ _notepad_logo_ready:
     SendMessage $NotepadAction ${WM_SETFONT} $NotepadHFontBody 1
     Pop $0
     Push $NotepadAction
+    Push $NotepadAction
+    Call ${PREFIX}NotepadMoveControl
   FunctionEnd
 
   ; $NotepadPX/PY/PW/PText/PChecked in (1 checked), the checkbox
@@ -396,7 +408,7 @@ _notepad_logo_ready:
     Push $0
     ${NSD_CreateCheckbox} $NotepadPX $NotepadPY $NotepadPW 12 "$NotepadPText"
     Pop $NotepadCheckbox
-    System::Call "uxtheme::SetWindowTheme(i $NotepadCheckbox, w '', w '') i ."
+    System::Call "uxtheme::SetWindowTheme(p $NotepadCheckbox, w '', w '') i ."
     ${If} $NotepadDark == "1"
       SetCtlColors $NotepadCheckbox 0x00F1F2F6 0x001C1D24
     ${Else}
@@ -408,6 +420,8 @@ _notepad_logo_ready:
     ${EndIf}
     Pop $0
     Push $NotepadCheckbox
+    Push $NotepadCheckbox
+    Call ${PREFIX}NotepadMoveControl
   FunctionEnd
 
 !macroend
@@ -417,6 +431,8 @@ _notepad_logo_ready:
   StrCpy $NotepadPX ${X}
   StrCpy $NotepadPY ${Y}
   StrCpy $NotepadPSize ${SIZE}
+  StrCpy $NotepadPW ${SIZE}
+  StrCpy $NotepadPH ${SIZE}
 !macroend
 
 !macro NotepadPosAt X Y W H
@@ -448,6 +464,7 @@ _notepad_logo_ready:
   StrCpy $NotepadPX ${X}
   StrCpy $NotepadPY ${Y}
   StrCpy $NotepadPW ${W}
+  StrCpy $NotepadPH 14
   StrCpy $NotepadPText `${TEXT}`
   StrCpy $NotepadPChecked ${CHECKED}
 !macroend
@@ -470,6 +487,24 @@ Function NotepadPageMain
   Call NotepadHideFramework
   Call NotepadSizeWindow
   Call NotepadApplyWindowTheme
+
+  ; The nsDialogs container: without nsDialogs::Create the control
+  ; constructors poison the NSIS stack. Created on the standard 1018
+  ; rect, then repositioned to cover the whole styled client so the
+  ; authored coordinates are client coordinates.
+  nsDialogs::Create 1018
+  Pop $NotepadDialog
+  !insertmacro NotepadPosAt 0 0 500 360
+  Push $NotepadDialog
+  Call NotepadMoveControl
+  ; The themed page surface: the container itself is colored, so no
+  ; backdrop control is needed (a backdrop label covers the other
+  ; controls' text on some systems).
+  ${If} $NotepadDark == "1"
+    SetCtlColors $NotepadDialog "" 0x001C1D24
+  ${Else}
+    SetCtlColors $NotepadDialog "" 0x00ECEEF3
+  ${EndIf}
 
   !insertmacro NotepadLogoAt 34 34 64
   Call NotepadCreateLogo
@@ -531,6 +566,8 @@ Function NotepadPageMain
   ${Else}
     ${NSD_OnClick} $NotepadAction NotepadActionClick
   ${EndIf}
+
+  nsDialogs::Show
 FunctionEnd
 
 Function NotepadActionClick
@@ -593,7 +630,7 @@ Function NotepadPageProgressShow
 
   ; The progress bar: unthemed, smooth, thin, accent on track.
   GetDlgItem $0 $HWNDPARENT 1004
-  System::Call "uxtheme::SetWindowTheme(i $0, w '', w '') i ."
+  System::Call "uxtheme::SetWindowTheme(p $0, w '', w '') i ."
   SendMessage $0 0x0409 0 0x002F6FED ; PBM_SETBARCOLOR
   SendMessage $0 0x0408 0 0x00D5D9E2 ; PBM_SETBKCOLOR
   !insertmacro NotepadPosAt 50 200 382 4
@@ -635,6 +672,17 @@ Function NotepadPageFinish
   Call NotepadSizeWindow
   Call NotepadApplyWindowTheme
 
+  nsDialogs::Create 1018
+  Pop $NotepadDialog
+  !insertmacro NotepadPosAt 0 0 500 360
+  Push $NotepadDialog
+  Call NotepadMoveControl
+  ${If} $NotepadDark == "1"
+    SetCtlColors $NotepadDialog "" 0x001C1D24
+  ${Else}
+    SetCtlColors $NotepadDialog "" 0x00ECEEF3
+  ${EndIf}
+
   !insertmacro NotepadLogoAt 34 100 64
   Call NotepadCreateLogo
   Pop $NotepadLogo
@@ -660,6 +708,8 @@ Function NotepadPageFinish
   Call NotepadCreateText
   Pop $NotepadLink
   ${NSD_OnClick} $NotepadLink NotepadCloseClick
+
+  nsDialogs::Show
 FunctionEnd
 
 Function NotepadLaunchClick
@@ -696,6 +746,17 @@ Function un.NotepadPageConfirm
   Call un.NotepadSizeWindow
   Call un.NotepadApplyWindowTheme
 
+  nsDialogs::Create 1018
+  Pop $NotepadDialog
+  !insertmacro NotepadPosAt 0 0 500 360
+  Push $NotepadDialog
+  Call un.NotepadMoveControl
+  ${If} $NotepadDark == "1"
+    SetCtlColors $NotepadDialog "" 0x001C1D24
+  ${Else}
+    SetCtlColors $NotepadDialog "" 0x00ECEEF3
+  ${EndIf}
+
   !insertmacro NotepadLogoAt 34 70 64
   Call un.NotepadCreateLogo
   Pop $NotepadLogo
@@ -721,6 +782,8 @@ Function un.NotepadPageConfirm
   Call un.NotepadCreateText
   Pop $NotepadLink
   ${NSD_OnClick} $NotepadLink un.NotepadCancelClick
+
+  nsDialogs::Show
 FunctionEnd
 
 Function un.NotepadUninstallClick
@@ -746,7 +809,7 @@ Function un.NotepadPageProgressShow
   Pop $NotepadTitle
 
   GetDlgItem $0 $HWNDPARENT 1004
-  System::Call "uxtheme::SetWindowTheme(i $0, w '', w '') i ."
+  System::Call "uxtheme::SetWindowTheme(p $0, w '', w '') i ."
   SendMessage $0 0x0409 0 0x002F6FED ; PBM_SETBARCOLOR
   SendMessage $0 0x0408 0 0x00D5D9E2 ; PBM_SETBKCOLOR
   !insertmacro NotepadPosAt 50 200 382 4
@@ -779,6 +842,17 @@ Function un.NotepadPageDone
   Call un.NotepadSizeWindow
   Call un.NotepadApplyWindowTheme
 
+  nsDialogs::Create 1018
+  Pop $NotepadDialog
+  !insertmacro NotepadPosAt 0 0 500 360
+  Push $NotepadDialog
+  Call un.NotepadMoveControl
+  ${If} $NotepadDark == "1"
+    SetCtlColors $NotepadDialog "" 0x001C1D24
+  ${Else}
+    SetCtlColors $NotepadDialog "" 0x00ECEEF3
+  ${EndIf}
+
   !insertmacro NotepadLogoAt 34 110 64
   Call un.NotepadCreateLogo
   Pop $NotepadLogo
@@ -795,6 +869,8 @@ Function un.NotepadPageDone
   Call un.NotepadCreateActionButton
   Pop $NotepadAction
   ${NSD_OnClick} $NotepadAction un.NotepadCloseClick
+
+  nsDialogs::Show
 FunctionEnd
 
 Function un.NotepadCloseClick

@@ -60,8 +60,10 @@ Page custom NotepadPageMain NotepadPageMainLeave
 !insertmacro MUI_PAGE_INSTFILES
 Page custom NotepadPageFinish NotepadPageFinishLeave
 
-; Uninstaller pages.
-!define MUI_UNPAGE_CUSTOMFUNCTION_SHOW un.NotepadPageProgressShow
+; Uninstaller pages. The MUI2 hook defines are MUI_PAGE_CUSTOMFUNCTION_*
+; for both install and uninstall pages (they are consumed and undefined
+; per page insertion).
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.NotepadPageProgressShow
 UninstPage custom un.NotepadPageConfirm
 !insertmacro MUI_UNPAGE_INSTFILES
 UninstPage custom un.NotepadPageDone
@@ -138,6 +140,13 @@ Function .onInit
   ${Unless} ${Errors}
     StrCpy $NotepadRelaunchArgs "$R0"
   ${EndUnless}
+
+  ; Passive runs (including the updater's /UPDATE) close on their own
+  ; when the INSTFILES page completes: the styled surface has no Next
+  ; button for anyone to click.
+  ${If} $NotepadPassive == "1"
+    SetAutoClose true
+  ${EndIf}
 
   SetShellVarContext all
   SetRegView 64
