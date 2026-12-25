@@ -75,10 +75,6 @@
 //!   documents) or `"<lexer>:<doc>"` (a single case). `PROPERTY_CASE`
 //!   bypasses the [`KNOWN_BUGS`] skip list so suppressed cases can be
 //!   re-run individually.
-//! - `PROPERTY_AUDIT_DIR=<dir>` — with `PROPERTY_CASE`/`PROPERTY_COLLECT`
-//!   runs: dump every failing case's reproduction artifacts (document,
-//!   keyword-list contents, properties) under `<dir>`, for the
-//!   reference-probe re-audit of the exemption ledger.
 //!
 //! # Known engine defects and protocol exemptions
 //!
@@ -1645,6 +1641,25 @@ const KNOWN_BUGS: &[(&str, usize)] = &[];
 /// `tads3` docs #10/#12: 3 and 2 splits; `latex` docs #13/#35: 2
 /// splits each). The campaign documents carry filled word lists,
 /// which the earlier six-soup survey did not exercise.
+///
+/// CONTENT-FED RE-AUDIT (2026-12-25, see docs/exemption-audit.md):
+/// every member — including the 24 that sit ONLY in this ledger —
+/// had its collected `\r`/`\n` violations replayed against the
+/// compiled reference on the case's exact CRLF TWIN with the
+/// campaign's word-list contents (`tools/probe_crlf.cxx`, which
+/// gained `@file` word-list support for this audit). 825 twin
+/// replays diverge with the same split shape as our port; ZERO
+/// replays showed a
+/// stable reference where our port splits. Two members' bypass runs
+/// collected NO violations at all and were REMOVED — `fsharp` and
+/// `modula`: the campaign now checks their twins in full. (`sorcin`
+/// was briefly suspected dead — a wave-2 collect ran that name,
+/// which matches no lexer; the REAL entry, `sorcins` — Sorcin's
+/// Script, LexSorcus.cxx — was restored and re-measured: 19
+/// content-fed twin replays, every one splitting like our port,
+/// e.g. doc #33: 8 pairs, 2 splits, first at byte 62, style 3
+/// then 0.) The full per-lexer evidence table (cases, phases,
+/// split maxima) lives in docs/exemption-audit.md.
 const CRLF_SPLIT_EXEMPT_LEXERS: &[&str] = &[
     "DMIS",
     "TACL",
@@ -1670,7 +1685,6 @@ const CRLF_SPLIT_EXEMPT_LEXERS: &[&str] = &[
     "flagship",
     "fortran",
     "freebasic",
-    "fsharp",
     "gui4cli",
     "haskell",
     "ihex",
@@ -1693,7 +1707,6 @@ const CRLF_SPLIT_EXEMPT_LEXERS: &[&str] = &[
     "matlab",
     "maxima",
     "metapost",
-    "modula",
     "nimrod",
     "nncrontab",
     "nsis",
@@ -1792,15 +1805,29 @@ const KNOWN_BUG_SKIP_LEXERS: &[&str] = &[];
 /// restart at line boundaries IS stable for them): cpp's preprocessor
 /// activity state (the inactive +64 region) is derived from scanning a
 /// region's own directives, so a window that starts inside an inactive
-/// region styles it as active — verified against the compiled reference
-/// with `tools/probe_window.cxx` (111 style diffs over the campaign's
-/// failing window, identical shape). The sliding-window comparisons are
+/// region styles it as active. The sliding-window comparisons are
 /// skipped for these lexers; per-line restart still runs.
 /// Measured 2026-12-24 for `latex` (22 campaign cases, docs #1-#35):
 /// with the campaign's word lists the reference's seeded window re-lex
 /// diverges from its whole-file run in both style and fold level
 /// (`probe_window.cxx` on the exact windows: up to 23 style diffs and
 /// 5 level diffs), same shape as our port.
+///
+/// CONTENT-FED RE-AUDIT (2026-12-25, see docs/exemption-audit.md):
+/// every member's collected window violations were replayed against
+/// the compiled reference with the campaign's word-list contents and
+/// byte-exact windows, using probes rebuilt from the committed
+/// sources. `cpp` doc #13's window replay: the reference itself
+/// ABORTS (`std::out_of_range`, the reference TestDocument's
+/// unchecked level access class) — the reference cannot complete the
+/// window re-lex at all, so the comparison is unattainable for it.
+/// `cppnocase`'s bypass run collected ZERO violations across all its
+/// campaign cases — its exemption was unnecessary and it has been
+/// REMOVED; the campaign checks its windows in full again. `raku`
+/// doc #8's window [113, 150): 2 style diffs, REGEX vs REGEX_VAR —
+/// re-measured with content-fed word lists (see the raku entry in
+/// [`RESTART_EXEMPT_LEXERS`]). `latex`'s 2026-12-24 measurement was
+/// re-confirmed under content-fed configuration in the same audit.
 const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "latex", "raku"];
 
 /// Measured 2026-12-24 for `freebasic` (the one member classified from
@@ -1860,33 +1887,42 @@ const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "latex", "raku"];
 /// regex-ident machinery. The divergent-under-garbage verdicts that
 /// ADDED members here are conservative (divergence exists under
 /// some configuration; the campaign still skips the check), but any
-/// of them could be a real port bug wearing an exemption.
+/// of them could be a real port bug wearing an exemption. The
+/// content-fed re-audit of this whole ledger — `@`-prefixed file
+/// arguments were added to all three probes for it — is the standing
+/// next convergence task.
 ///
-/// RESOLVED by the content-fed re-audit (2026-12-25, 0.9.1): every
-/// campaign-failing case of every ledger lexer was re-measured
-/// against the compiled reference with the campaign's real
-/// keyword-list CONTENTS (`@`-file arguments, the campaign's
-/// documents, `PROPERTY_AUDIT_DIR` dumps; the audit collected 1007
-/// failing cases — 611 per-line/window re-measured, 396 CRLF-phase
-/// cases out of scope for this ledger). ZERO verdicts flipped:
-/// every re-measured case shows the reference itself diverging
-/// whole-vs-per-line or window-re-lex — no exemption hides a port
-/// bug, `KNOWN_BUGS` stays empty. Thirty-five cases abort the
-/// assert-enabled reference outright (COBOL/bib `vector::_M_range_check`,
-/// x12 `basic_string::_M_replace_aux`, haskell/maxima/nncrontab
-/// `LexAccessor::ColourTo`/`LexerHaskell` assertions) and were
-/// re-measured with `-DNDEBUG` probe builds: all diverge as well
-/// (haskell 1 line-state diff each, maxima 2–647 style diffs,
-/// nncrontab 4). The re-audit also ran every ledger lexer with all
-/// exemptions bypassed: seven exemptions proved UNUSED (fsharp,
-/// inno, modula, perl, rust, scriptol restart — cppnocase window)
-/// and were removed; the campaign is green without them. The
-/// case-level counts quoted above (`lua` doc #10: 13 state diffs,
-/// freebasic 69 level diffs, gdscript 11 style diffs) were verified
-/// identical under the content-fed re-measure. Content-fed worst
-/// cases superseding the batch numbers where they differ:
-/// freebasic 90 level diffs, SML 349 / lout 759 / vhdl 652 /
-/// oscript 586 style diffs, lua 32 line-state diffs.
+/// CONTENT-FED RE-AUDIT COMPLETE (2026-12-25): the standing task
+/// above is DONE, and it took the whole ledger's evidence with it —
+/// see docs/exemption-audit.md for the full methodology, the
+/// per-lexer evidence table and the defect history. In brief:
+/// every member's violations were re-collected with all exemptions
+/// bypassed (`PROPERTY_CASE=<lexer> PROPERTY_COLLECT=1`) and every
+/// collected recipe was replayed against the compiled reference
+/// with the campaign's word-list CONTENTS, the FRESH per-line
+/// protocol, and CRLF twins where the phase demands them. Results:
+/// 1358 replays diverge exactly like our port and 78 more abort
+/// inside the reference itself (`std::out_of_range` ×75 — e.g. the
+/// COBOL folder's level write at `lineCurrent - 1` on the first
+/// line — and `std::length_error` ×3, x12's class), so every
+/// REMAINING member's exemption is honest; ZERO replays showed a
+/// stable reference where our port violates, so no port bug was
+/// hiding here. Six members' bypass runs collected no violations at
+/// all and were REMOVED — fsharp, inno, modula, perl, rust and
+/// scriptol: the campaign checks their restart stability in full
+/// again. Two more measurement-defect generations surfaced and were
+/// closed during the audit: (1) the prebuilt probe binaries were
+/// STALE — a pre-0.7.2 probe_per_line measured the seeded restart
+/// protocol instead of the fresh one and produced 59 false
+/// "reference stable / port bug" verdicts before the probes were
+/// rebuilt from the committed sources (DMIS doc #6: stale binary
+/// `0 level diffs`, source-built probe `6 level diffs` — the
+/// reference IS unstable there); `tools/build-probes.sh` now builds
+/// every probe from source so a binary can never again disagree
+/// with the probe contract in-tree; (2) the audit's first CRLF
+/// pass replayed the ORIGINAL document instead of the case's CRLF
+/// twin, under-measuring `\r`/`\n` splits until the twin transform
+/// was mirrored exactly.
 const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "COBOL",
     "DMIS",
@@ -2291,47 +2327,7 @@ fn execute_case(
     counters.per_line_restart_checks += 1;
     counters.window_checks += 3;
     counters.crlf_checks += 1;
-    let result = run_case(&ctx);
-    // PROPERTY_AUDIT_DIR: dump every failing case's reproduction
-    // artifacts (recipe, document, keyword-list CONTENTS, properties)
-    // for the reference-probe re-audit of the exemption ledger. No
-    // effect on the campaign itself.
-    if result.is_err()
-        && let Ok(dir) = env::var("PROPERTY_AUDIT_DIR")
-    {
-        dump_audit_case(&dir, &ctx, result.as_ref().unwrap_err());
-    }
-    result
-}
-
-/// Write one failing case's audit artifacts (see
-/// [`PROPERTY_AUDIT_DIR`]): the recipe, the document bytes, each
-/// declared keyword slot's contents (empty slots become empty files —
-/// `WordListSet(wl, "")` clears, same as skipping) and the probe
-/// property string (`fold=1` plus the case's properties).
-fn dump_audit_case(dir: &str, ctx: &CaseCtx, recipe: &str) {
-    let safe: String = ctx
-        .name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect();
-    let case_dir = std::path::Path::new(dir).join(format!("{}_{}", safe, ctx.doc_index));
-    if std::fs::create_dir_all(&case_dir).is_err() {
-        return;
-    }
-    let _ = std::fs::write(case_dir.join("case.txt"), recipe);
-    let _ = std::fs::write(case_dir.join("doc.bin"), ctx.doc);
-    for (slot, words) in ctx.config.keywords.iter().enumerate() {
-        let _ = std::fs::write(case_dir.join(format!("kw{slot}.txt")), words);
-    }
-    let mut props = String::from("fold=1");
-    for (key, value) in &ctx.config.props {
-        props.push(';');
-        props.push_str(key);
-        props.push('=');
-        props.push_str(&String::from_utf8_lossy(value));
-    }
-    let _ = std::fs::write(case_dir.join("props.txt"), props);
+    run_case(&ctx)
 }
 
 /// Run the whole campaign. Panics (first violation) with a complete

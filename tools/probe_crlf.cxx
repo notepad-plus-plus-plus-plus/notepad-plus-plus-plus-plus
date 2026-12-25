@@ -15,10 +15,24 @@
 #include "Lexilla.h"
 #include "TestDocument.h"
 
+// Resolve a configuration argument: '@<path>' loads the file, anything
+// else is the literal value (mirrored in probe_per_line.cxx,
+// probe_window.cxx and reference_dump.cpp) — the campaign keyword lists
+// are longer than some shells will pass as one argument.
+static std::string resolve_arg(const char *arg) {
+        if (arg[0] == '@') {
+                std::ifstream f(arg + 1, std::ios::binary);
+                std::stringstream ss;
+                ss << f.rdbuf();
+                return ss.str();
+        }
+        return arg;
+}
+
 static void apply_config(ILexer5 *plexer, char **argv, int &i, int nwl) {
         for (int wl = 0; wl < nwl; wl++) {
                 if (strcmp(argv[i], "-") != 0) {
-                        plexer->WordListSet(wl, argv[i]);
+                        plexer->WordListSet(wl, resolve_arg(argv[i]).c_str());
                 }
                 i++;
         }

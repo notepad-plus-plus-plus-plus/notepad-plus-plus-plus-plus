@@ -6,56 +6,70 @@ versioning scheme is [Semantic Versioning](https://semver.org/).
 
 ## [0.9.1] — 2026-12-25
 
-Evidence integrity: the campaign exemption ledger's content-fed
-re-audit — the standing task recorded in 0.9.0 — is done, and the
-wall is strictly tighter for it. Also repairs three 0.9.0 gaps the
-parallel instalment left behind (its CI run was red and unwatched).
+The content-fed re-audit of every exemption ledger — the standing
+evidence-integrity task since 0.9.0 — is COMPLETE
+(docs/exemption-audit.md). The campaign got strictly stronger: nine
+exemptions were removed and the checks they suppressed now run in
+the default suite.
 
-- **The re-audit** (new `PROPERTY_AUDIT_DIR` dump mode in the
-  campaign harness): every campaign-failing case of every ledger
-  lexer was collected with its full configuration (1007 cases) and
-  re-measured against the compiled reference with the campaign's
-  real keyword-list CONTENTS (`@`-file arguments). **Zero verdicts
-  flipped** — no exemption hides a port bug; `KNOWN_BUGS` stays
-  empty.
-- 35 of those cases abort the assert-enabled reference outright
-  (COBOL/bib `vector::_M_range_check`, x12
-  `basic_string::_M_replace_aux`, haskell/maxima/nncrontab
-  `LexAccessor::ColourTo`/`LexerHaskell` assertions); re-measured
-  with `-DNDEBUG` probe builds, all diverge as well.
-- **Seven exemptions proved unused** under exemption-bypass and were
-  removed: `fsharp`, `inno`, `modula`, `perl`, `rust`, `scriptol`
-  (restart) and `cppnocase` (window). The full campaign is green
-  without them — 61 ledger entries where there were 68.
-- The ledger's quoted case-level evidence (`lua` doc #10: 13 state
-  diffs, freebasic 69 level diffs, gdscript 11 style diffs) verified
-  identical content-fed; content-fed worst-case numbers recorded
-  (SML 349 / lout 759 / vhdl 652 / oscript 586 style diffs,
-  freebasic 90 level diffs, lua 32 line-state diffs).
+### Added
 
-### Fixed — three 0.9.0 instalment gaps (the 0.9.0 CI run was red)
+- `tools/build-probes.sh` — builds every reference probe from the
+  committed `tools/*.cxx` sources. The audit found the prebuilt
+  probe binaries were STALE: a pre-0.7.2 `probe_per_line` measured
+  the seeded restart protocol instead of the campaign's fresh
+  protocol and produced 59 false "reference stable / port bug"
+  verdicts in the audit's first pass (DMIS doc #6: stale binary
+  `0 level diffs`; the source-built probe measures `6 level diffs`
+  — the reference is unstable there, the exemption honest). Probe
+  binaries can no longer silently disagree with the probe contract
+  in-tree.
+- `@<path>` word-list loading for `tools/probe_crlf.cxx` (mirroring
+  the other three probes) plus its committed build path — the audit
+  drove it for 825 CRLF-twin replays.
 
-- **The head-to-head CI gate panicked** (`no lexer dockerfile`): the
-  differential manifest's new dockerfile fixtures reached the bench
-  harness on non-extended builds. The bench now retains manifest
-  entries only for lexers present in the catalogue — dockerfile
-  fixtures bench solely under `--features extended` (the reference
-  has no dockerfile lexer, so the comparison corpus never includes
-  them). The extended bench then also panicked on the `-1`
-  `WordListSet` return (first-party lexers ship non-empty defaults —
-  the differential harness's documented accepted contract); the
-  bench assert now accepts it too.
-- **The C ABI leaked the `extended` tail under feature unification**
-  (`cargo test --workspace --features extended` failed:
-  `GetLexerCount()` returned 140). Every frozen C surface
-  (`GetLexerCount`, `GetLexerName`, `CreateLexer` by name,
-  creation by index, `GetLexerFactory`'s bound, `LexerNameFromID`)
-  is now pinned to the frozen 139-entry reference slice
-  (`reference_modules()`), per the documented 0.9.0 decision that
-  first-party lexers stay Rust-API-only until an additive v2.
-- All three feature suites (default / `extended` / `edit`) and clippy
-  `-D warnings` on all three now pass locally on the CI toolchain
-  (rustc 1.100.1).
+### Changed — the campaign checks nine more lexers in full
+
+- Removed from `RESTART_EXEMPT_LEXERS`: fsharp, inno, modula, perl,
+  rust, scriptol — their bypass runs (all exemptions off, all 36
+  cases each) collect zero violations, so the restart comparisons
+  the ledger suppressed are restored to the default suite.
+- Removed from `CRLF_SPLIT_EXEMPT_LEXERS`: fsharp, modula — same
+  standard, on the CRLF twins.
+- Removed from `WINDOW_EXEMPT_LEXERS`: cppnocase — zero violations
+  with its window exemption bypassed. (`cpp` stays: its collected
+  window violation ABORTS the reference itself,
+  `std::out_of_range`, on the exact replay — see the ledger
+  comment.)
+
+### Verified — the whole ledger, honestly this time
+
+- 93 lexer names swept with every skip list and exemption bypassed
+  (`PROPERTY_CASE=<lexer> PROPERTY_COLLECT=1`); 1436 collected
+  violation recipes replayed against the compiled Lexilla 5.6.0
+  with the campaign's word-list CONTENTS, the fresh per-line
+  protocol, byte-exact windows, and CRLF twins: 1358 replays
+  diverge exactly like our port, 78 more abort inside the reference
+  (`std::out_of_range` ×75, `std::length_error` ×3), and ZERO
+  replays showed a stable reference where our port violates — no
+  port bug was hiding behind any exemption. The full per-lexer
+  evidence table (cases, phases, divergence maxima) is
+  docs/exemption-audit.md.
+- A third measurement-defect generation was found and closed during
+  the audit: its first CRLF pass replayed the ORIGINAL document
+  instead of the case's CRLF twin, under-measuring `\r`/`\n` splits
+  until the campaign's twin transform was mirrored exactly. The
+  replay driver now builds the twin.
+- The `sorcins` ledger entry is real and re-confirmed (19 content-
+  fed twin replays, every one splitting like our port) after an
+  attempted removal failed the campaign — a wave-2 sweep had run
+  the phantom name `sorcin`, matching no lexer, and made the entry
+  look dead. Lesson recorded in the ledger: verify a name against
+  the catalogue before declaring an entry dead.
+- Full verification battery: fmt, clippy `-D warnings`, the release
+  suite in both feature configurations (13 test binaries green
+  each, campaign 0.75 s release / ~4 s debug), and both `no_std`
+  builds (bare and `extended`) compile.
 
 ## [0.9.0] — 2026-12-24
 
