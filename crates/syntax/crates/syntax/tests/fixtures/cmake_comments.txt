@@ -1,0 +1,6 @@
+# simple comment
+set(A 1) # trailing comment
+# multiline \
+continued comment
+#"quoted" inside
+set(B 2)

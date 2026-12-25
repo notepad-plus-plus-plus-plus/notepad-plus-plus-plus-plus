@@ -1,0 +1,24 @@
+# TADS3 test
+#charset "us-ascii"
+
+// line comment
+/* block
+   comment */
+
+silverKey : Key 'small silver key'
+        "A small key glints in the sunlight. "
+;
+
+local i = 0x1F + 42;
+local f = 1.5e-10;
+local g = .75;
+
+if (i is in myList) {
+        i = nil;
+}
+x not in otherList;
+y = a is b;
+
+thing dobj iobj silverKey brassLamp
+item room actor
+myIdentifier ... ;

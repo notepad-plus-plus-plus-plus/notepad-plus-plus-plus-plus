@@ -1,0 +1,8 @@
+-- comment block start
+-- more comment
+SELECT 1;
+/* stream comment
+   continues */
+-- single
+-- pair one
+-- pair two

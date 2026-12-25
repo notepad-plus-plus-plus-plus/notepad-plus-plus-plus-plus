@@ -1,0 +1,3 @@
+\newif\iffoo
+\iffoo bar \fi
+\ifnum 1<2 x\fi

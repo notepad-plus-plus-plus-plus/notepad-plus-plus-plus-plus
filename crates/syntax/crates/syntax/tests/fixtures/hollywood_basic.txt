@@ -1,0 +1,19 @@
+; line comment
+/* block
+comment */
+Function Main()
+  Local x = 10
+  x = x + 1.5
+  x = x + .25
+  y = $FF
+  z = 0x1a2b
+  If x > 1 Then Print("hi")
+EndFunction
+Print("hello")
+pdf.OpenDocument(1)
+cairo.context(x)
+brush.AddColorStopRGB(0, 0, 0)
+#myConstant
+@PREPROCESSOR
+a = b
+circle 1

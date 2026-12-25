@@ -1,0 +1,7 @@
+"a plain comment" self
+"multi
+line comment" 1
+'a string' 'with ''doubled'' quotes'
+'multi
+line string' 2
+weird "# comment in string" after

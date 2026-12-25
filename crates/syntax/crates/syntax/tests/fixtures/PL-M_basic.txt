@@ -1,0 +1,15 @@
+DECLARE X LABEL;
+$DECLARE CONTROL
+/* block
+   comment */
+CALL SUB;
+X = 10;
+IF X <= 10 THEN DO;
+  Y = X => Z;
+END;
+WHILE X > 0 DO
+  X = X - 1;
+END;
+1234;
+DECLARE LITERALLY 'AB''C';
+xyzzy = 12$FF;

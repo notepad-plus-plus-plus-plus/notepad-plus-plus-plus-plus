@@ -1,0 +1,5 @@
+% interface=nl
+\hoofdstuk{Titel}
+\inwerp tekst
+\chapter stays text
+\def{zelfde}

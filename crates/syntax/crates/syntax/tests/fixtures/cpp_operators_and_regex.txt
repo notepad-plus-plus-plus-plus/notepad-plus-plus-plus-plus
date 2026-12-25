@@ -1,0 +1,5 @@
+a + b - c * d / e % f;
+a == b; a != b; a <= b; a >= b;
+if (x) { y(); } else { z(); }
+re.search("pattern[abc]*", text);
+var re = /abc+d/gi;

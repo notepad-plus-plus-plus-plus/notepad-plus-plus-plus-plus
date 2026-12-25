@@ -1,0 +1,16 @@
+for i = 1 to 10
+  x = x + i
+endfor
+if x > 10 do
+  y = 2
+endif
+function one
+  a = 1
+function two
+  b = 2
+@mylabel
+  c = 3
+/* comment block
+   continues here */
+if single line if
+  z = 1

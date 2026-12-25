@@ -1,0 +1,6 @@
+{1}@article{0}{{3}key}
+{2}@unknownentry{0}{{3}another
+{6}% trailing comment{0}
+{1}@string{0}{{4}acm{0}}
+plain text between entries
+{1}@book{0}({3}key2)

@@ -1,0 +1,12 @@
+/**
+ /*
+  nested comment
+  /*
+    /****** Object: Table [dbo].[Issue] ******/
+   */
+  */
+ */
+select 1
+select /* inline */ 2
+-- trailing unterminated /* comment
+select 3

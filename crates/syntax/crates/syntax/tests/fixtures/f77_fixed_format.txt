@@ -1,0 +1,12 @@
+      PROGRAM MAIN
+      INTEGER I
+C This is a fixed-format comment line
+* Another comment line
+      PARAMETER (N=5)
+ 1234 CONTINUE
+      I = 1
+      I = I + 1
+      WRITE(*,*) 'value: ', I
+     +  , 'continued'
+      END
+      extra text past column 72 is ignored

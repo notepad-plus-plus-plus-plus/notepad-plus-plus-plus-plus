@@ -1,0 +1,10 @@
+  map
+foo procedure
+    loop
+      if x = 1
+        break
+      end
+    end
+    window window1
+    end
+  end

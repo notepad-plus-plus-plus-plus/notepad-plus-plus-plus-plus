@@ -1,0 +1,21 @@
+# Apache configuration
+ServerRoot "/etc/apache2"
+Listen 80
+ServerName example.com
+
+<VirtualHost *:80>
+  DocumentRoot /var/www/html
+  ServerAdmin webmaster@example.com
+  ErrorLog "/var/log/error.log"
+</VirtualHost>
+
+# a comment line
+<FilesMatch ".+\.php$">
+  SetHandler application/x-httpd-php
+</FilesMatch>
+.htaccess section
+127.0.0.1 localhost
+192.168.1.10 internal
+MaxKeepAliveRequests 100
+Timeout 300
+value = "unterminated

@@ -1,0 +1,9 @@
+a = "basic"
+b = "esc \t \n \u00e9 \U0001F600 \x41"
+c = 'literal \n no escape'
+d = """multi
+line
+basic"""
+e = '''multi
+line
+literal'''

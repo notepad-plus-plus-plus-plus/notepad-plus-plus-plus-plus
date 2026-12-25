@@ -1,0 +1,11 @@
+' comment
+Dim x As Integer
+x = 42
+If x > 0 Then
+  MsgBox "positive"
+Else
+  MsgBox "negative"
+End If
+For i = 1 To 10
+  s = s & i
+Next

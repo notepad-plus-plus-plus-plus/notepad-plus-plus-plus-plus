@@ -1,0 +1,2 @@
+let s = `count ${value + 1} times`;
+let t = `plain`;

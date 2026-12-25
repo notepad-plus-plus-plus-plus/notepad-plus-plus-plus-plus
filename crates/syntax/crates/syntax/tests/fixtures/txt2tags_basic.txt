@@ -1,0 +1,15 @@
+= Header 1 =
+== Header 2 ==
+=== Header 3 ===
+==== Header 4 ====
+===== Header 5 =====
+====== Header 6 ======
++ Numbered title 1 +
+++ Numbered title 2 ++
+plain text with **bold**, //italic//, __underline__ and --strikeout--
+also ``code`` and |table| cells
+escaped \* not bold
+% a comment line
+%! option line
+%!preproc a preproc line
+%!postproc a postproc line

@@ -1,0 +1,15 @@
+\documentclass{article}
+\begin{document}
+\chapter{One}
+text here
+\section{Sub}
+more text
+% a comment run
+% more comment
+\end{document}
+%%--{{
+\input{something}
+%%}}--
+\[
+display math
+\]

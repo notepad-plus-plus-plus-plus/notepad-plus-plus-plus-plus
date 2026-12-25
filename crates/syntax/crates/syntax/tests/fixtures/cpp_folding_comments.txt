@@ -1,0 +1,8 @@
+/* header
+   comment
+*/
+int a;
+// {
+int b;
+// }
+{ }

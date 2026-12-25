@@ -1,0 +1,9 @@
+<html>
+<%
+Dim x
+x = 1
+%>
+<p><%= name %></p>
+<%-- a server side comment --%>
+<%@ Language=VBScript %>
+</html>

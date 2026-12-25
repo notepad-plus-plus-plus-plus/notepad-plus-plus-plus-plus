@@ -1,0 +1,9 @@
+$a = 42
+$b = 0x1F
+$c = 1.5
+$d = 1e10
+$e = 1kb 2mb 3gb 4tb
+$f = 5l 6y 7s 8n
+$g = $env:PATH
+$h = 1.5.5
+9.x

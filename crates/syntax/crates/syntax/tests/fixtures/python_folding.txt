@@ -1,0 +1,12 @@
+def f():
+    x = 1
+    if x:
+        y = 2
+    return x
+
+class C:
+    def m(self):
+        pass
+
+# comment line
+z = 3

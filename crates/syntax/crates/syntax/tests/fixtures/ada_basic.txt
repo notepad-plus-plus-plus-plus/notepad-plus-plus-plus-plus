@@ -1,0 +1,31 @@
+-- A package body example
+package body Geometry is
+
+   type Point is record
+      X : Float := 0.0;
+      Y : Float := 0.0;
+   end record;
+
+   procedure Move (P : in out Point; Dx, Dy : Float) is
+   begin
+      P.X := P.X + Dx;
+      P.Y := P.Y + Dy;
+   exception
+      when Constraint_Error =>
+         null;
+   end Move;
+
+   function Distance (A, B : Point) return Float is
+   begin
+      return Sqrt ((A.X - B.X) ** 2 + (A.Y - B.Y) ** 2);
+   end Distance;
+
+<<Origin_Check>>
+   declare
+      Origin : constant Point := (0.0, 0.0);
+   begin
+      if Distance (Origin, Origin) > 0.0 then
+         goto Origin_Check;
+      end if;
+   end;
+end Geometry;

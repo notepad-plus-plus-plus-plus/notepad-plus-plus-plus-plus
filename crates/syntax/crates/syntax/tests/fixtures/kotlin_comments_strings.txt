@@ -1,0 +1,8 @@
+// Line comment with "quotes" and /* fake */
+/* outer comment
+   /* nested inner */
+   still outer */
+val mixed = "interp ${items.size} and \"escaped\""
+val sup = "tail \$not a template and $name.tail"
+val open = "dangling quote
+val ch = 'z'

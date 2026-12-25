@@ -1,0 +1,23 @@
+"""
+docstring
+"""
+function f(x)
+    #= block
+    comment =#
+    if x
+        return 1
+    end
+end
+for i in 1:10
+    println(i)
+end
+module M
+struct S
+    x
+end
+end
+let y = 1
+    while y < 3
+        y += 1
+    end
+end

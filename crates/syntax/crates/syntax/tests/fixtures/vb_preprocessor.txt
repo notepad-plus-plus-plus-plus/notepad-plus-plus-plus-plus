@@ -1,0 +1,6 @@
+#If VBA7 Then
+Declare PtrSafe Sub foo Lib "bar"
+#Else
+Declare Sub foo Lib "bar"
+#End If
+'after

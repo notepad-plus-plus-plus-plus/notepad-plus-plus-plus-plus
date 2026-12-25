@@ -1,0 +1,15 @@
+#!/usr/bin/perl
+=head1 TOP
+
+=head2 Sub
+
+=cut
+
+package My::Module;
+
+sub x {
+    1;
+}
+
+package Other;
+1;

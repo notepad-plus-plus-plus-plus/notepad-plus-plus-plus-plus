@@ -1,0 +1,10 @@
+# comment
+## doc comment
+var x = 10
+let s = "string"
+let r = r"raw\string"
+let c = 'A'
+let tri = """triple
+quoted"""
+echo `plus`(1, 2)
+if x == 10: echo true

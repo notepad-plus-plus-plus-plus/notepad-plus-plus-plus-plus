@@ -1,0 +1,7 @@
+AppName="quoted "{inline}" string"
+DefaultDirName={code:DirName|'x'}
+AppVerName={#MySetupName} v1.0
+unterminated "string here
+AppName=trailing {expansion
+[Messages]
+CannotContinue="quoted in messages {noexpansion}"

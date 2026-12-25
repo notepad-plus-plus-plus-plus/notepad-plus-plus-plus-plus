@@ -1,0 +1,12 @@
+before.program:
+    if true then
+        long i
+    endif
+functions:
+function test()
+    for i = 1 to 10
+        | body
+    endfor
+end
+| comment run
+| continues

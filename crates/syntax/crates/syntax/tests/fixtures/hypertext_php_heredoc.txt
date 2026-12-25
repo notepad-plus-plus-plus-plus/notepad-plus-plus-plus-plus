@@ -1,0 +1,9 @@
+<?php
+$s = <<<EOT
+line one $var
+line two
+EOT;
+$t = <<<'RAW'
+literal $no
+RAW;
+?>

@@ -1,0 +1,11 @@
+int1 = +99
+int2 = 42
+int3 = 0
+int4 = -17
+hex1 = 0xDEADBEEF
+oct1 = 0o755
+bin1 = 0b11010110
+flt1 = 1.0
+flt2 = 6.626e-34
+flt3 = 224_617.445_991_228
+sep = 1'000

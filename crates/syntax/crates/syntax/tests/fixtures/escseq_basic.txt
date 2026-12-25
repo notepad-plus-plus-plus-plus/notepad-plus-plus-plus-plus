@@ -1,0 +1,8 @@
+[0m reset
+[1;31m bold red
+text before [42m green back
+[K erase
+[0u unknown
+[unterminated
+plain line without sequences
+two [31m sequences [44m in line

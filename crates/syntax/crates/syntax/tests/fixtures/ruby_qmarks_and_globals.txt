@@ -1,0 +1,16 @@
+q1 = ?a
+q2 = ?\n
+q3 = ?\C-x
+q4 = ?\M-a
+q5 = ?\s
+tern = flag ? one : two
+g1 = $stdout.puts "x"
+g2 = $:
+g3 = $0
+g4 = $-w
+g5 = $_
+iv = @instance
+cv = @@class_var
+syms = [:one, :two, :+, :[], :<=>, :[], :'quoted']
+hash = { key: 'v', :'quoted key' => 2 }
+m(:arg, :+)

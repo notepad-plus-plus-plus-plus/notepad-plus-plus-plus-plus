@@ -1,0 +1,3 @@
+echo $(date)
+echo $(echo nested $var)
+echo $(cmd1 | cmd2 > file)

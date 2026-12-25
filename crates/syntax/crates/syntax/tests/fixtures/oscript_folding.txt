@@ -1,0 +1,29 @@
+// comment
+/* block comment
+   spanning lines */
+function outer(Integer a)
+    if a gt 0
+        for i = 1, 10
+            echo(i)
+        end
+    else
+        while a lt 10
+            a = a + 1
+        end
+    end
+end
+repeat
+    a = a - 1
+until a eq 0
+switch a
+    case 1:
+        break
+end
+#ifdef OUTER
+#ifdef INNER
+#endif
+#endif
+// comment run one
+// comment run two
+// comment run three
+end

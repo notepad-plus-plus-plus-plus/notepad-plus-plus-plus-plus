@@ -1,0 +1,15 @@
+class Point
+  method Distance(other Point) returns Float
+    @off
+    this is inside an off block
+    @on
+    return 1.5
+  end method
+end class
+# hash comment
+until x > 10 do
+  x = x + 1
+end
+s = "quoted \" string" + 'c'
+unterminated = "oops
+123.45 67

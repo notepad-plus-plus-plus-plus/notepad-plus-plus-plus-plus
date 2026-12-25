@@ -1,0 +1,3 @@
+<DIV class=x>Mixed</DIV>
+<div>lower</div>
+<Div>capital</Div>

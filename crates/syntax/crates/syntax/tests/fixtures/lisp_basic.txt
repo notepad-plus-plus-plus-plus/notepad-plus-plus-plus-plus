@@ -1,0 +1,21 @@
+; Lisp demo
+(defun factorial (n)
+  "Compute factorial."
+  (if (<= n 1)
+      1
+      (* n (factorial (- n 1)))))
+
+(setq *special-var* 'hello)
+(setq +other+ (list 1 2.5 -0x10 #x1F #o17 #b1010))
+
+;; numbers and symbols
+(+ 1 2 #\A)                  ; character literal
+#:keyword-symbol 'quoted-sym
+`(back ,quote thing)
+
+#| multi-line
+   comment |# (still code)
+
+(defun bad-id (x)
+  (let ((str "esc\"aped") (ch 'a))
+    (format t "~A" str)))

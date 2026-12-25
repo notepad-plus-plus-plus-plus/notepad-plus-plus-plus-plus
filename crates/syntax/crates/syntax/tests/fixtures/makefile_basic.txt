@@ -1,0 +1,11 @@
+# comment
+CC = gcc
+CFLAGS := -Wall
+TARGET = app
+
+$(TARGET): main.c
+	$(CC) $(CFLAGS) -o $(TARGET) main.c
+
+!special directive
+include other.mk
+.PHONY: clean

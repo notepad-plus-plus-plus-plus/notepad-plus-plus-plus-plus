@@ -1,0 +1,32 @@
+interface User {
+	readonly id: number;
+	name: string;
+	email?: string;
+}
+
+type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+
+enum Color { Red, Green, Blue = 2 }
+
+abstract class Animal<T extends object> {
+	protected name: string;
+	constructor(name: string) {
+		this.name = name;
+	}
+	abstract speak(): string;
+}
+
+class Dog extends Animal<Record<string, never>> {
+	speak(): string {
+		return `Woof`;
+	}
+}
+
+function identity<T>(arg: T): T {
+	return arg;
+}
+
+let value: unknown = identity<string>('hi');
+let cast = value as string;
+const tuple: [number, string] = [1, 'one'];
+export default Dog;

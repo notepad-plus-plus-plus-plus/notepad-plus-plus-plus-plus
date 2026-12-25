@@ -1,0 +1,7 @@
+G4C_GLOBAL first
+command x
+
+G4C_EVENT second
+command y
+G4C_GLOBAL third
+command z

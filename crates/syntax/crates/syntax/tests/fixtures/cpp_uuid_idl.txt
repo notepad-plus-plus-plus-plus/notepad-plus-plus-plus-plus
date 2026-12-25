@@ -1,0 +1,2 @@
+uuid(8a637b0c-2ee6-11d4-8c4f-00c04fde9a26)
+interface Foo { };

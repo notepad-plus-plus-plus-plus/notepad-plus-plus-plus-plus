@@ -1,0 +1,12 @@
+=begin pod
+POD Documentation...
+=end pod
+
+#`{{
+*** This is a multi-line comment ***
+}}
+
+my @array = #`[[ inline comment ]] <f fo foo food>;
+my $var = 42;
+#`{ single bracket }
+say 1; #`{ trailing }

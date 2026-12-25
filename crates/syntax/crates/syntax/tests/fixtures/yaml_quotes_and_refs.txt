@@ -1,0 +1,6 @@
+quoted: "has # not comment"
+single: 'also quoted'
+anchored: &anchor value
+referenced: *anchor
+trailing: value # trailing comment
+key with spaces: v # comment here

@@ -1,0 +1,12 @@
+const a = 'single';
+const b = "double";
+const r = r'raw \n string';
+const rt = r'''raw
+multiline''';
+const t = """triple
+line""";
+const e = 'escapes: \x41\u{1F600}\n';
+const name = 'world';
+const i = 'hello $name and ${name.length} chars';
+const bad = 'unterminated
+const err = 'cost: $ ';

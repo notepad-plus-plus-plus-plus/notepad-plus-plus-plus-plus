@@ -1,0 +1,4 @@
+print "code here";
+__END__
+This is no longer code
+=head1 even pod here

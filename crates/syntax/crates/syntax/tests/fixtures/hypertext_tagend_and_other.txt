@@ -1,0 +1,3 @@
+<img src = 'a.png' width=100/>
+<input type=checkbox checked>
+<a href="/x?y=1&z=2">link</a>

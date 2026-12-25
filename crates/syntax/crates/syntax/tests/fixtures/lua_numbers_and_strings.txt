@@ -1,0 +1,12 @@
+a = 42
+b = 0x1F
+c = 3.14
+d = 1e10
+e = .5
+f = 1E+3
+s1 = "double\
+continued"
+s2 = 'single\z
+   escaped'
+u = "unterminated
+after = 1

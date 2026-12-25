@@ -1,0 +1,7 @@
+char *s = "hello\nworld";
+char c = 'x';
+char e = '\\';
+const char *u = u8"utf8";
+const wchar_t *w = L"wide";
+const char *unterminated = "oops
+int after;

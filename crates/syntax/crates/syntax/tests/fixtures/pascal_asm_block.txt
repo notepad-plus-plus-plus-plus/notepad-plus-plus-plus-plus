@@ -1,0 +1,9 @@
+begin
+  asm
+    mov eax, 1
+    xor ebx, ebx
+    @loop:
+    dec eax
+    jnz @loop
+  end;
+end.

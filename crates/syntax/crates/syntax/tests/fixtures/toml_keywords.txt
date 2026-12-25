@@ -1,0 +1,5 @@
+t = true
+f = false
+i = inf
+n = nan
+notakey = 1

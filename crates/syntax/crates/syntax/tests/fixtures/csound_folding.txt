@@ -1,0 +1,9 @@
+instr 1
+  a1 oscili p4, p5
+endin
+
+instr 2
+  if p4 > 0 then
+    a2 = a1 * 2
+  endif
+endin

@@ -1,0 +1,13 @@
+* a leading comment line
+.title test circuit
+*~ alternative comment
+V1 in 0 DC 5
+R1 in out 1k
+C1 out 0 10u
+.model NMOS nmos level=2
+.include 'other.cir'
+x = 1.5e-3 + 2.7E+2
+y = 3..5
+tran 1n 100n
+print v(out)
+foo@bar param:$value

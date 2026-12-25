@@ -1,0 +1,18 @@
+# translator comment
+#. programmer comment
+#: src/main.c:42
+#, fuzzy
+msgid ""
+msgstr ""
+
+msgctxt "context"
+msgid "Hello, world!"
+msgstr "Bonjour le monde !"
+
+msgid "one file"
+msgid_plural "%d files"
+msgstr[0] "un fichier"
+msgstr[1] "%d fichiers"
+
+msgid "broken
+orphan "text"

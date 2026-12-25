@@ -1,0 +1,13 @@
+G4C_GLOBAL myglobal
+G4C_EVENT 'myevent'
+command open 'file.txt' ; command quit
+attribute_name = 42
+button 'Click me'
+window 100 200
+unknownword here
+// line comment
+/* block
+   comment */
+var = 'single' + "double" & 5
+escaped \\n text
+cmd1 ; cmd2 ; cmd3

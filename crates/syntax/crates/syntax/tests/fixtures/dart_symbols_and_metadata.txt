@@ -1,0 +1,14 @@
+@override
+Widget build(BuildContext context) {
+  return Container();
+}
+
+@Deprecated('use new')
+void old() {}
+
+const s = #symbol;
+const op = #+;
+final m = {'a': 1, 'b': 2};
+f({int? x}) => x;
+#!/usr/bin/env dart
+main() {}

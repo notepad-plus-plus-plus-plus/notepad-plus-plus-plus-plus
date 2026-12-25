@@ -1,0 +1,14 @@
+a = "double"
+b = 'single'
+c = """triple
+still triple
+"""
+d = '''triple single
+'''
+e = 'unterminated
+next line default
+f = "with \"escaped\" quotes"
+g = "and \'single\' escapes"
+h = 1 ` after space is comment
+i = 2`` persistent comment
+j = ` plain comment

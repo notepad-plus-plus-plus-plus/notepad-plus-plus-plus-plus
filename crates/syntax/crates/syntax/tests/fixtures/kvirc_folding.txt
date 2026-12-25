@@ -1,0 +1,11 @@
+if (%x) {
+    echo a
+    if (%y) {
+        echo b
+    }
+    /* comment with { and } braces */
+    echo c
+}
+while (1) {
+    echo d
+}

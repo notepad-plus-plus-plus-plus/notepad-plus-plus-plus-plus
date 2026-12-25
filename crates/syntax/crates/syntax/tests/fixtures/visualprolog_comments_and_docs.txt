@@ -1,0 +1,9 @@
+% @short this is the short description
+% @detail and the details here
+% @unknown is not a doc keyword
+% plain line comment
+
+/* block comment
+   with nesting /* inner */ still going
+*/
+% after the block

@@ -1,0 +1,5 @@
+#pragma begindump
+this is disabled C code
+still disabled
+#pragma enddump
+local x := 1

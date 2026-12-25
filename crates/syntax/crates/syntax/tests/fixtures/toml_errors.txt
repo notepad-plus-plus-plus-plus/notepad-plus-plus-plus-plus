@@ -1,0 +1,5 @@
+key = value
+*bad = line
+garbage line
+# still a comment
+ok = 2

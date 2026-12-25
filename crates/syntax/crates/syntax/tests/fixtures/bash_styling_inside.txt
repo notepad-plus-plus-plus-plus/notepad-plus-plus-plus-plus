@@ -1,0 +1,6 @@
+echo "inner `cmd` and ${var}"
+echo `echo "quoted"`
+echo ${x:-"default"}
+cat <<EOF
+heredoc `cmd` ${var}
+EOF

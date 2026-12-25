@@ -1,0 +1,11 @@
+Escapes: \*s \*(xy \*[long name] \$1 \$(xy) \V[env] \n(xx \n+1 \n-1 \R'units'
+Fonts: \fR \f(BI \f[C] and colours \m[red] \M[bg]
+Sizes: \s12 \s+3 \s-2 \s'40' \s(+12 and \sz
+Glyphs: \a \e \(bs \[aa] \C'xx' \N'45'
+Draw: \D'l 1i 2i' \v'0.5m' \h'1m' \L'3i' and overstrike \o'abc'
+Misc: \H'44' \S'20' \w'wide' \x'0.5m' \X'ps: x' \Y[macro] \Z'still' \b'xyz'
+Tests: \A'name' \B'expr' and suppressions \O0 \O2
+Blocks: \{ nested \} inline
+Transparent: \?embedded text\? continues
+Comment midline \" rest is comment
+Final line \# swallow comment

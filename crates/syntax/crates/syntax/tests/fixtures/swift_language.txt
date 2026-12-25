@@ -1,0 +1,16 @@
+#!/usr/bin/env swift
+import Foundation
+
+@available(iOS 15, *)
+struct Gallery {
+    private var items: [String] = []
+    static let limit = 1_000
+
+    func count() -> Int {
+        let hex = 0xFF
+        let exp = 1.5e-3
+        return items.count + limit + hex + exp
+    }
+
+    var ratio = 0.75
+}

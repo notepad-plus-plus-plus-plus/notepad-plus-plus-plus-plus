@@ -1,0 +1,13 @@
+\documentclass{article}
+\begin{document}
+Hello \em world, math $x^2$ and \frac{1}{2}.
+\section{One}\label{sec:one}
+% a comment line stays here
+text [optional] (#1) <ang> "quoted"
+\newif\iffoo
+\iffoo bar \fi
+\ifnum 1<2 x\fi
+\unknowncmd falls back
+\, \: \; \% special tokens
+\^^^L caret notation
+\end{document}

@@ -1,0 +1,12 @@
+bt <- `backtick name`
+bt2 <- `with \. escape`
+s1 <- "double quoted with \n escape"
+s2 <- 'single quoted \' too'
+s3 <- "multiline
+continues here"
+n1 <- "unterminated...
+after <- 1
+e1 <- "a\tb\u00e9c"
+e2 <- "x\101y\U0001F600z"
+e3 <- "brace \u{1F600} end"
+e4 <- "eof escape \"

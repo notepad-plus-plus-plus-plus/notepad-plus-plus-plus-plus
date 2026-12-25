@@ -1,0 +1,13 @@
+Literate text in bird style.
+Blank lines stay comments too.
+
+> module Main where
+> main = do
+>     putStrLn "hello"
+
+Prose with a > not at column zero.
+
+> x :: Int
+> x = 42
+
+The end.

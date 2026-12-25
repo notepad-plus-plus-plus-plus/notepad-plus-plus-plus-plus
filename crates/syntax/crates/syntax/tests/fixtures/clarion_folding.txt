@@ -1,0 +1,10 @@
+  MAP
+Foo PROCEDURE
+    LOOP
+      IF x = 1
+        BREAK
+      END
+    END
+    WINDOW WINDOW1
+    END
+  END

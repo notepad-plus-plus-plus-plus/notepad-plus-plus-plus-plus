@@ -1,0 +1,12 @@
++ LOT 12345
+| Device  ABC-123
+: Set limits
+test1 PASSED 0.5ms
+test2 PASSED 1.0ms
+test3 FAILED 3.0ms
+* measurement abort
+- Section break
+    indented pass line
+final status PASSED
+ABORTED
+

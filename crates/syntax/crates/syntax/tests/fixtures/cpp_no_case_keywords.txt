@@ -1,0 +1,2 @@
+int Foo() { RETURN 1; }
+RETURN 2;

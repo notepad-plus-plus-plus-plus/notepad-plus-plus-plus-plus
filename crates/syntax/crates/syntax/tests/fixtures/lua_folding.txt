@@ -1,0 +1,11 @@
+function f(x)
+  if x then
+    do
+      return 1
+    end
+  end
+end
+
+while true do
+  break
+end

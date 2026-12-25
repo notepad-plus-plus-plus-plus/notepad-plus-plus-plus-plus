@@ -1,0 +1,13 @@
+program myprog
+  if x {
+    quietly {
+      gen a = 1
+    }
+  }
+  else {
+    gen b = 2
+  }
+  while x {
+    drop y
+  }
+end

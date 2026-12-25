@@ -1,0 +1,20 @@
+@echo off
+rem this is a comment line
+:: fake label comment
+:start
+echo Need an argument
+set file=%1
+iff %file then
+  grep "local" %file
+else
+  echo No file !file!.
+endiff
+Q: 
+C:\ngoto :end
+echo.
+echo:hello
+path=c:\bin
+E:\dir
+echo done
+:end
+ENDLOCAL

@@ -1,0 +1,6 @@
+echo "double quoted $var"
+echo 'single quoted $var'
+echo $'c-string \n'
+echo $"locale string"
+echo "nested `backtick` inside"
+echo "unterminated

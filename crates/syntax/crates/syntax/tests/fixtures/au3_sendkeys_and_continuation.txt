@@ -1,0 +1,15 @@
+Send("{TAB}{DOWN 3}{UP}{f5}")
+Local $x = 1 + _
+    2 + _
+    3
+Send("raw { brace")
+Switch $x
+Case 1
+    ContinueCase
+Case 2
+    ExitLoop
+EndSwitch
+Select
+Case $x = 1
+    $x += 1
+EndSelect

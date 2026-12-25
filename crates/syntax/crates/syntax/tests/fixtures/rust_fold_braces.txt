@@ -1,0 +1,11 @@
+fn main() {
+    if x {
+        a();
+    } else {
+        b();
+    }
+}
+// {
+// }
+/* block
+   comment */

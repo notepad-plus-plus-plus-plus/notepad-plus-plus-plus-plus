@@ -1,0 +1,9 @@
+<html>
+<%page args="x"/>
+% if x:
+<p>${x}</p>
+% endif
+<%block>
+  body
+</%block>
+</html>

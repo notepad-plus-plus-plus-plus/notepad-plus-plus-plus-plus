@@ -1,0 +1,8 @@
++ header line
+test1 PASSED
+test2 PASSED
+test3 FAILED
+test4 PASSED
+- break
+test5 PASSED
+lot PASSED

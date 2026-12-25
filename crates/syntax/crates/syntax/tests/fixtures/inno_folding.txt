@@ -1,0 +1,10 @@
+[Setup]
+AppName=A
+
+[Files]
+Source: a; DestDir: b
+
+[Icons]
+Name: x
+[Run]
+Filename: y

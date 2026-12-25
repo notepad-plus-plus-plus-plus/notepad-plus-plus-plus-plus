@@ -1,0 +1,23 @@
+silverKey : Key 'small silver key' 'small silver key'
+        "A small key glints in the sunlight. "
+;
+
+box : Container {
+        'cardboard box'
+        "It is a box. "
+        lid : Lid {
+                'the lid'
+                "Covers the box. "
+        }
+}
+
+/* A comment
+   spanning lines. */
+
+room : Room 'Start Room'
+        "You are standing in a room. "
+;
+
+after : object
+    value = 42
+;

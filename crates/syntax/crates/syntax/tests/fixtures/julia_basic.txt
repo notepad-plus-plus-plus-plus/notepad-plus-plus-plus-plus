@@ -1,0 +1,20 @@
+# a comment
+const bar = '\n'
+x = 1
+y = 0x1f
+z = 0b1010
+w = 0o777
+n = 1.0e10
+m = 3.14
+d = .5
+sep = 1_000_000
+s = "string"
+t = "with \"escape\" and \\$dollar"
+function test_fun(a::Int, b::T) where T <: Number
+    println(a)
+    println("foo $(bar)")
+end
+r = a[begin:end]
+for i in 1:10
+    println(i)
+end

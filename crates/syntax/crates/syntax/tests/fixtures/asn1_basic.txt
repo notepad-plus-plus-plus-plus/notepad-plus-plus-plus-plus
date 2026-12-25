@@ -1,0 +1,20 @@
+Module-Example DEFINITIONS ::= BEGIN
+
+-- a line comment
+
+my-oid OBJECT IDENTIFIER ::= { iso org dod 1 2 840 113553 }
+
+MyType ::= SEQUENCE {
+    fieldOne INTEGER,
+    fieldTwo "a string value",
+    fieldThree BOOLEAN
+}
+
+myTrap TRAP-TYPE ::= 12
+
+another-trap TRAP-TYPE ::= 45
+
+a-number ::= 42
+plainidentifier
+123 456
+END

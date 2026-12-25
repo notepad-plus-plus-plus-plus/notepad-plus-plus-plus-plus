@@ -1,0 +1,11 @@
+  total = a + &
+       b + &
+       c
+  call foo &
+      ! note after continuation
+      (arg)
+  x = 1 &
+     & + 2
+#include 'header.inc'
+100 continue
+  write(*,*) 42_label

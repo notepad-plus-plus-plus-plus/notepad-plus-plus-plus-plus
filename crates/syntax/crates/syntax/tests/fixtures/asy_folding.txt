@@ -1,0 +1,14 @@
+void f()
+{
+  draw((0,0)--(1,1));
+  draw((0,1)--(1,0));
+  pair q = (2,2);
+  label("x", q);
+  /* comment
+     block */
+  while (x) {
+    real y;
+  }
+}
+draw((5,5));
+label("z", (6,6));

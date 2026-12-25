@@ -1,0 +1,6 @@
+#region part
+int a;
+#endregion
+#if 1
+int b;
+#endif

@@ -1,0 +1,10 @@
+var bin = 0b1010
+var oct = 0o712
+var keep = 0x1F
+
+var joined = "spans
+newline still string"
+
+foo.open
+var open = 1
+print(sqrt(4))

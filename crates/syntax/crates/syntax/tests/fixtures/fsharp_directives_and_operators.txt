@@ -1,0 +1,13 @@
+#light
+#line 10 "file.fs"
+#if DEBUG
+let dbg = true
+#endif
+#! /usr/bin/env fsx
+[<EntryPoint>]
+let main _ = 0
+let q = <@ x + 1 @>
+let ``quoted ident`` = 1
+let unit1 = ()
+let list1 = []
+let obj1 = System.String('c', 3)

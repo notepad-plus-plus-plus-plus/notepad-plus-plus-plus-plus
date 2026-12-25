@@ -1,0 +1,6 @@
+!if ${FLAG}
+  DetailPrint "x"
+!endif
+Section "S"
+  DetailPrint "y"
+SectionEnd

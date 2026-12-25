@@ -1,0 +1,7 @@
+/*!40101 SET @saved_cs_client = @@character_set_client */;
+/*!40103 SET TIME_ZONE='+00:00' */;
+SELECT /* normal comment */ 1;
+/*!50705 select hidden from inside */;
+SELECT 1 /* trailing hidden
+still hidden! */;
+/*!40101 SET character_set_client = utf8 */;

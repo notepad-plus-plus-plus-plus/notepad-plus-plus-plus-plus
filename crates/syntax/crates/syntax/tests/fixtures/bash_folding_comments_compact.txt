@@ -1,0 +1,10 @@
+# comment block start
+# more comments
+# and more
+if true; then
+  echo x
+fi
+main() {
+  echo {
+  echo }
+}

@@ -1,0 +1,17 @@
+my $code = 1;
+
+=head1 NAME
+
+Sample - a sample module
+
+=head2 Details
+
+    verbatim paragraph
+        indented more
+
+Regular POD text
+spans lines
+
+=cut
+
+my $after = 2;

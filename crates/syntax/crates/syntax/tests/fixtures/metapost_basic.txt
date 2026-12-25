@@ -1,0 +1,10 @@
+% a metapost figure
+beginfig(1);
+  z0 = (0,0);
+  draw z0--(30,40)..(60,0) withpen pensquare scaled 2;
+  label(btex $E=mc^2$ etex, (0,10));
+  verbatimtex \begin{document} etex;
+  path p; p := fullcircle scaled 20;
+endfig;
+end.
+% trailing comment

@@ -1,0 +1,3 @@
+string p = @"C:\path\to";
+string q = @"with ""quotes""";
+string r = "normal";

@@ -1,0 +1,19 @@
+/* block comment */
+// line comment
+* asterisk comment ending with semicolon;
+data work.mydata;
+  set other;
+  x = 1.5e3 + 0xff;
+  length name $ 20;
+  label x = "a label";
+  if x > 2 then y = abs(x);
+  else y = -1;
+run;
+%macro mymac(a, b);
+  %if &a > 0 %then %do;
+    %let z = %eval(&a + 1);
+  %end;
+%mend mymac;
+%mymac(2, 3);
+data _null_;
+  z = "unterminated

@@ -1,0 +1,16 @@
+.assembly hello {}
+.class public Program extends [mscorlib]System.Object
+{
+  .method static void Main() cil managed
+  {
+    .entrypoint
+    ldstr "Hello, World"  // line comment
+    call void [mscorlib]System.Console::WriteLine(string)
+    /* block
+       comment */
+    ret
+  } // end of method
+}
+target:
+ldarg.0
+next: br target

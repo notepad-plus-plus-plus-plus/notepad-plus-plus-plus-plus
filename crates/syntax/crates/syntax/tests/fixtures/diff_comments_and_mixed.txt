@@ -1,0 +1,13 @@
+Only in new_dir: file.txt
+Binary files old/a.png and new/a.png differ
+1,2c1,2
+< old line
+---
+> new line
+
+random comment text
++- mixed patch marker
+-+ removed patch add
+-- removed patch delete
+++ patch add
++- patch delete

@@ -1,0 +1,14 @@
+// A comment
+/// A doc comment
+class Greeter {
+  final String name;
+  Greeter(this.name);
+  greet() => 'Hello, world!';
+}
+
+void main() {
+  var count = 42;
+  double ratio = 3.14;
+  int hex = 0x1F;
+  print("count: ${count + 1}");
+}

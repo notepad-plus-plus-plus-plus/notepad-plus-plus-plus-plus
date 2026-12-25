@@ -1,0 +1,12 @@
+proc main() =
+  var x = 1
+  if x:
+    echo "yes"
+  else:
+    echo "no"
+
+#[ block
+comment ]#
+
+while true:
+  echo "loop"

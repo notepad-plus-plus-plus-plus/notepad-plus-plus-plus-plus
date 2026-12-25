@@ -1,0 +1,6 @@
+  comment |
+  with a custom delimiter |
+  |
+  mov ebx, 2
+  comment ~ not a directive now
+  ~

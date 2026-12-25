@@ -1,0 +1,30 @@
+section .text
+global _start
+
+_start:
+    mov eax, 42
+    add ebx, ecx
+    fadd st0
+    movq mm0, [esi+4]
+    ; line comment
+    mov eax, 0ffh ; trailing comment
+    db 'c', 10, 13
+    dw 100b, 777o, 0DEADh
+    dd 1.5e10
+    .386
+    .data
+msg db "a \"quoted\" string", 0
+    times 4 db 'x'
+    xor eax, eax
+    cmp eax, ?
+    @label: jmp @b
+    paddd mm0, mm1
+    addpd xmm0, xmm1
+    mov eax, dword ptr [bx]
+    push near
+    call far16 pascal
+    lea rdi, [rel msg]
+    ret
+    unterminated: db "oops
+    mchar db 'z
+    bq db `backquoted`

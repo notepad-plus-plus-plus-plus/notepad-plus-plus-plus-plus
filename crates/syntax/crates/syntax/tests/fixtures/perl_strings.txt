@@ -1,0 +1,8 @@
+my $a = "simple";
+my $b = "inter $x and ${y} plus @{[1]} done";
+my $c = 'single \\';
+my $d = `back \\` tick`;
+my $e = "tab\tnewline\n";
+my $f = "unterminated
+my $g = "escaped \" quote";
+print "$1 $_ $#argv\n";

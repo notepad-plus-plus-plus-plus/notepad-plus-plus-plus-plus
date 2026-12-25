@@ -1,0 +1,6 @@
+::top::
+do return end
+:: done ::
+goto skip
+print("dead")
+::skip::

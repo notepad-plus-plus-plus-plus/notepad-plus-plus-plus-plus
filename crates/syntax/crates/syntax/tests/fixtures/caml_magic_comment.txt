@@ -1,0 +1,6 @@
+(* normal comment *)
+(* @rc
+   read-only magic comment
+*)
+let x = 1
+(*@rc*)

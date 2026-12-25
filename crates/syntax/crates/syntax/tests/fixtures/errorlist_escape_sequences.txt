@@ -1,0 +1,16 @@
+Escape Sequence 23
+[K
+Escape Sequence Unknown 24
+[1n
+Escape Sequence Colour 40
+Colour 0 is 40
+[32m
+Colour 32 (Green)[0m
+[1;32m
+Colour 32 (Green) + Bold[0m
+[92m
+Colour 92 (Bright Green)[0m
+[1;36m
+Colour 36 (Cyan) + Bold[0m
+Check short reset after colour
+41[0m

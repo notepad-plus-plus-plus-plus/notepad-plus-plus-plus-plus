@@ -1,0 +1,13 @@
+cat <<EOF
+text $var here
+EOF
+cat <<-INDENT
+	indented
+	INDENT
+cat <<'QUOTED'
+no $expansion here
+QUOTED
+cat <<"DQ"
+"quoted delim"
+DQ
+cat <<< string

@@ -1,0 +1,31 @@
+<'
+struct packet {
+    %field : uint;
+    keep soft field == 5;
+};
+
+unit monitor {
+    event my_event;
+    my_method() @clk is {
+        $1 = 5;
+        $20abc;
+        if field > 3 {
+            emit my_event;
+        } else {
+            out("string \" esc")
+        };
+    };
+};
+extend monitor {
+    on my_event {
+        var x : int;
+        x = $2 + 10;
+        signal_name is only;
+        HDL_PATH = <'top.clk'>;
+    };
+};
+'>
+// line comment
+//{ fold comment marker
+--!
+--!

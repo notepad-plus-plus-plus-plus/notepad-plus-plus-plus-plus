@@ -1,0 +1,12 @@
+INT Main() {
+	RETURN 0;
+}
+
+Class Foo {
+PUBLIC:
+	INT Value;
+};
+
+VOID f() {
+	IF (x) { y(); } ELSE { z(); }
+}

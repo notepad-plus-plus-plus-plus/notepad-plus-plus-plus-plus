@@ -1,0 +1,5 @@
+ScintillaGTKAccessible.cxx:153:13: warning: Deprecated pre-processor symbol
+test.c:42: undefined reference to `foo'
+src/lex.cpp:9: error: expected ';' before '}' token
+D:\proj\main.c(7): warning C4996: 'strcpy'
+not a gcc line at all

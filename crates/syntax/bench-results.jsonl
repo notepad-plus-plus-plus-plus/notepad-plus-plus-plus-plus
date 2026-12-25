@@ -1,0 +1,17 @@
+{"case":"bash/199Numbers.bsh","lexer":"bash","bytes":2635,"lex_ns":27377.3,"lex_mbps":91.8,"fold_ns":14447.5,"fold_mbps":173.9,"relex_window_ns":1951.1,"relex_share_pct":7.13}
+{"case":"cpp/AllStyles.cxx","lexer":"cpp","bytes":2072,"lex_ns":36130.7,"lex_mbps":54.7,"fold_ns":13798.6,"fold_mbps":143.2,"relex_window_ns":1325.2,"relex_share_pct":3.67}
+{"case":"errorlist/AllStyles.err","lexer":"errorlist","bytes":2970,"lex_ns":19936.8,"lex_mbps":142.1,"fold_ns":null,"fold_mbps":null,"relex_window_ns":528.8,"relex_share_pct":2.65}
+{"case":"fortran/test_fortran_folding.f90","lexer":"fortran","bytes":805,"lex_ns":12952.0,"lex_mbps":59.3,"fold_ns":11233.1,"fold_mbps":68.3,"relex_window_ns":2384.9,"relex_share_pct":18.41}
+{"case":"hypertext/mako.html","lexer":"hypertext","bytes":2486,"lex_ns":58617.0,"lex_mbps":40.4,"fold_ns":null,"fold_mbps":null,"relex_window_ns":2961.6,"relex_share_pct":5.05}
+{"case":"markdown/AllStyles.md","lexer":"markdown","bytes":514,"lex_ns":6181.0,"lex_mbps":79.3,"fold_ns":null,"fold_mbps":null,"relex_window_ns":1053.8,"relex_share_pct":17.05}
+{"case":"perl/perl-test-sub-prototypes.pl","lexer":"perl","bytes":8865,"lex_ns":118362.5,"lex_mbps":71.4,"fold_ns":70723.0,"fold_mbps":119.5,"relex_window_ns":2832.9,"relex_share_pct":2.39}
+{"case":"python/AllStyles.py","lexer":"python","bytes":692,"lex_ns":9369.1,"lex_mbps":70.4,"fold_ns":1632.6,"fold_mbps":404.2,"relex_window_ns":858.7,"relex_share_pct":9.17}
+{"case":"raku/x.p6","lexer":"raku","bytes":1072,"lex_ns":34353.9,"lex_mbps":29.8,"fold_ns":6945.2,"fold_mbps":147.2,"relex_window_ns":2818.3,"relex_share_pct":8.20}
+{"case":"rust/Issue268.rs","lexer":"rust","bytes":777,"lex_ns":8010.2,"lex_mbps":92.5,"fold_ns":5314.2,"fold_mbps":139.4,"relex_window_ns":1387.7,"relex_share_pct":17.32}
+{"case":"sql/AllStyles.sql","lexer":"sql","bytes":701,"lex_ns":6232.5,"lex_mbps":107.3,"fold_ns":5236.9,"fold_mbps":127.7,"relex_window_ns":849.4,"relex_share_pct":13.63}
+{"case":"vb/AllStyles.vb","lexer":"vb","bytes":533,"lex_ns":4627.8,"lex_mbps":109.8,"fold_ns":2207.2,"fold_mbps":230.3,"relex_window_ns":480.3,"relex_share_pct":10.38}
+{"case":"yaml/x.yaml","lexer":"yaml","bytes":227,"lex_ns":1329.8,"lex_mbps":162.8,"fold_ns":600.3,"fold_mbps":360.6,"relex_window_ns":386.0,"relex_share_pct":29.03}
+{"case":"bash/199Numbers.bsh@1m","lexer":"bash","bytes":1048730,"lex_ns":10863123.0,"lex_mbps":92.1,"fold_ns":5702713.0,"fold_mbps":175.4,"relex_window_ns":956.7,"relex_share_pct":0.01}
+{"case":"cpp/AllStyles.cxx@1m","lexer":"cpp","bytes":1050504,"lex_ns":16580984.0,"lex_mbps":60.4,"fold_ns":6586673.0,"fold_mbps":152.1,"relex_window_ns":64361.7,"relex_share_pct":0.39}
+{"case":"hypertext/mako.html@1m","lexer":"hypertext","bytes":1049092,"lex_ns":26959944.0,"lex_mbps":37.1,"fold_ns":null,"fold_mbps":null,"relex_window_ns":2437.4,"relex_share_pct":0.01}
+{"case":"python/AllStyles.py@1m","lexer":"python","bytes":1049072,"lex_ns":20041807.0,"lex_mbps":49.9,"fold_ns":2349883.0,"fold_mbps":425.8,"relex_window_ns":1320.8,"relex_share_pct":0.01}

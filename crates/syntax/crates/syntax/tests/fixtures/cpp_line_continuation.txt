@@ -1,0 +1,7 @@
+#define LONG \
+    multi \
+    line
+int a;
+const char *s = "cont
+inued";
+int c;

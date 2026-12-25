@@ -1,0 +1,16 @@
+one = '''single-line triple'''
+doc = """first $name
+continued ${count + 1} with ''' foreign
+tail after the foreign triple
+""" + 'z'
+nested = """outer ${"""inner"""} tail
+still outer content
+""" + done
+esc = """a\"""b
+c content
+"""
+bare = """
+bare opener at line start
+"""
+dangling = """unterminated
+still inside

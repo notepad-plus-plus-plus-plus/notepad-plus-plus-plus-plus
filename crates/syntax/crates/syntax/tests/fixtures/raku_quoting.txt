@@ -1,0 +1,23 @@
+my $a = q[This back\slash stays];
+my $b = q[This back\\slash stays];
+my $c = Q:q!Just a literal "\n" here!;
+my $d = qw/a b c/;
+my $e = <f fo foo food>;
+my $rx = rx/^\d+ $/;
+if "abc" ~~ m:g/ b / { say "found" }
+my $s2 = s/a/b/;
+my $t = tr/a..y/A..Y/;
+regex R { \d+ }
+token TOP { <R> }
+rule calc { <num>+ }
+say qq:to/END/;
+A multi-line
+string with interpolated vars: $i, $r
+END
+sub function {
+	return q:to/EOD/;
+Here is
+some multi-line
+string
+EOD
+}

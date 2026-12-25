@@ -1,0 +1,17 @@
+implement main
+
+#include "vipincludes.pack"
+#unknowndirective
+
+constants
+    version = "1.0".
+
+clauses
+    run() :-
+        stdio::write("Hello\n"),
+        X = 42,
+        Y = 0x1F,
+        Z = _Anon,
+        try catchSomething() catch _ do fail end try.
+
+end implement main

@@ -1,0 +1,25 @@
+extends Node2D
+class_name Player
+
+# line comment
+## block comment
+var score = 42
+var ratio = 3.14
+var hex = 0x1F
+var bin = 0b1010
+var oct = 0o712
+var exp = 1e-5
+
+class Inner:
+	pass
+
+func _ready():
+	print("hello")
+	name = 'world'
+	var long_text = """triple double"""
+	var raw = '''triple'''
+	var bad = "unclosed
+	score += 1
+
+@onready var sprite = $Sprite/Body
+%UniqueNode.visible = true

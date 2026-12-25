@@ -1,0 +1,17 @@
+   A : constant Integer := 16#1F_E0#;
+   B : constant Float := 2.5E+10;
+   C : constant Float := 1_000.5e-2;
+   D : constant Integer := 10;
+   E : constant Float := 2#1010.11#E4;
+   F : constant Integer := 1_2_3;
+   G : constant Float := 1..2;
+   H : constant Float := 1..0.5;
+   I : constant Integer := 16#FF#;
+   J : constant Integer := 2#1_0#;
+   K : Character := 'x';
+   L : Character := 'a' & 'b';
+   M : String := "Hello, Ada!";
+   N : String := "unterminated...
+   O : String := "esc"aped";
+   Attr : Integer := P'Length;
+   T : Character := ' ';

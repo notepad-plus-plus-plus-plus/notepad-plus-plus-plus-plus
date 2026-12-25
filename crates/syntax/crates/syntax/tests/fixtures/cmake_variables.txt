@@ -1,0 +1,7 @@
+set(${VAR_NAME} 1)
+set(${X})
+$CACHE{VAR}
+set(x $ENV{PATH})
+set(y ${LONG_VARIABLE_NAME_THAT_EXISTS})
+plain_word
+a.b.c

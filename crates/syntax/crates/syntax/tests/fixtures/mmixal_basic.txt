@@ -1,0 +1,12 @@
+ @include file.mms
+ LOC  #100
+label ADDU  $1,$2,$3
+      2ADDU $4,$5,rG
+      SET    $5,Text_Segment
+unknown_op $6,$7
+      JMP    @F
+      SL     $8,#FF
+      STR    "text",'A'
+      st     $9
+commented line with ; symbols
+      %char

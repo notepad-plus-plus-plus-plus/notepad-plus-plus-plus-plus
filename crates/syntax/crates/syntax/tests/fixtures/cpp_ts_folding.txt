@@ -1,0 +1,16 @@
+interface Config {
+	retries: number;
+	headers: Record<string, string>;
+}
+
+function load(cfg: Config): void {
+	if (cfg.retries > 0) {
+		for (let i = 0; i < cfg.retries; i++) {
+			retry(i);
+		}
+	} else {
+		fail();
+	}
+}
+// TODO: cache results
+let done = false;

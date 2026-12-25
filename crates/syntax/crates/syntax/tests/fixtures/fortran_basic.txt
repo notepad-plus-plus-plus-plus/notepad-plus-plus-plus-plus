@@ -1,0 +1,28 @@
+program demo
+  implicit none
+  integer :: i, n = 10
+  real(kind=8) :: pi = 3.14159d0
+  doubleprecision :: big = 1.0E+3
+  complex :: z = (1.0, 2.0)
+  character(len=16) :: s
+  n = z'1AF8'
+  i = b'0101'
+  i = o'777'
+  if (i .eq. 5 .and. n .gt. 1) then
+     write(*,*) 'it''s here'
+  else if (i .ne. 0) then
+     s = "double quoted" str
+  end if
+  print *, 'unterminated
+  print *, "also unterminated
+  ! a full line comment
+  x = 1 ! trailing comment
+  !dec$ some directive
+  a = b .le. c .or. d
+  call sub(a, b)
+contains
+  subroutine sub(a, b)
+    integer, intent(in) :: a
+    abs(-1)
+  end subroutine sub
+end program demo

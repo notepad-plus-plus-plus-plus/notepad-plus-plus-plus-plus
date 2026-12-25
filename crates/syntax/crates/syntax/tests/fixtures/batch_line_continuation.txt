@@ -1,0 +1,6 @@
+set LONG=value1 ^
+value2 ^
+value3
+echo one ^
+two
+echo regular line

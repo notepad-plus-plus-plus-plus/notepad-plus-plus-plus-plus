@@ -1,0 +1,8 @@
+a = 1
+/* block
+comment */
+if a then
+{
+  b = 2
+}
+end

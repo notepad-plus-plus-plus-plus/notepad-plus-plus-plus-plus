@@ -1,0 +1,13 @@
+#!/bin/bash
+# comment
+if [ -f file ]; then
+  echo hello
+fi
+for i in 1 2 3; do
+  echo $i
+done
+while true; do break; done
+case $x in
+  a) echo a ;;
+  *) echo other ;;
+esac

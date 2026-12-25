@@ -1,0 +1,139 @@
+a68k	
+abaqus	
+ada	
+apdl	
+as	lexer.asm.comment.delimiter	fold	fold.asm.syntax.based	fold.asm.comment.multiline	fold.asm.comment.explicit	fold.asm.explicit.start	fold.asm.explicit.end	fold.asm.explicit.anywhere	fold.compact	lexer.as.comment.character
+asciidoc	
+asm	lexer.asm.comment.delimiter	fold	fold.asm.syntax.based	fold.asm.comment.multiline	fold.asm.comment.explicit	fold.asm.explicit.start	fold.asm.explicit.end	fold.asm.explicit.anywhere	fold.compact	lexer.as.comment.character
+asn1	
+asy	
+au3	
+ave	
+avs	
+baan	fold	fold.comment	fold.preprocessor	fold.compact	fold.baan.syntax.based	fold.baan.keywords.based	fold.baan.sections	fold.baan.inner.level	lexer.baan.styling.within.preprocessor
+bash	fold	fold.comment	fold.compact	lexer.bash.styling.inside.string	lexer.bash.styling.inside.backticks	lexer.bash.styling.inside.parameter	lexer.bash.styling.inside.heredoc	lexer.bash.command.substitution	lexer.bash.nested.backticks	lexer.bash.special.parameter
+batch	
+bib	
+blitzbasic	fold	fold.basic.syntax.based	fold.basic.comment.explicit	fold.basic.explicit.start	fold.basic.explicit.end	fold.basic.explicit.anywhere	fold.compact
+bullant	
+caml	
+cil	fold	fold.comment	fold.cil.comment.multiline	fold.compact
+clarion	
+clarionnocase	
+cmake	
+COBOL	
+coffeescript	
+conf	
+cpp	styling.within.preprocessor	lexer.cpp.allow.dollars	lexer.cpp.allow.hashes	lexer.cpp.enable.preprocessor	lexer.cpp.track.preprocessor	lexer.cpp.update.preprocessor	lexer.cpp.verbatim.strings.allow.escapes	lexer.cpp.triplequoted.strings	lexer.cpp.hashquoted.strings	lexer.cpp.backquoted.strings	lexer.cpp.escape.sequence	lexer.cpp.continuation.only.in.strings	lexer.cpp.digit.separator	fold	fold.cpp.syntax.based	fold.comment	fold.cpp.comment.multiline	fold.cpp.comment.explicit	fold.cpp.explicit.start	fold.cpp.explicit.end	fold.cpp.explicit.anywhere	fold.cpp.preprocessor.at.else	fold.preprocessor	fold.compact	fold.at.else
+cppnocase	styling.within.preprocessor	lexer.cpp.allow.dollars	lexer.cpp.allow.hashes	lexer.cpp.enable.preprocessor	lexer.cpp.track.preprocessor	lexer.cpp.update.preprocessor	lexer.cpp.verbatim.strings.allow.escapes	lexer.cpp.triplequoted.strings	lexer.cpp.hashquoted.strings	lexer.cpp.backquoted.strings	lexer.cpp.escape.sequence	lexer.cpp.continuation.only.in.strings	lexer.cpp.digit.separator	fold	fold.cpp.syntax.based	fold.comment	fold.cpp.comment.multiline	fold.cpp.comment.explicit	fold.cpp.explicit.start	fold.cpp.explicit.end	fold.cpp.explicit.anywhere	fold.cpp.preprocessor.at.else	fold.preprocessor	fold.compact	fold.at.else
+csound	
+css	
+d	fold	fold.d.syntax.based	fold.comment	fold.d.comment.multiline	fold.d.comment.explicit	fold.d.explicit.start	fold.d.explicit.end	fold.d.explicit.anywhere	fold.compact	lexer.d.fold.at.else	fold.at.else
+dart	fold
+dataflex	
+diff	fold
+DMAP	
+DMIS	
+ecl	
+edifact	fold	lexer.edifact.highlight.un.all
+eiffel	
+eiffelkw	
+erlang	
+errorlist	lexer.errorlist.value.separate	lexer.errorlist.escape.sequences
+escript	
+escseq	lexer.escseq.colour.text
+f77	
+flagship	
+forth	
+fortran	
+freebasic	fold	fold.basic.syntax.based	fold.basic.comment.explicit	fold.basic.explicit.start	fold.basic.explicit.end	fold.basic.explicit.anywhere	fold.compact
+fsharp	fold	fold.compact	fold.comment	fold.fsharp.comment.stream	fold.fsharp.comment.multiline	fold.fsharp.preprocessor	fold.fsharp.quotes	fold.fsharp.imports
+gap	
+gdscript	lexer.gdscript.whinge.level	lexer.gdscript.literals.binary	lexer.gdscript.strings.over.newline	lexer.gdscript.keywords2.no.sub.identifiers	fold	fold.gdscript.quotes	fold.compact	lexer.gdscript.unicode.identifiers
+gui4cli	
+haskell	lexer.haskell.allow.hash	lexer.haskell.allow.quotes	lexer.haskell.allow.questionmark	lexer.haskell.import.safe	lexer.haskell.cpp	styling.within.preprocessor	fold	fold.comment	fold.compact	fold.haskell.imports
+hollywood	fold	fold.compact
+hypertext	asp.default.language	html.tags.case.sensitive	lexer.xml.allow.scripts	lexer.xml.allow.php	lexer.html.allow.php	lexer.html.mako	lexer.html.django	lexer.xml.allow.asp	lexer.html.allow.asp	fold	fold.html	fold.html.preprocessor	fold.compact	fold.hypertext.comment	fold.hypertext.heredoc	fold.xml.at.tag.open
+ihex	
+indent	
+inno	
+json	lexer.json.escape.sequence	lexer.json.allow.comments	fold.compact	fold
+julia	fold	fold.compact	fold.comment	fold.julia.docstring	fold.julia.syntax.based	lexer.julia.highlight.typeannotation	lexer.julia.highlight.lexerror
+kix	
+kvirc	
+latex	
+lisp	
+literatehaskell	lexer.haskell.allow.hash	lexer.haskell.allow.quotes	lexer.haskell.allow.questionmark	lexer.haskell.import.safe	lexer.haskell.cpp	styling.within.preprocessor	fold	fold.comment	fold.compact	fold.haskell.imports
+lot	
+lout	
+lua	fold.compact
+magiksf	
+makefile	
+markdown	lexer.markdown.header.eolfill
+matlab	
+maxima	
+metapost	
+mmixal	
+modula	
+mssql	
+mysql	
+nim	lexer.nim.raw.strings.highlight.ident	fold	fold.compact
+nimrod	
+nix	fold
+nncrontab	
+nsis	
+null	
+octave	
+opal	
+oscript	
+pascal	lexer.pascal.smart.highlighting	fold	fold.comment	fold.preprocessor	fold.compact
+powerbasic	
+perl	fold	fold.comment	fold.compact	fold.perl.pod	fold.perl.package	fold.perl.comment.explicit	fold.perl.at.else
+phpscript	asp.default.language	html.tags.case.sensitive	lexer.xml.allow.scripts	lexer.xml.allow.php	lexer.html.allow.php	lexer.html.mako	lexer.html.django	lexer.xml.allow.asp	lexer.html.allow.asp	fold	fold.html	fold.html.preprocessor	fold.compact	fold.hypertext.comment	fold.hypertext.heredoc	fold.xml.at.tag.open
+PL/M	
+po	
+pov	
+powerpro	
+powershell	
+abl	fold	fold.abl.syntax.based	fold.comment	fold.abl.comment.multiline	fold.compact
+props	lexer.props.allow.initial.spaces	fold	fold.compact
+ps	
+purebasic	fold	fold.basic.syntax.based	fold.basic.comment.explicit	fold.basic.explicit.start	fold.basic.explicit.end	fold.basic.explicit.anywhere	fold.compact
+python	tab.timmy.whinge.level	lexer.python.literals.binary	lexer.python.strings.u	lexer.python.strings.b	lexer.python.strings.f	lexer.python.strings.f.pep.701	lexer.python.strings.t	lexer.python.strings.over.newline	lexer.python.keywords2.no.sub.identifiers	fold	fold.quotes.python	fold.compact	lexer.python.unicode.identifiers	lexer.python.identifier.attributes	lexer.python.decorator.attributes
+r	fold	fold.compact	fold.at.else	lexer.r.unicode.identifiers	lexer.r.escape.sequence
+raku	fold	fold.comment	fold.compact	fold.raku.comment.multiline	fold.raku.comment.pod
+rebol	
+registry	fold.compact	fold
+ruby	fold.compact	fold.comment
+rust	fold	fold.comment	fold.compact	fold.at.else	fold.rust.syntax.based	fold.rust.comment.multiline	fold.rust.comment.explicit	fold.rust.explicit.start	fold.rust.explicit.end	fold.rust.explicit.anywhere	lexer.rust.fold.at.else
+sas	
+scriptol	
+sinex	
+smalltalk	
+SML	
+sorcins	
+specman	
+spice	
+sql	fold	fold.sql.at.else	fold.comment	fold.compact	fold.sql.only.begin	lexer.sql.backticks.identifier	lexer.sql.numbersign.comment	sql.backslash.escapes	lexer.sql.allow.dotted.word
+srec	
+stata	
+fcST	
+TACL	
+tads3	
+TAL	
+tcl	
+tcmd	
+tehex	
+tex	
+toml	
+troff	
+txt2tags	
+vb	fold	lexer.vb.strings.multiline
+vbscript	fold	lexer.vb.strings.multiline
+verilog	fold.comment	fold.preprocessor	fold.compact	fold.at.else	fold.verilog.flags	lexer.verilog.track.preprocessor	lexer.verilog.update.preprocessor	lexer.verilog.portstyling	lexer.verilog.allupperkeywords	lexer.verilog.fold.preprocessor.else
+vhdl	
+visualprolog	lexer.visualprolog.verbatim.strings	lexer.visualprolog.backquoted.strings
+x12	fold
+xml	asp.default.language	html.tags.case.sensitive	lexer.xml.allow.scripts	lexer.xml.allow.php	lexer.html.allow.php	lexer.html.mako	lexer.html.django	lexer.xml.allow.asp	lexer.html.allow.asp	fold	fold.html	fold.html.preprocessor	fold.compact	fold.hypertext.comment	fold.hypertext.heredoc	fold.xml.at.tag.open
+yaml	fold	fold.comment.yaml
+zig	fold

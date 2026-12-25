@@ -1,0 +1,13 @@
+class Outer
+  constructor: ->
+    if x
+      a()
+    else
+      b()
+  # comment line one
+  # comment line two
+  # comment line three
+  method: ->
+    c()
+
+plain = 1

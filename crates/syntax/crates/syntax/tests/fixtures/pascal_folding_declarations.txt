@@ -1,0 +1,17 @@
+type
+  TForward = class;
+  TEvent = procedure(Sender: TObject) of object;
+  TSimple = class(TObject);
+  TMethod = class
+  public
+    class procedure CP;
+    class function CF: Integer;
+    class property CPV: Integer read F;
+    class var CV: Integer;
+    class operator Add(a: TMethod): TMethod;
+  end;
+  IForward = interface;
+  IReal = interface
+    procedure P;
+  end;
+  IDisp = dispinterface;

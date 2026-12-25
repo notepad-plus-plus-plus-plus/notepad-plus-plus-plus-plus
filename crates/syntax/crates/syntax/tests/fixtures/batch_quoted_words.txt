@@ -1,0 +1,5 @@
+echo "string with spaces"
+echo 'single quoted'
+echo a"b"c
+set "VAR=with spaces"
+echo "unterminated

@@ -1,0 +1,8 @@
+a = f"simple {x}"
+b = f"nested {d['key']}"
+c = f"expr {a + f'{inner}'}"
+d = f"format {value:>10}"
+e = f"double {{braces}}"
+f = f'''multi
+line {x}'''
+g = f"quote-in {':'.join(seqs)}"

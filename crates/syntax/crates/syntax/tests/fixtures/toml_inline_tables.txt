@@ -1,0 +1,3 @@
+name = { first = "Tom", last = "P" }
+point = { x = 1, y = 2 }
+nested = { a = { b = { c = 3 } } }

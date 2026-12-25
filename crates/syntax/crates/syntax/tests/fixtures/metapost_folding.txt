@@ -1,0 +1,7 @@
+begingroup
+  save x;
+  x := 1;
+  begingroup
+    y := 2;
+  endgroup
+endgroup

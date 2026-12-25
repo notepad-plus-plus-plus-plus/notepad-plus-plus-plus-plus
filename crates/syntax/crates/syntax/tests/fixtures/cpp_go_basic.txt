@@ -1,0 +1,27 @@
+package main
+
+import "fmt"
+
+type Server struct {
+	Host    string
+	Port    uint16
+	Options map[string]string `json:"host"`
+}
+
+func (s *Server) Listen(ch <-chan int, done chan<- bool) {
+	go func() {
+		for v := range ch {
+			if v == 0 {
+				continue
+			}
+			defer fmt.Println("value", v)
+		}
+		done <- true
+	}()
+}
+
+func main() {
+	var s = Server{Host: "localhost", Port: 8080}
+	ch := make(chan int, 10)
+	s.Listen(ch, make(chan bool))
+}

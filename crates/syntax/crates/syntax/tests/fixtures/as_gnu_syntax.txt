@@ -1,0 +1,18 @@
+# GNU as syntax
+    .text
+    .globl main
+main:
+    pushl %ebp
+    movl %esp, %ebp
+    movl $42, %eax
+    addl $1, %eax
+    # hash comment for the as lexer
+    movl $.L.str, %edi
+    .string "hello
+"
+    popl %ebp
+    ret
+    movl $0x1F, %edx
+    movb $'a', %bl
+    # trailing comment
+    jmp *%eax

@@ -1,0 +1,8 @@
+# comment
+if ($true) {
+  Write-Host 'hello'
+} else {
+  $x = Get-Content file.txt
+  gps
+}
+foreach ($i in 1..10) { $sum += $i }

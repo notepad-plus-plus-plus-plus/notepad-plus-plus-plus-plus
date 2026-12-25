@@ -1,0 +1,16 @@
+ 0 400   0   % A bibliography exercised by the corpus.
+ 1 400   0   
+ 2 400   0 + @article{knuth1984,
+ 0 401   0 | 	author = {Donald E. Knuth},
+ 0 401   0 | 	title = "Literate Programming",
+ 0 401   0 | 	journal = acm,
+ 0 401   0 | 	year = 1984,
+ 0 401   0 | 	note = ""
+ 0 401   0 | }
+ 1 400   0   
+ 0 400   0   @string{acm = "ACM"}
+ 1 400   0   
+ 2 400   0 + @BOOKLET{unknown-entry,
+ 0 401   0 | 	pages = {1-10}
+ 0 401   0 | }
+ 1 400   0   

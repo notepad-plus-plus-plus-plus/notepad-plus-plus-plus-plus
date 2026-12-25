@@ -1,0 +1,21 @@
+#import <Foundation/Foundation.h>
+
+@interface Shape : NSObject
+@property (nonatomic, copy) NSString *name;
+@property (readonly) double area;
+- (id)initWithName:(NSString *)name;
+- (void)scaleBy:(double)factor inOut:(BOOL *)flag;
+@end
+
+@implementation Shape
+- (id)initWithName:(NSString *)name {
+	self = [super init];
+	if (self != nil) {
+		_name = [name copy];
+	}
+	return self;
+}
+- (double)area {
+	return 0.0;
+}
+@end

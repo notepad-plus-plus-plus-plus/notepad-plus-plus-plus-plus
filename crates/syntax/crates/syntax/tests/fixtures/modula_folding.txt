@@ -1,0 +1,13 @@
+MODULE M;
+
+PROCEDURE P();
+BEGIN
+    IF TRUE THEN
+        LOCK m DO
+            EVAL 1;
+        END;
+    END;
+END P;
+
+BEGIN
+END M.

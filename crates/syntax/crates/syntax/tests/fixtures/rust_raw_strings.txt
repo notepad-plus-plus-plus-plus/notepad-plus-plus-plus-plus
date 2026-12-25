@@ -1,0 +1,10 @@
+let a = r"raw";
+let b = r"with " quote";
+let c = r#"hash " quote"#;
+let d = r##"two "# hashes"##;
+let e = r#"unterminated;
+let f = br"byte raw";
+let g = br#"byte raw hash"#;
+let h = r"bad"x;
+let i = c"c string";
+let j = cr#"c raw"#;

@@ -1,0 +1,23 @@
+# comment run
+# comment run
+#`
+embedded multi
+)
+=begin pod
+POD Documentation...
+=end pod
+grammar Calculator {
+	token TOP { <calc-op> }
+	proto rule calc-op {*}
+}
+class Calculations {
+	method TOP ($/) { }
+	method other {
+		if True {
+			say 1;
+		}
+	}
+}
+sub f {
+	return 1;
+}

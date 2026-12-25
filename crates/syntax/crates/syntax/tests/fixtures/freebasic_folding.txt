@@ -1,0 +1,13 @@
+Function f()
+  If 1 Then
+    x = 1
+  End If
+End Function
+
+Sub s()
+End   Sub
+Type t
+End Type
+'{ explicit
+y = 2
+'}

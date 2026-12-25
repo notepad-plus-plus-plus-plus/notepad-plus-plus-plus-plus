@@ -1,0 +1,7 @@
+echo "plain $func %var text"
+echo "escaped \" quote and \$func and \%var"
+echo "multi $str.length %chan[x] middle" tail
+x = "escaped newline at end \
+still string"
+y = "ends abruptly
+next line

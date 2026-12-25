@@ -1,0 +1,10 @@
+class Foo {
+public:
+	int value;
+};
+
+int main() {
+	std::string s;
+	Foo f;
+	return 0;
+}

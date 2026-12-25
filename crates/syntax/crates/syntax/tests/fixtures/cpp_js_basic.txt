@@ -1,0 +1,38 @@
+'use strict';
+const PI = Math.PI;
+let counter = 0;
+
+// compute a greeting
+function greet(name = 'world') {
+	var msg = 'Hello, ' + name + '!';
+	return msg;
+}
+
+const add = (a, b) => a + b;
+
+class Shape {
+	constructor(name) {
+		this.name = name;
+		this.$area = 0;
+	}
+	describe() {
+		return `Shape: ${this.name}`;
+	}
+}
+
+let items = [1, 2, 3].map(function (n) { return n * 2; });
+if (counter === 0 && items.length > 0) {
+	counter += items[0];
+} else {
+	counter--;
+}
+switch (counter) {
+	case 0: break;
+	default: counter = null;
+}
+try {
+	throw new Error('oops');
+} catch (e) {
+	console.error(e.message);
+}
+export default greet;

@@ -1,0 +1,15 @@
+import graph;
+/* block
+   comment */
+// line comment
+real x = 1.5;
+pair p = (1,2);
+string s = "quoted \" text";
+char c = 'a';
+picture pic;
+draw(pic, p);
+label(pic, "L", p);
+# hash first line
+path g = (0,0)..(1,1);
+unterminated = "oops
+x = y @ z;

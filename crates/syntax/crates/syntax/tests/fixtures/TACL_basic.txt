@@ -1,0 +1,12 @@
+?section setup
+[label1] some text
+== this is a comment line
+{ block comment }
+{* doc comment *}
+#command1 arg
+|builtinvar|
+comment this is a comment to eol
+variable = "string value";
+?
+another command here
+== another comment

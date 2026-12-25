@@ -1,0 +1,16 @@
+// F# line comment
+(* stream
+   comment *)
+let x = 42
+let s = "hello"
+let c = 'A'
+let f = 3.14
+let hex = 0x1F
+module M =
+    let y = x + 1
+    let fib n =
+        match n with
+        | 0 -> 0
+        | 1 -> 1
+        | _ -> fib (n - 1) + fib (n - 2)
+    do printfn "%d" (fib 10)

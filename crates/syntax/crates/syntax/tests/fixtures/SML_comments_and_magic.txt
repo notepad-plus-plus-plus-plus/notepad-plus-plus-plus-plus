@@ -1,0 +1,5 @@
+(* normal comment *)
+(*@c magic comment level *)
+(* nested (* one *) (* two *) *)
+(* unterminated (* ...
+val after = 1;

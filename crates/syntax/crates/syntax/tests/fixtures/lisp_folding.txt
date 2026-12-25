@@ -1,0 +1,7 @@
+(defun outer (x)
+  (let ((a 1))
+    (+ a x)))
+(defun empty ()
+  nil)
+; tail comment
+[1 2 {3}]

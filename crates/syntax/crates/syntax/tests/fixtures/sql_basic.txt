@@ -1,0 +1,10 @@
+SELECT id, name FROM users
+WHERE age > 18 AND name <> ''
+ORDER BY name;
+
+INSERT INTO users (id, name) VALUES (1, 'Bob');
+
+CREATE TABLE t (
+  id INTEGER PRIMARY KEY,
+  name VARCHAR(100)
+);

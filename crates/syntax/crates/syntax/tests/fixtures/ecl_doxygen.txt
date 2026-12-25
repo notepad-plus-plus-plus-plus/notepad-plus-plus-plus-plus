@@ -1,0 +1,11 @@
+/**
+ * @param x the value
+ * @return the result
+ * @unknown_tag note
+ * @param: colon
+ * @param*/
+ */
+function f(x) { }
+/// @param y first
+/// @notags
+/** @short desc */

@@ -1,0 +1,4 @@
+// TODO fix this
+int a; // NOTE and FIXME here
+/* TODO in block */
+int b;

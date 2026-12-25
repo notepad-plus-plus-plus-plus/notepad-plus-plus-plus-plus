@@ -1,0 +1,18 @@
+my $a = <<EOF;
+line one
+line $interp two
+EOF
+my $b = <<"QT";
+quoted $interp
+QT
+my $c = <<'RAW';
+no $interp here
+RAW
+my $d = <<`CMD`;
+command output
+CMD
+my $e = <<~INDENT;
+    indented line
+    INDENT
+my $f = 1 << 2;
+my $g = $x << 3;

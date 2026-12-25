@@ -1,0 +1,14 @@
+function Test-Fold {
+  param($a)
+  if ($a) {
+    $b = 1
+  } else {
+    $b = 2
+  }
+  foreach ($i in $a) {
+    $b += $i
+  }
+}
+#region block
+x
+#endregion

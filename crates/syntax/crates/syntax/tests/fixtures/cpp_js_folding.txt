@@ -1,0 +1,19 @@
+class Widget {
+	constructor(id) {
+		this.id = id;
+	}
+	// render method
+	render() {
+		if (this.id) {
+			show(this.id);
+		}
+	}
+}
+/* block comment
+   spanning lines */
+function standalone(a, b) {
+	return a ? b : a;
+}
+let arrow = (x) => {
+	return x * 2;
+};

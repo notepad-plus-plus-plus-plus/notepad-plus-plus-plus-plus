@@ -1,0 +1,17 @@
+#!/usr/bin/env kotlin
+package demo
+
+@Inject lateinit var cache: Map<String, Int>
+
+internal data class Repo(val url: String) {
+    private val items: MutableList<Int> = mutableListOf()
+
+    fun load(label: String): Int {
+        val n = 1_000L + 0xFF + 0b1010 + 1.5e-3f
+        val c = '\u0041'
+        loop@ for (i in 1..n) {
+            if (i > 2) break@loop
+        }
+        return n + c.code
+    }
+}

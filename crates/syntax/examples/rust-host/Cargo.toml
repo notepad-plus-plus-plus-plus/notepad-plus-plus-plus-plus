@@ -1,0 +1,18 @@
+[package]
+name = "notepadrust-syntax-example-rust-host"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Minimal Rust host example: a Document implementation, a whole-file highlight dump and the incremental re-lex protocol"
+publish = false
+
+[dependencies]
+notepadrust-syntax = { path = "../../crates/syntax" }
+
+[[bin]]
+name = "rust_host_example"
+path = "src/main.rs"
+
+[lints]
+workspace = true

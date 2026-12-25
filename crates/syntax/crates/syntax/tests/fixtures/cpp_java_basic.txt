@@ -1,0 +1,25 @@
+import java.util.List;
+import java.util.Map;
+
+public final class Registry<T extends Comparable<T>> {
+	private final Map<String, List<T>> items = new java.util.HashMap<>();
+
+	@Override
+	public synchronized void add(String key, T value) {
+		assert key != null : "key required";
+		items.computeIfAbsent(key, k -> new java.util.ArrayList<>()).add(value);
+	}
+
+	interface Visitor<R> {
+		R visit(T item);
+	}
+
+	enum Mode { READ, WRITE, APPEND }
+
+	static <R> R fold(List<T> list, R seed, Visitor<R> v) {
+		for (T item : list) {
+			seed = v.visit(item);
+		}
+		return seed;
+	}
+}

@@ -1,0 +1,11 @@
+<html><body>
+<script>
+function f() {
+  if (a) {
+    b();
+  }
+  /* a folded
+     comment */
+}
+</script>
+</body></html>

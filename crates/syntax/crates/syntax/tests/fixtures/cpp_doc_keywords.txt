@@ -1,0 +1,5 @@
+/** \brief Does things.
+    \param x the value.
+    \return nothing.
+*/
+void f(int x);

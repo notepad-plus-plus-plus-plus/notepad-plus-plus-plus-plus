@@ -1,0 +1,17 @@
+| rectangle surface area |
+rectangle := 4 @ 5.
+surface := rectangle * 2.
+self drawSurface: surface.
+^ area ifTrue: [self update] ifFalse: [nil]
+Transcript show: 'Hello'; cr.
+#symbol and #'quoted symbol' and #+
+$a $A $1
+2r1010 16#FF 3r-21
+1.5 1.5e3 2r1.01e2 3s14 10s7
+-42 -3.14
+super initialize. super method.
+Object subclass: #Rectangle
+smalltalkObject := nil.
+flag := true.
+x := y := 0.
+a := b + 3 * 2 - 1 // 4 \ 2

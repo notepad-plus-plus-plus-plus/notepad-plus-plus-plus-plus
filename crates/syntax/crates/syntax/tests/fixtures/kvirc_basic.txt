@@ -1,0 +1,16 @@
+# full-line comment
+echo "hello $nick and %chan"
+if (%count > 0) {
+    file.copy src dst
+    system::exec ls
+    echo eval halt notakeyword
+    x = $length(%name) + 42
+    y = %array[] + 1.5
+    join(#kvirc)
+    foreach (%i; $array.size)
+        length lowercase substring
+}
+/* block comment
+   still comment */ after
+"unterminated string
+next line

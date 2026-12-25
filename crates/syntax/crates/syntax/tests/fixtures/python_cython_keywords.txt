@@ -1,0 +1,8 @@
+cdef int func(x):
+    return x
+
+cpdef int g(x):
+    pass
+
+cdef class Foo:
+    pass

@@ -1,0 +1,16 @@
+before.program:
+    long i
+functions:
+function long test()
+    return 0
+end
+form.1:
+init.form:
+    on.input:
+#pragma asm
+#include 1 
+#unknown directive
+#context_off
+dllusage
+docs line
+enddllusage

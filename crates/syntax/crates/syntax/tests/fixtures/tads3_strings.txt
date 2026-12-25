@@ -1,0 +1,9 @@
+"A {The doctor's/his} coat hangs here. "
+'The <.p> message parameter'
+'Plain <b>bold</b> text'
+'A tag with an attribute <a href="link">click</a>'
+"Another <font size='3'>tag</font> here. "
+'An escaped \' quote and a \\ backslash.'
+"Also \" escaped and \\ too. "
+'a < b comparison'
+"A <./n> directive and <.code> blocks"

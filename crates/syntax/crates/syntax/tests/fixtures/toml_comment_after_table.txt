@@ -1,0 +1,4 @@
+[table]  # trailing comment
+a = 1  # on value
+   # indented comment
+b = 2

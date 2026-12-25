@@ -1,0 +1,10 @@
+echo %1 %2 %* %#
+echo %~dpnxf
+echo %~x
+echo %%~f
+echo %PATH% %temp%
+echo %%a %%
+echo !delayed! !unclosed
+echo !x!+!y!
+set /a 1+2
+echo %[10]

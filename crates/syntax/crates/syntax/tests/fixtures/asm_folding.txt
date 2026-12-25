@@ -1,0 +1,13 @@
+begin
+  mov eax, 1
+end
+
+proc near
+  .if eax
+    mov ebx, 2
+  .endif
+endp
+
+  ;{ explicit fold
+  mov ecx, 3
+  ;}

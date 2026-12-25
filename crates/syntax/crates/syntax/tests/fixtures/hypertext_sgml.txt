@@ -1,0 +1,9 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0//EN" "x.dtd">
+<!ELEMENT p - O (#PCDATA) >
+<!ENTITY % special "cd">
+<!ENTITY #x41 bad>
+<!ATTLIST table
+  -- a comment inside
+  width NUMBER -- another --
+>
+<!BADWORD bad>

@@ -1,0 +1,9 @@
+set(A "double ${VAR} quoted")
+set(B 'single ${VAR} quoted')
+set(C `back ${VAR} tick`)
+set(D "line1 \
+  line2")
+set(E "escape \" inside")
+set(F "${CMAKE_CURRENT_SOURCE_DIR}/x")
+set(G "unterminated
+set(H "escaped \${VAR} stays")

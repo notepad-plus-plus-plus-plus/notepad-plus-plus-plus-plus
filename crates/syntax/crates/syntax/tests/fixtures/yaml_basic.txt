@@ -1,0 +1,11 @@
+# top comment
+name: value
+number: 42
+float: 3.14
+enabled: true
+nothing: null
+nested:
+  child: deep value
+  list:
+    - one
+    - two

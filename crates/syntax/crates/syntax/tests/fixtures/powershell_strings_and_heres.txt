@@ -1,0 +1,9 @@
+$a = "double `"escaped`" $var"
+$b = 'single ''q'''
+$c = @"
+here "doc" $var
+"@
+$d = @'
+literal here
+'@
+$e = "unterminated

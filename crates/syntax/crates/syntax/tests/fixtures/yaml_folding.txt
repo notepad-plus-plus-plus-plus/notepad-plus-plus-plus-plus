@@ -1,0 +1,8 @@
+root:
+  a: 1
+  b: 2
+  c:
+    d: 3
+# comment block start
+# more comment
+tail: end

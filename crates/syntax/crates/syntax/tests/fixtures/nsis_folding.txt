@@ -1,0 +1,19 @@
+Section "One"
+  DetailPrint "a"
+SectionEnd
+
+!if ${FLAG}
+  !ifdef INNER
+    DetailPrint "b"
+  !endif
+!else
+  DetailPrint "c"
+!endif
+
+Function Foo
+  DetailPrint "d"
+FunctionEnd
+
+PageEx components
+  PageCallbacks ""
+PageExEnd

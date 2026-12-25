@@ -1,0 +1,8 @@
+# translator comment
+# more comments
+
+msgid "a"
+msgstr "b"
+
+msgid "c"
+msgstr "d"

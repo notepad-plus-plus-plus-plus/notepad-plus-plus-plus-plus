@@ -1,0 +1,17 @@
+do i = 1 to 10
+  echo %i
+enddo
+iff a eq b then
+  echo yes
+else
+  echo no
+endiff
+switch %1
+  case 1
+endswitch
+text
+raw text block
+endtext
+(echo one
+ echo two)
+plain line

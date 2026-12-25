@@ -1,0 +1,10 @@
+module m(input a, output b, inout c);
+  input d;
+  output e;
+  .port_connect(x),
+  .other(y);
+`define FLAG
+`ifdef FLAG
+  wire gated;
+`endif
+endmodule

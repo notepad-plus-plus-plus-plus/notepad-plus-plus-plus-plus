@@ -1,0 +1,9 @@
+   Valid_Name : Integer;
+   Invalid__Name : Integer;
+   _Leading_Underscore : Integer;
+   Trailing_Underscore_ : Integer;
+   Mixed2_Case : Integer;
+   If : Integer;
+   <<bad label>>
+   <<ok_label>>
+   -- comment

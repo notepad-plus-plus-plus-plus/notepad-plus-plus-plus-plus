@@ -1,0 +1,13 @@
+class Foo
+  method Bar
+    if x then
+      lock
+        while y
+          z = 1
+        end
+      end
+    end
+  end
+end
+method Baz
+end

@@ -1,0 +1,23 @@
+# AviSynth script
+Version()
+
+/* a block comment
+   /* nested */ still inside
+*/
+[* alternative block
+   [* nested *] tail
+*]
+
+src = AviSource("clip.avi")
+global g = true
+clip = src.addborders(10, 10, 10, 10)
+amplify(2.5)
+audiochannels(clip)
+myfilter(clip, 1)
+s = """a triple
+quoted string"""
+n = 3.14159
+neg = -7
+x = 1,5
+z = ,5
+return clip

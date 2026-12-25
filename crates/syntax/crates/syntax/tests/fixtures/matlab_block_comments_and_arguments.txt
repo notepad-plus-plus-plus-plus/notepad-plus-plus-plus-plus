@@ -1,0 +1,21 @@
+%{
+Block comment start
+%{ nested block %}
+still in outer
+%}
+function f(x)
+    arguments
+        x (1,1) double {mustBePositive} = 1
+    end
+    disp(x)
+end
+classdef MyClass
+    properties
+        value
+    end
+    methods
+        function obj = MyClass(v)
+            obj.value = v;
+        end
+    end
+end

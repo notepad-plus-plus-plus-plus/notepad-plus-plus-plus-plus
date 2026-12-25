@@ -1,0 +1,7 @@
+<html>
+<!-- a normal comment -->
+<!-- unterminated comment
+<!---> abrupt empty
+<!--> empty
+<!-- --!> incorrectly closed
+</html>

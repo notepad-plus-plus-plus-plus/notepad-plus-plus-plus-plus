@@ -1,0 +1,9 @@
+% plain comment
+%% function level comment
+%%% module level comment
+%%%% four level stays module
+%% @doc This is the documentation.
+%% @spec run(list()) -> atom()
+%%% @doc{module level doc}
+late % this has text before it
+% trailing @doc stays plain

@@ -1,0 +1,13 @@
+// slash line comment
+# hash line comment
+/* a block comment
+   spanning several
+   lines of text */
+locals {
+  msg    = "quoted with ${var.region} inside and \"escape\""
+  broken = "unterminated string
+  ok     = "next line lexes fresh"
+  /* embedded block
+     comment */
+  after  = 42
+}

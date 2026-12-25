@@ -1,0 +1,24 @@
+module Main where
+
+import Data.List (sort, group)
+import qualified Data.Map as M hiding (empty)
+import safe Foreign.C.String
+
+foreign import ccall safe "header.h" c_func :: Int -> Int
+
+data Shape = Circle Double | Rect Double Double
+  deriving (Show, Eq)
+
+type family F a
+type instance F Int = Double
+
+main :: IO ()
+main = do
+  let xs = [1, 2.5, 0x1F, 0o17, 1.0e-3, 42##]
+      cons = Data.List.sort . group $ xs
+  if cons == M.empty then return () else print cons
+  flag = True && False
+  ch = 'a'
+  {-# INLINE main #-}
+  where
+    helper x = x + 1

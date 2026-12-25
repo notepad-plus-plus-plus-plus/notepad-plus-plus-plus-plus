@@ -1,0 +1,23 @@
+-- {
+CREATE PROCEDURE p()
+BEGIN
+  DECLARE i INT;
+  IF i > 0 THEN
+    SELECT i;
+  ELSEIF i < 0 THEN
+    SET i = 0;
+  END IF;
+  WHILE i < 10 DO
+    SET i = i + 1;
+  END WHILE;
+  CASE i
+    WHEN 1 THEN SELECT 'one';
+    ELSE SELECT 'other';
+  END CASE;
+END
+-- }
+SELECT (1 + 2) * 3;
+-- fold comment without braces
+/*! hidden command folds too */
+/* multi
+   line comment */

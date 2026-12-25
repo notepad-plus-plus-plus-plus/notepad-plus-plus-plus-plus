@@ -1,0 +1,7 @@
+echo $var
+echo ${var}
+echo ${var:-default}
+echo $1 $2 $@ $* $# $? $! $$ $- $_
+echo $ 
+echo ${
+echo $[1+2]

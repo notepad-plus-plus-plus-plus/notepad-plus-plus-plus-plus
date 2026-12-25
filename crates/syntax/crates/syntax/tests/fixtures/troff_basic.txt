@@ -1,0 +1,15 @@
+.\" comment line
+.TH TROFF 1 "2024"
+.SH NAME
+troff \- format documents
+.nf
+.sp 1
+.ll 3.5c
+.ps +3
+Text with \fBbold\fP and \fIitalic\fP fonts.
+Strings: \*mystr \*(my \*[long name] and macros \$1 \$(xy)
+Numbers: \n(xx \n+3 \n-1 \na and registers \R'units .95i'
+Env: \V[user] and \v'0.5m' \h'1m'
+.nr myreg 12
+.MYMACRO "quoted text" more
+.rr myreg

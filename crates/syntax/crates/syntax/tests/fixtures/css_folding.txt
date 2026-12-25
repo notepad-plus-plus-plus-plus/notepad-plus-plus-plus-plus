@@ -1,0 +1,10 @@
+.outer {
+  color: red;
+
+  .inner {
+    margin: 0;
+  }
+}
+@media screen {
+  .x { top: 0; }
+}

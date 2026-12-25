@@ -1,0 +1,336 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux-test:
+    name: Linux build, lint, and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+
+      - name: Byte-exact binary guards resolve in effect
+        # integrity.rs asserts the .gitattributes patterns point at real
+        # files; this step proves the attributes actually RESOLVE for a
+        # fixture on a fresh checkout (the `binary` macro sets -text, so
+        # `git check-attr text` must report `unset`, not `unspecified`).
+        run: |
+          probe=$(ls crates/syntax/tests/fixtures/*.txt | head -1)
+          attrs=$(git check-attr text -- "$probe")
+          echo "$attrs"
+          case "$attrs" in
+            *"unset"*) echo "binary guard OK" ;;
+            *) echo "fixture files are not guarded as binary"; git check-attr -a -- "$probe"; exit 1 ;;
+          esac
+          attrs=$(git check-attr text -- crates/syntax/tests/upstream-examples/x.lua)
+          case "$attrs" in
+            *"unset"*) echo "corpus guard OK" ;;
+            *) echo "upstream corpus is not guarded as binary"; exit 1 ;;
+          esac
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace
+
+      - name: Edit integration (pinned Git dependency)
+        run: |
+          # The manifest already pins notepadrust-edit to the reviewed
+          # Git revision; the `edit` feature resolves and compiles it
+          # from the network like a clean checkout does.
+          cargo test --workspace --features edit
+          cargo clippy --workspace --all-targets --features edit -- -D warnings
+
+      - name: Extended catalogue (Phase 5 first-party lexers)
+        run: |
+          # The `extended` feature ships the first-party lexers; this
+          # job keeps the whole configuration CI-tested: the engine's
+          # extended suites (differential fixtures, metadata, the
+          # campaign's extra cases) AND the C ABI freeze contract
+          # (the enumerable surface stays pinned to the reference's
+          # 139 while the runtime catalogue grows).
+          cargo test --workspace --features extended
+          cargo clippy --workspace --all-targets --features extended -- -D warnings
+
+      - name: Build the Lexilla shared library
+        run: cargo build -p notepadrust-syntax-cabi
+
+      - name: Verify Lexilla exports
+        run: |
+          nm -D --defined-only target/debug/libLexilla.so > exports.txt
+          for symbol in CreateLexer GetLexerCount GetLexerName GetLexerFactory \
+                        LexerNameFromID GetLibraryPropertyNames SetLibraryProperty \
+                        GetNameSpace; do
+            grep -q " T ${symbol}$" exports.txt || {
+              echo "Missing export: ${symbol}"
+              exit 1
+            }
+          done
+
+      - name: C++ host round-trip
+        run: |
+          g++ -std=c++17 -Wall -Wextra crates/syntax-cabi/host/host_roundtrip.cxx -ldl -o host_roundtrip
+          ./host_roundtrip target/debug/libLexilla.so
+
+      - name: no_std engine builds (alloc-only, std feature off)
+        run: cargo build -p notepadrust-syntax --no-default-features
+
+      - name: MSRV 1.85 builds (engine + no_std)
+        run: |
+          rustup toolchain install 1.85.0 --profile minimal
+          cargo +1.85.0 check -p notepadrust-syntax
+          cargo +1.85.0 check -p notepadrust-syntax --no-default-features
+
+      - name: WASM build + parity harness (wasm32-unknown-unknown)
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build -p notepadrust-syntax-wasm --target wasm32-unknown-unknown
+          node tools/wasm_harness.js \
+            target/wasm32-unknown-unknown/debug/wasm_highlight.wasm \
+            crates/syntax-wasm/expected.txt
+
+      - name: Benchmarks (quick run, recorded as an artifact)
+        run: cargo bench -p notepadrust-syntax --bench lexing -- --quick --json | tee bench-results.jsonl
+
+      - name: Examples build and run (Rust host + C host)
+        run: |
+          cargo build -p notepadrust-syntax-example-rust-host
+          cargo run -q -p notepadrust-syntax-example-rust-host
+          cc -std=c11 -Wall -Wextra -o c_host_example examples/c-host/main.c -ldl
+          ./c_host_example target/debug/libLexilla.so
+
+      - name: Generated docs are current (styles.md, README table)
+        run: |
+          python3 tools/gen_styles_md.py --check
+          python3 tools/gen_readme_table.py --check
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: bench-results.jsonl
+          if-no-files-found: error
+
+  head-to-head:
+    name: Measured head-to-head vs the C++ reference
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Fetch the pinned Lexilla reference tree
+        run: |
+          curl -L -o lexilla-master.zip \
+            https://github.com/notepadrust/Syntax/releases/download/reference-lexilla-5-6-0/lexilla-master.zip
+          echo "8711e65095e11ce44a8c20ed35ecffa633a58a16180db835a9ebca164a0f2b9f  lexilla-master.zip" | sha256sum -c -
+          mkdir -p reference && unzip -q lexilla-master.zip -d reference
+
+      - name: Run the head-to-head comparison and gate it
+        run: |
+          # Full timing profile over the CI subset (one fixture per lexer
+          # plus the corpus cases); gates against the committed baseline
+          # with the headroom the documented variance band requires.
+          python3 tools/head_to_head.py \
+            --lexilla-dir reference/lexilla-master \
+            --subset \
+            --out bench/head-to-head-ci.json \
+            --check bench/head-to-head-baseline.json
+
+      - name: Upload head-to-head results
+        uses: actions/upload-artifact@v4
+        with:
+          name: head-to-head-results
+          path: bench/head-to-head-ci.json
+          if-no-files-found: error
+
+  windows-test:
+    name: Windows x64 build and test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - name: cargo test
+        run: cargo test --workspace
+
+      - name: Build Lexilla.dll
+        run: cargo build -p notepadrust-syntax-cabi
+
+      - name: Verify Lexilla.dll is produced
+        shell: pwsh
+        run: |
+          if (-not (Test-Path target/debug/Lexilla.dll)) {
+            Write-Error "Lexilla.dll was not produced by the build"
+          }
+
+      - name: C++ host round-trip against Lexilla.dll
+        shell: pwsh
+        run: |
+          # Compile the host with MSVC, then run it against the DLL through
+          # the reference Lexilla.h/ILexer.h ABI (entry points, vtable
+          # dispatch, styling and folding).
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { Write-Error "no Visual Studio C++ tools found"; exit 1 }
+          Import-Module (Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64"
+          cl /nologo /std:c++17 /EHsc /W4 crates/syntax-cabi/host/host_roundtrip.cxx
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $dll = (Resolve-Path target/debug/Lexilla.dll).Path
+          & .\host_roundtrip.exe $dll
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Examples build and run (Rust host + C host)
+        shell: pwsh
+        run: |
+          cargo build -p notepadrust-syntax-example-rust-host
+          cargo run -q -p notepadrust-syntax-example-rust-host
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { Write-Error "no Visual Studio C++ tools found"; exit 1 }
+          Import-Module (Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64"
+          cl /nologo /std:c11 /W4 /Fe:c_host_example.exe examples\c-host\main.c
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & .\c_host_example.exe (Resolve-Path target\debug\Lexilla.dll).Path
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  macos-test:
+    name: macOS build, lint, and test (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # aarch64 natively; x86_64 via cross-compilation on the same
+        # Apple-silicon runner (GitHub's dedicated Intel images are
+        # retired) — Rosetta runs the produced binaries.
+        include:
+          - label: aarch64
+            rust-target: ""
+          - label: x86_64
+            rust-target: "x86_64-apple-darwin"
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      RUST_TARGET: ${{ matrix.rust-target }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          if [ -n "$RUST_TARGET" ]; then rustup target add "$RUST_TARGET"; fi
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets ${{ matrix.rust-target && format('--target {0}', matrix.rust-target) }} -- -D warnings
+
+      - name: cargo test
+        run: |
+          if [ -n "$RUST_TARGET" ]; then
+            cargo test --workspace --target "$RUST_TARGET"
+          else
+            cargo test --workspace
+          fi
+
+      - name: Edit integration (pinned Git dependency)
+        run: |
+          if [ -n "$RUST_TARGET" ]; then
+            cargo test --workspace --features edit --target "$RUST_TARGET"
+          else
+            cargo test --workspace --features edit
+          fi
+          cargo clippy --workspace --all-targets --features edit ${{ matrix.rust-target && format('--target {0}', matrix.rust-target) }} -- -D warnings
+
+      - name: Build the Lexilla shared library
+        run: |
+          if [ -n "$RUST_TARGET" ]; then
+            cargo build -p notepadrust-syntax-cabi --target "$RUST_TARGET"
+          else
+            cargo build -p notepadrust-syntax-cabi
+          fi
+
+      - name: Verify Lexilla exports
+        run: |
+          dylib=$(ls -1 target/$RUST_TARGET/debug/libLexilla.dylib target/debug/libLexilla.dylib 2>/dev/null | head -1)
+          nm -gU "$dylib" > exports.txt
+          for symbol in CreateLexer GetLexerCount GetLexerName GetLexerFactory \
+                        LexerNameFromID GetLibraryPropertyNames SetLibraryProperty \
+                        GetNameSpace; do
+            # Mach-O's linker prepends a single underscore to C
+            # symbols, so accept either form.
+            grep -qE " T _?${symbol}$" exports.txt || {
+              echo "Missing export: ${symbol}"
+              exit 1
+            }
+          done
+
+      - name: C++ host round-trip
+        run: |
+          arch_flags=""
+          if [ "$RUST_TARGET" = "x86_64-apple-darwin" ]; then
+            arch_flags="-arch x86_64"
+          fi
+          clang++ -std=c++17 -Wall -Wextra $arch_flags \
+            crates/syntax-cabi/host/host_roundtrip.cxx -o host_roundtrip
+          dylib=$(ls -1 target/$RUST_TARGET/debug/libLexilla.dylib target/debug/libLexilla.dylib 2>/dev/null | head -1)
+          ./host_roundtrip "$dylib"
+
+      - name: Examples build (Rust host + C host; run on the native leg)
+        run: |
+          cargo build -p notepadrust-syntax-example-rust-host
+          cc -std=c11 -Wall -Wextra examples/c-host/main.c -o c_host_example
+          # the cross leg's dylib is x86_64: run only when built natively
+          if [ -z "$RUST_TARGET" ]; then
+            cargo run -q -p notepadrust-syntax-example-rust-host
+            dylib=$(ls -1 target/debug/libLexilla.dylib)
+            ./c_host_example "$dylib"
+          fi
+
+      - name: no_std engine builds (alloc-only, std feature off)
+        run: |
+          if [ -n "$RUST_TARGET" ]; then
+            cargo build -p notepadrust-syntax --no-default-features --target "$RUST_TARGET"
+          else
+            cargo build -p notepadrust-syntax --no-default-features
+          fi

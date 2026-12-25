@@ -1,0 +1,10 @@
+domains
+    dom = {alpha,
+           beta,
+           gamma}.
+
+clauses
+    run() :-
+        D = [| string |],
+        N = {| placeholder |}:name,
+        write(D, N).

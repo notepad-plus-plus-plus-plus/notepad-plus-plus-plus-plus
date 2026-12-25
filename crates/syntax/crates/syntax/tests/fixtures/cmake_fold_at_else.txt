@@ -1,0 +1,5 @@
+if(A)
+  a()
+else()
+  b()
+endif()

@@ -1,0 +1,12 @@
+program P
+  //{ explicit fold
+  if x
+    y = 1
+  endif
+  //}
+  function q
+    while w
+      z = 2
+    endwhile
+  endfunction
+endprogram

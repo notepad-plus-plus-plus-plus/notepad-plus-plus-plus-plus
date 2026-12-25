@@ -1,0 +1,16 @@
+Windows Registry Editor Version 5.00
+; a comment line
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Test]
+"StringValue"="hello world"
+"Name with = sign"="val"
+"Dword"=dword:00000064
+"Expanded"=hex(2):25,00,48,00
+"Default"=@
+
+[HKEY_CURRENT_USER\Software\{B54F3741-5B07-11cf-A4B0-00AA004A55E8}]
+"GUID"="{D27CDB6E-AE6D-11cf-96B8-444553540000}"
+
+[-HKEY_LOCAL_MACHINE\SOFTWARE\Gone]
+"Esc"="a\"b\\c\\"
+"Param"="use %1 and %*"

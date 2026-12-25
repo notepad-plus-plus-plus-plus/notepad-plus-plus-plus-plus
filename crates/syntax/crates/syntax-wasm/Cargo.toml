@@ -1,0 +1,21 @@
+[package]
+name = "notepadrust-syntax-wasm"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Minimal WASM highlighting example: the no_std engine on wasm32-unknown-unknown, host-parity-verified"
+publish = false
+
+# The one crate besides the C-ABI shim that carries `unsafe`: the bump
+# allocator of the wasm target (see src/main.rs). The engine stays
+# `#![forbid(unsafe_code)]`.
+[lints.rust]
+unsafe_code = "allow"
+
+[dependencies]
+notepadrust-syntax = { path = "../syntax", default-features = false }
+
+[[bin]]
+name = "wasm_highlight"
+path = "src/main.rs"

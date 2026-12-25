@@ -1,0 +1,35 @@
+:author: Jane Doe
+:toc:
+
+----
+code block
+* not a list
+----
+
+++++
+passthrough <b>html</b>
+++++
+
+////
+comment block
+////
+
+....
+literal block
+....
+
+// line comment
++literal span+
+[[not a link]] text
+kbd:[Ctrl-X]
+btn:[OK]
+link:file.adoc[link]
+mailto:someone@example.com[]
+include::file.adoc[]
+ifdef::attr[]
+stem:[x^2]
+NOTE: note text
+TIP: tip text
+WARNING: warning text
+CAUTION: caution
+IMPORTANT: important

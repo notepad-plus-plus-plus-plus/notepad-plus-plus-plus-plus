@@ -1,0 +1,9 @@
+procedure Demo is
+begin
+   if X > 0 then
+      null;
+   end if;
+   -- 'if after apostrophe starts attribute again
+   C := 'if';
+   A := V'Access;
+end Demo;

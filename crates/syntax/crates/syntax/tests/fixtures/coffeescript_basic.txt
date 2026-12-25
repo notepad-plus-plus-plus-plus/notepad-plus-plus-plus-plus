@@ -1,0 +1,14 @@
+# a line comment
+###
+block comment
+###
+class Foo extends Bar
+  constructor: (@name) ->
+    console.log "hello #{name} and #{1 + 2}"
+  add: (x, y) -> x + y
+  @instance = 42
+  value = if ok then true else false
+  nums = [1, 2.5, 0x1f, 1e-3]
+  Object.keys window.document
+  'single quoted'
+  "double #{'nested'} quoted"

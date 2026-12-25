@@ -1,0 +1,7 @@
+s1 <- "double quoted with \n escape"
+s2 <- 'single \653 octal'
+s3 <- "hex \x41 oct \102 uni \u00e9 big \U0001F600"
+s4 <- "brace \u{41}{42}"
+s5 <- 'bad \q stays escape-coloured'
+s6 <- "eol then \"
+tail <- "after"

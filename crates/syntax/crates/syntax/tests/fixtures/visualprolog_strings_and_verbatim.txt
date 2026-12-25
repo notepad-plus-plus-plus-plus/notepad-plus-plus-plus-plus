@@ -1,0 +1,7 @@
+S = "quoted with \n and \t escapes",
+B = "bad \q escape",
+U = "unicode \u0041 and bad \uZZ",
+V = @"verbatim ""quoted"" text",
+W = @<tagged <content> here>,
+E = "unterminated
+next line default

@@ -1,0 +1,14 @@
+%!PS-Adobe-3.0
+/square { dup mul } def
+5 square = 
+x y moveto 100 200 lineto stroke
+gsave currentdict begin showpage end grestore
+mydict 3 dict def mydict /key val put
+setpagedevice setsmoothness .setsafe
+onlykw2 currentcolortransfer
+onlykw4 .stringbreak
+notakeyword plainname
+[ 1 2 3 ] aload pop
+<< /Type /Page >>
+/lit //immeval
+

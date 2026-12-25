@@ -1,0 +1,13 @@
+-- normal comment
+--! bang comment
+a <= "double " inside";
+b <= "unterminated...
+c <= 'x';
+d <= identifier'('y');
+e <= v'High;
+f <= \extended_id\ + 1;
+/* block comment
+   spanning lines */
+g <= 16#FF#;
+h <= 2#1010#;
+i <= 1.5e-9;

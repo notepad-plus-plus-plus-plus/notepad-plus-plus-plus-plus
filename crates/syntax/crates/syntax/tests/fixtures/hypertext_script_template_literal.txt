@@ -1,0 +1,5 @@
+<script>
+let s = `count ${value + 1} times ${a{b}c} end`;
+let t = `plain`;
+let u = `esc \` and \${x}`;
+</script>

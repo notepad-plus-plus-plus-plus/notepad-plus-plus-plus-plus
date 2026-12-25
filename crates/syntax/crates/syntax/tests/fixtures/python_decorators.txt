@@ -1,0 +1,9 @@
+@decorator
+def f():
+    pass
+
+@property
+def x(self):
+    return 1
+
+a = b @ c

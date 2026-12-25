@@ -1,0 +1,10 @@
+{
+  a = { b = 1; };
+  list = [ 1 2 (3) ];
+  /* comment
+     spans lines */
+  m = ''
+    multi
+  '';
+  nested = { x = { y = 1; }; };
+}

@@ -1,0 +1,32 @@
+// POV-Ray scene
+#version 3.7;
+#declare Count = 0;
+# declare Spaced = 1;
+#bad_directive
+
+/* a block comment
+   /* nested */ still inside
+*/
+
+camera {
+  location <0, 1, -5>
+  look_at <0, 0, 0>
+}
+
+light_source {
+  <10, 10, -10>
+  color rgb <1, 1, 1>
+}
+
+sphere {
+  <0, 0, 0>, 1
+  texture { pigment { color Red } }
+}
+
+#declare S = "a \"q\" str";
+#declare U = "oops
+#declare L = "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
+
+object { sphere }
+finish { phong 1.0 }
+translate 2.5e-3

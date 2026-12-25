@@ -1,0 +1,14 @@
+{1}@misc{0}{{3}esc{0},{4}
+	percent {0}={5} "100\%"{0}
+}
+{1}@misc{0}{{3}empty{0},{4}
+	note {0}={5} ""{0}
+}
+{1}@misc{0}{{3}braced{0},{4}
+	x {0}={5} {{one {two} three}}{0}
+}
+{1}@misc{0}{{3}quotebrace{0},{4}
+	q {0}={5} {"o}{0}
+}
+{1}@misc{0}{{3}unterminated{0},{4}
+	v {0}={5} {never closed

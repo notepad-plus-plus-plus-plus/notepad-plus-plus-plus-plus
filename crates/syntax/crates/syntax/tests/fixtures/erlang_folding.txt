@@ -1,0 +1,16 @@
+case X of
+    1 ->
+        receive
+            A ->
+                if
+                    A > 0 ->
+                        fun() -> ok end();
+                    true ->
+                        fun Big() -> ok end()
+                end
+        end;
+    2 ->
+        query
+            ok
+        end
+end.
