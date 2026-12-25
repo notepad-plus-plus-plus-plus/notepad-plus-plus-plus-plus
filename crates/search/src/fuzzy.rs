@@ -162,19 +162,17 @@ fn score_alignment(
     let mut score = 0i64;
     let mut previous: Option<usize> = None;
     for (position, &index) in alignment.iter().enumerate() {
-        let matched = hay_lower[index];
-
         if position == 0 && index == 0 {
             score += PREFIX_BONUS;
         }
-        if index == 0 {
-            score += BOUNDARY_BONUS;
-        } else if SEPARATORS.contains(&hay_lower[index - 1]) {
-            score += BOUNDARY_BONUS;
-        } else if hay_chars[index - 1].is_lowercase() && hay_chars[index].is_uppercase() {
-            // camelCase hump: the original characters decide — the folded
-            // copy lost the case, and mixing the two made every pair in
-            // an all-caps word read as a hump.
+        // A word boundary is the haystack's start, a separator before the
+        // match, or a camelCase hump — the original characters decide the
+        // hump: the folded copy lost the case, and mixing the two made
+        // every pair in an all-caps word read as a hump.
+        if index == 0
+            || SEPARATORS.contains(&hay_lower[index - 1])
+            || (hay_chars[index - 1].is_lowercase() && hay_chars[index].is_uppercase())
+        {
             score += BOUNDARY_BONUS;
         }
         if let Some(previous_index) = previous {
