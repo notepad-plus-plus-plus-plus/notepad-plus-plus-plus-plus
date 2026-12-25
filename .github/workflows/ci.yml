@@ -221,7 +221,7 @@ jobs:
           if (-not $vsPath) { Write-Error "no Visual Studio C++ tools found"; exit 1 }
           Import-Module (Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
           Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64"
-          cl /nologo /std:c11 /W4 examples\c-host\main.c
+          cl /nologo /std:c11 /W4 /Fe:c_host_example.exe examples\c-host\main.c
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & .\c_host_example.exe (Resolve-Path target\debug\Lexilla.dll).Path
           if ($LASTEXITCODE -ne 0) { exit 1 }
