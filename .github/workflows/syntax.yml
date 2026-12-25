@@ -49,7 +49,7 @@ jobs:
         # RESOLVE for a fixture on a fresh checkout (the `binary` macro
         # sets -text, so `git check-attr text` must report `unset`).
         run: |
-          probe=$(ls crates/syntax/crates/syntax/tests/fixtures/*.txt | head -1)
+          probe=$(find crates/syntax/crates/syntax/tests/fixtures -maxdepth 1 -name '*.txt' | head -n 1)
           attrs=$(git check-attr text -- "$probe")
           echo "$attrs"
           case "$attrs" in
@@ -284,7 +284,13 @@ jobs:
 
       - name: Verify Lexilla exports
         run: |
-          dylib=$(ls -1 target/$RUST_TARGET/debug/libLexilla.dylib target/debug/libLexilla.dylib 2>/dev/null | head -1)
+          dylib=""
+          for candidate in "target/$RUST_TARGET/debug/libLexilla.dylib" "target/debug/libLexilla.dylib"; do
+            if [ -f "$candidate" ]; then
+              dylib="$candidate"
+              break
+            fi
+          done
           nm -gU "$dylib" > exports.txt
           for symbol in CreateLexer GetLexerCount GetLexerName GetLexerFactory \
                         LexerNameFromID GetLibraryPropertyNames SetLibraryProperty \
@@ -305,7 +311,13 @@ jobs:
           fi
           clang++ -std=c++17 -Wall -Wextra $arch_flags \
             crates/syntax/crates/syntax-cabi/host/host_roundtrip.cxx -o host_roundtrip
-          dylib=$(ls -1 target/$RUST_TARGET/debug/libLexilla.dylib target/debug/libLexilla.dylib 2>/dev/null | head -1)
+          dylib=""
+          for candidate in "target/$RUST_TARGET/debug/libLexilla.dylib" "target/debug/libLexilla.dylib"; do
+            if [ -f "$candidate" ]; then
+              dylib="$candidate"
+              break
+            fi
+          done
           ./host_roundtrip "$dylib"
 
       - name: no_std engine builds (alloc-only, std feature off)
