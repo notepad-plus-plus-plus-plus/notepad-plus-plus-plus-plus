@@ -15,11 +15,12 @@
 ;   HOMEPAGE           the project URL
 
 Unicode true
+; x86-unicode stub carrying an x64 payload: the Windows NSIS package
+; ships no amd64 stubs, and the standard distribution's x86 stub runs
+; everywhere this product can (the arch guard below refuses anything
+; but 64-bit Windows, and SetRegView 64 with $PROGRAMFILES64 handle
+; the 64-bit view from the 32-bit stub).
 SetCompressor /SOLID lzma
-; amd64-unicode needs the compressor chosen first: the Windows NSIS
-; package ships no zlib-amd64 stub for the default compressor, and
-; Target would fail to find one for it.
-Target amd64-unicode
 ManifestDPIAware true
 ManifestDPIAwareness PerMonitorV2
 RequestExecutionLevel admin
