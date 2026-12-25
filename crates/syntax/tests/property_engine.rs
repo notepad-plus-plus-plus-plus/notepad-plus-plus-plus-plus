@@ -1924,6 +1924,23 @@ const WINDOW_EXEMPT_LEXERS: &[&str] = &["cpp", "latex", "raku"];
 /// pass replayed the ORIGINAL document instead of the case's CRLF
 /// twin, under-measuring `\r`/`\n` splits until the twin transform
 /// was mirrored exactly.
+///
+/// EXTENDED-SOAK ADDITION — `as` and `asm` (2026-12-25, 1.0 final
+/// campaign): the extended soak (`PROPERTY_CAMPAIGN=extended`, master
+/// seed `0x005eed1390000001`) found whole-vs-per-line-fresh style
+/// divergences the default budget's documents never generate (`as:6`
+/// and `asm:28` — the two profiles of the same upstream assembler
+/// module): one word styles `SCE_ASM_CPUINSTRUCTION` (6) in a per-line
+/// restart but `SCE_ASM_IDENTIFIER` (5) whole-file (as: byte 689;
+/// asm: byte 2761 of a 3150-byte document). Adjudicated against the
+/// compiled reference with the exact documents and the campaign's
+/// real keyword CONTENTS (`tools/build-probes.sh` + `tools/
+/// probe_per_line.cxx`): the reference diverges IDENTICALLY — first
+/// style diff at the same byte, whole 0x05 vs per-line 0x06, `0 state
+/// diffs, 0 level diffs, 1 style diffs` (as: over 138 lines; asm:
+/// over 313) — and whole-file parity holds on both documents (our
+/// port vs `reference_dump`: 0 style bytes differ, 1272/3150), so the
+/// port is reference-faithful both ways.
 const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "COBOL",
     "DMIS",
@@ -1931,6 +1948,8 @@ const RESTART_EXEMPT_LEXERS: &[&str] = &[
     "TAL",
     "abl",
     "ada",
+    "as",
+    "asm",
     "au3",
     "avs",
     "bib",

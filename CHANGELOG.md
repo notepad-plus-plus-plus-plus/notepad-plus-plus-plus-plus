@@ -4,6 +4,60 @@ All notable changes to this project are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 versioning scheme is [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] — 2026-12-25
+
+Syntax 1.0 — the Phase 9 release-discipline round. The classic engine's
+compatibility surface is frozen: 139/139 reference lexers at byte-exact
+parity, the Lexilla-compatible C ABI, refined mode, the property-campaign
+wall, no_std/WASM, and the full host documentation programme.
+
+### Added — release discipline
+
+- **MSRV decision: 1.85.** `rust-version = "1.85"` is pinned in the
+  workspace manifest — edition 2024's own minimum — and verified with
+  the full engine suite, the whole-workspace check and the
+  wasm32-unknown-unknown build on 1.85.0. CI re-checks the engine and
+  its `no_std` build on every push.
+- **Final campaign — the extended soak.** `PROPERTY_CAMPAIGN=extended`
+  ran the whole catalogue with tripled document budgets, both feature
+  sets, collecting every violation for adjudication against the
+  compiled reference (probes built from the committed sources). The
+  soak earned its keep:
+  - **One port bug found and fixed** — `makefile`: the operator
+    styling computed `start_line + i - 1` in unsigned arithmetic and
+    panicked (debug) on a document whose very first byte is `:` or
+    `=`. The reference's `Sci_PositionU` arithmetic wraps to -1 and
+    its buffered `ColourTo` then takes the empty-range no-op; the fix
+    passes the wrap through to our `colour_to`, which already models
+    that behaviour — byte-exact on every input, defined on all of them.
+  - **Two new measured exemptions** — `as` and `asm` (the reference
+    assembler module's two profiles) are per-line-restart-unstable on
+    extended-budget soup: one word styles `SCE_ASM_CPUINSTRUCTION` in
+    a per-line restart but `SCE_ASM_IDENTIFIER` whole-file. The
+    compiled reference diverges identically in position and direction
+    (byte 689 / 2761, whole 0x05 vs per-line 0x06, one style diff
+    each), and whole-file parity on both documents is exact — the
+    port is reference-faithful both ways. They join
+    `RESTART_EXEMPT_LEXERS` (62 measured members) with the full
+    evidence in docs/exemption-audit.md and docs/compatibility.md.
+  - **One genuine reference hang made terminating** — `modula` on a
+    304-byte soup document: the reference's identifier scanner decides
+    on the decoded character (`sc.ch`, a letter) but fills its buffer
+    with raw bytes, so a multi-byte sequence yields a zero-length word
+    and `Forward(0)` spins forever — the compiled reference hangs
+    identically at the same byte (verified with `probe_per_line`;
+    the campaign's watchdog kills it at 1800 s). Our port now advances
+    one character when the word length is zero: defined, terminating,
+    and byte-identical on every input where the reference terminates
+    (the full default suite stays green, all fixtures byte-exact).
+- **Scoreboard refreshed** (docs/roadmap-strongest.md §5/§6): the
+  capability matrix now reflects the shipped state (142 lexers under
+  `extended`, 577 reference fixtures, three-OS host verification, the
+  campaign wall, the docs programme, the measured head-to-head), and
+  every closed §6.2 gap is struck with its close date. The one
+  honestly-open item left is Edit-side (`property_set` through the
+  adapter, tracked with Edit).
+
 ## [0.13.0] — 2026-12-25
 
 Roadmap Phase 5 instalment 5: `groovy` (the Groovy language) joins
@@ -72,6 +126,7 @@ exposed in `kotlin`.
   per-line-fresh, per-line-restart, three window sizes and CRLF
   checks, all green); the default configuration keeps the frozen
   reference streams at 5004.
+
 
 ## [0.12.0] — 2026-12-25
 

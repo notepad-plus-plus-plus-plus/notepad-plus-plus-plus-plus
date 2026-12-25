@@ -357,6 +357,21 @@ Lexilla 5.6.0; probe tools committed under `tools/`):
   window starting inside an inactive region as active). Restart and
   window comparisons are skipped for exactly the measured set; the
   runs themselves (no-panic, no-hang, determinism) still execute.
+- `as` and `asm` (the two profiles of the reference's assembler
+  module) joined the measured restart set during the 1.0
+  final-campaign extended soak (2026-12-25): the extended budget
+  generated documents (`as:6`, `asm:28`, master seed
+  `0x005eed1390000001`) where one word styles
+  `SCE_ASM_CPUINSTRUCTION` in a per-line restart but
+  `SCE_ASM_IDENTIFIER` whole-file (as: byte 689; asm: byte 2761 of a
+  3150-byte document). The compiled reference — fed the exact
+  documents and the campaign's real keyword contents — diverges
+  identically in both position and direction (whole `0x05` vs
+  per-line `0x06`; `0 state diffs, 0 level diffs, 1 style diffs`
+  over 138/313 lines), and whole-file parity on both documents is
+  exact (our port vs `reference_dump`: 0 style bytes differ of
+  1272/3150). The default campaign's documents never expose it; the
+  extended soak does, and the exemption is measured, not assumed.
 
 The campaign's convergence state (2026-12-24, after the first
 collect run and the re-adjudication):

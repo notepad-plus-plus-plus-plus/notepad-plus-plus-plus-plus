@@ -212,7 +212,12 @@ impl LexerMakeFile {
                     };
                     styler.colour_to(start_line + last_non_space as usize, attribute);
                 }
-                styler.colour_to(start_line + i - 1, SCE_MAKE_DEFAULT);
+                // `start_line + i - 1` underflows when the very first
+                // byte of the document is the operator (the reference's
+                // Sci_PositionU arithmetic wraps to -1 and its buffered
+                // ColourTo then takes the empty-range no-op; colour_to
+                // models that wrap via wrapping_add, so pass it through)
+                styler.colour_to((start_line + i).wrapping_sub(1), SCE_MAKE_DEFAULT);
                 styler.colour_to(start_line + i + length_operator, SCE_MAKE_OPERATOR);
                 b_special = true; // Only react to the first ':' or '=' of the line
                 state = SCE_MAKE_DEFAULT;

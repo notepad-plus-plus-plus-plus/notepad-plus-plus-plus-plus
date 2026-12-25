@@ -11,6 +11,9 @@ default-members = ["crates/syntax"]
 [workspace.package]
 version = "0.13.0"
 edition = "2024"
+# MSRV: edition 2024's own minimum, verified with the full engine suite
+# and the wasm32 build (1.0.0); CI re-checks it on the Linux job.
+rust-version = "1.85"
 authors = ["notepadrust contributors"]
 repository = "https://github.com/notepadrust/Syntax"
 

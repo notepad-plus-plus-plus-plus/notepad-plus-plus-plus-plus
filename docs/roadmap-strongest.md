@@ -429,27 +429,27 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable.
 | Memory-safety record | OOB/crash class impossible in the engine; unsafe confined to the audited ABI crate | 2024–26 dominated by OOB writes/hangs/crashes; ctype UB fixed only in 5.6.0 |
 | Standalone build | ● self-contained | ○ requires peer Scintilla headers |
 | Runtime dependencies | 0 (one optional first-party crate behind the `edit` feature) | 0 third-party (C++ stdlib) |
-| Catalogue | 138/139 modules (Phase 1 → 139) | 139 modules |
-| Style metadata (`NamedStyles` family) | ● every catalogue entry ships a `LexicalClass` array, metadata-suite-verified | ◐ ~40 lexers ship arrays |
-| Byte-exact oracle vs the reference | ● 554 compiled-reference fixtures + vendored corpus × 3 modes + metadata snapshot + ABI | — (cannot oracle itself) |
+| Catalogue | 139/139 reference modules (frozen) + 4 first-party under the opt-in `extended` feature (dockerfile, hcl, swift, kotlin) | 139 modules |
+| Style metadata (`NamedStyles` family) | ● every entry's metadata surface suite-verified; 35 entries ship populated style-name arrays — exactly the modules that have them upstream (generated per-lexer catalogue: docs/styles.md) | ◐ ~40 lexers ship arrays |
+| Byte-exact oracle vs the reference | ● 577 compiled-reference fixtures (589 with the first-party) + vendored corpus × 3 modes + metadata snapshot + ABI | — (cannot oracle itself) |
 | Corpus verification modes | ● whole-file, per-line restart, CRLF/LF (all vendored docs) + fixtures | ● whole-file, per-line restart, CRLF/LF |
 | Unit tests for support classes | ● ports of the reference cases + Rust-native additions | ● Catch2 suite |
 | C ABI | ● 8 protocol symbols + additive `ReleaseLexer`; 28-slot vtable reconstruction | ● 8 symbols |
 | Factory entry points | ● works for every entry (documented divergence) | ◐ null for 88/139 |
-| ABI verification in CI | ● independent C++ host, Linux + Windows (macOS pending) | ◐ self-hosted TestLexers/Metadata on 3 OS |
+| ABI verification in CI | ● independent C++ host + minimal C host example, Linux + Windows + macOS (aarch64 and x86_64) | ◐ self-hosted TestLexers/Metadata on 3 OS |
 | Threading | ● race-free `OnceLock` init; `Send` instances; documented model | ○ documented-by-absence unsynchronized init |
 | Benchmarks | ● 17-case suite in CI, variance band documented | ○ none |
-| Fuzzing | ○ Phase 4 | ○ none in CI |
+| Fuzzing | ● the deterministic property campaign (generated soup × every lexer: restart, window, CRLF, no-panic/no-hang) runs un-ignored and green in CI, plus the extended-soak mode; every exemption measured against the compiled reference | ○ none in CI |
 | Incremental re-lex protocol | ● position+length API; restart from edited line with preceding style byte; proven against Edit | ● same API shape; per-line pass in its harness |
-| Stability guarantees | ◐ enforced on corpus+fixtures today; property engine Phase 4 | ◐ enforced by its harness on its corpus |
-| `PropertyNames()` ordering | ◐ definition order (Phase 0 aligns to the reference's sorted order) | ● sorted (`std::map`) |
+| Stability guarantees | ● the campaign wall in CI + the exemption ledger, every entry probe-verified against the compiled reference and re-audited content-fed (docs/exemption-audit.md) | ◐ enforced by its harness on its corpus |
+| `PropertyNames()` ordering | ● definition order — the reference is definition-order too; pinned order-exact by a golden-based parity test | ● definition order (verified, not `std::map`) |
 | Unicode tables | ● Unicode 17.0.0, generated table, provenance-noted | ● Unicode 17.0.0 |
 | Portability targets | ● Linux/Windows/macOS CI; `no_std`+`alloc` engine; wasm32-unknown-unknown with byte-parity verification | ● Linux/Windows/macOS builds |
-| Extensibility for new lexers | ◐ planned `extended` catalogue feature with a documented ID-allocation policy | ◐ `AddStaticLexerModule` (requires ABI-identical builds — the reference's own header warns) |
+| Extensibility for new lexers | ● the opt-in `extended` feature ships (4 first-party lexers at the full evidence bar); ID-200+ policy documented; C surface frozen pending the designed additive ABI v2 | ◐ `AddStaticLexerModule` (requires ABI-identical builds — the reference's own header warns) |
 | Provenance discipline | ● `PROVENANCE.md`, dual licence, vendored corpus isolated to test data | — (upstream origin) |
-| Documentation | ◐ README + per-lexer table; docs/ programme Phase 8 | ◐ protocol docs live in Scintilla's doc set |
-| Development cadence | 87 commits, 2026-12-20 → 12-22, single active maintainer | ~quarterly releases, one maintainer, 27-year history |
-| Measured head-to-head performance | ○ Phase 2 builds the harness | — (publishes nothing) |
+| Documentation | ● integration.md, abi.md, generated styles.md, generated README table, both host examples compiled and run in CI on all three OSes | ◐ protocol docs live in Scintilla's doc set |
+| Development cadence | 129 commits, 2026-12-20 → 12-25 | ~quarterly releases, one maintainer, 27-year history |
+| Measured head-to-head performance | ● per-lexer, over every committed document, CI-gated; aggregate 0.995–1.016× after the Phase 6 programme (0.75× before) | — (publishes nothing) |
 
 ---
 
@@ -465,9 +465,10 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable.
    `#![forbid(unsafe_code)]`, whose entire 2024–26 reference bug class
    is impossible by construction, and which had to *tolerate the
    reference's own out-of-bounds behaviour* to build its oracle.
-3. **Verification depth** — reference corpus (231 docs × 3 modes) +
-   554 compiled-reference fixtures + metadata snapshot + unit ports +
-   ABI suite + independent C++ host, all in CI. The reference runs
+3. **Verification depth** — reference corpus (228 docs × 3 modes) +
+   577 compiled-reference fixtures (589 with the first-party) +
+   metadata snapshot + unit ports + ABI suite + independent C++ and C
+   hosts + the deterministic property campaign, all in CI. The reference runs
    none of an independent host or a self-oracle.
 4. **Threading** — race-free init, `Send` instances, documented model.
 5. **The factory fix** — a working factory for every entry; the
@@ -489,13 +490,13 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable.
 | 3 | ~~`PropertyNames()` ordering diverges~~ **Closed 2026-12-23 (Phase 0)**: the divergence was unverified — the reference is definition-order and the ports already match; now pinned order-exact by a golden-based parity test (the planned "sort" would have created the divergence) | 0 |
 | 4 | Property *values* cannot reach a wrapped lexer through the Edit adapter (`property_set` not surfaced; untested path) | 0 (coordinated with Edit) — **still open** |
 | 5 | ~~No measured head-to-head performance vs the compiled reference~~ **Closed 2026-12-23 (Phase 2)**: measured over every committed document, CI-gated — aggregate 0.82×, gap narrowing (Phase 6 step 1 in) (see `docs/benchmarks.md`) | 2 |
-| 6 | Refined mode does not exist — reference quirks are preserved in classic mode by contract with no opt-out for hosts that want the *fixed* behaviour | 3 |
-| 7 | No fuzzing, and stability is enforced only on the committed corpus/fixtures, not on generated inputs | 4 |
-| 8 | Nothing ships beyond the reference catalogue — "strongest ever" needs languages the reference cannot highlight at all (Swift, Kotlin, Dockerfile, HCL/Terraform, Groovy are headline examples) | 5 |
-| 9 | Per-lexer performance vs the reference unmeasured; likely losers unoptimized | 6 |
-| 10 | `std`-only engine; no `no_std`/WASM story; no macOS CI | 7 |
-| 11 | No docs/ programme, no host examples, no CHANGELOG/tags discipline | 8 |
-| 12 | The shared cpp inactive/substyle style-name gap (upstream's own `// TODO: inactive and substyles`) — at parity with upstream, but parity with a TODO is still a TODO | 3 |
+| 6 | ~~Refined mode does not exist~~ **Closed 2026-12-23 (Phase 3, 0.4.0 + 0.5.0)**: `create_lexer_refined`, the 71-site capacity audit, named inactive/sub-styles, strict property validation, the divergence ledger | 3 |
+| 7 | ~~No fuzzing~~ **Closed 2026-12-24 (Phase 4)**: the deterministic property campaign over generated soup runs UN-IGNORED and green in CI — restart, window, CRLF and no-panic/no-hang invariants over every catalogue lexer — plus the `PROPERTY_CAMPAIGN=extended` soak mode (the 1.0 final campaign re-ran it and adjudicated two more measured reference instabilities, `as`/`asm`, into the ledger) | 4 |
+| 8 | ~~Nothing ships beyond the reference catalogue~~ **Closed 2026-12-24/25 (Phase 5, instalments 1–4)**: the opt-in `extended` feature ships `dockerfile`, `hcl` (Terraform), `swift` and `kotlin` at the full evidence bar; the C ABI catalogue stays frozen at the reference 139 (ABI v2 is the designed extension point) | 5 |
+| 9 | ~~Per-lexer performance unmeasured~~ **Closed 2026-12-23 (Phase 2 + 6)**: per-lexer head-to-head over every committed document, CI-gated; the eight-step optimisation programme took the aggregate from 0.75× to 0.995–1.016× | 6 |
+| 10 | ~~std-only; no no_std/WASM/macOS~~ **Closed 2026-12-24 (Phase 7, 0.8.0)**: `no_std`+`alloc` engine, wasm32-unknown-unknown with byte-parity harness, macOS aarch64+x86_64 in CI | 7 |
+| 11 | ~~No docs programme/examples/tags~~ **Closed 2026-12-25 (Phase 8, 0.11.0)**: integration.md, abi.md, generated styles.md, both host examples compiled AND run in CI on all three OSes, the generated README table, the maintained CHANGELOG | 8 |
+| 12 | ~~cpp inactive/substyle style-name gap~~ **Closed 2026-12-23 (Phase 3)**: refined mode ships the named styles upstream left as a TODO; classic mode keeps byte-parity by contract | 3 |
 
 ---
 
@@ -1281,7 +1282,7 @@ proving which clamps are observable · the third reference-bug record
 | 6 — Performance programme | **Steps 1-4 landed** (2026-12-23, 0.5.1/0.6.1/0.6.2/0.6.3) | step 1: allocation, re-read and per-call-zeroing removal (0.753x -> 0.817x); step 2: right-sized accessor buffers + reused line buffers (0.817x -> 0.841x); step 3: read-path inlining, `memcmp` word lookups, real substring search (0.839x -> **0.887x**); steps 4-6: the word paths stop allocating, and the per-byte read stops calling — 38 lexers' per-word `String`/`Vec` dropped for byte lookups (steps 4-5: 0.883x -> 0.899x, then **0.894x -> 0.936x**); steps 6-8, **closing Phase 6 at parity**: step 6 (the per-byte read stops calling — an ASCII fast path in `get_next_char`; A/B **0.901x -> 0.987x**, ours +10.5%), step 7 (per-word kilobyte memsets dropped via length-returning `get_current_len`; the CI gate gained an absolute 0.75x floor after tcmd's 2x cross-machine swing false-failed it), step 8 (a 128-entry ASCII category table replaces the per-byte `std::lower_bound` the reference still pays — A/B **0.982x -> 1.016x/0.995x**, visualprolog 0.85 -> **2.0x**, `word_buffer_boundary` 49 -> 167 MB/s). Full-tree aggregate now reads **0.995-1.016x on same-code runs, from 0.75x when Phase 6 began**; the sub-0.9 tail (small-doc fixed-cost class, bouncy errorlist, haskell/julia/raku 0.86-0.89x) is documented, not chased; byte-exactness re-verified per change |
 | 7 — Portability (no_std/WASM/macOS) | **Complete** (2026-12-24, 0.8.0) | the engine is `no_std` + `alloc` behind a default-on `std` feature (the port files unchanged: `extern crate alloc as std` alias + an `alloc_compat` glob; the catalogue is a const slice — thread-safe by construction, the `OnceLock` gone); `wasm32-unknown-unknown` build + the `syntax-wasm` example crate with a generated 139-doc corpus, a committed checksum table and a node harness — **wasm/host byte-parity 139/139** in CI; macOS CI job mirrors Linux (fmt/clippy/tests/edit/cabi `.dylib` export check/clang++ host round-trip) on aarch64 + x86_64; the ABI v2 decision recorded (`docs/abi-v2-decision.md`: deferred with binding triggers and constraints) |
 | 8 — Docs and host ergonomics | **Complete** (2026-12-25, 0.11.0) | the docs programme shipped: `docs/integration.md` (Document trait, the incremental re-lex protocol with the init-style rule, fold-level words, sub-styles, the instance model), `docs/abi.md` (the 8 symbols, the 28-slot ILexer5 and 24-slot IDocument vtables, buffer lifetimes, linking, drop-in usage), and `docs/styles.md` — the per-lexer style catalogue GENERATED from the shipped LexicalClass arrays (141 lexers, 1014 named styles, first-party marked; `tools/gen_styles_md.py`, CI-checked); both examples compile AND run in CI on all three platforms: `examples/rust-host/` (a real Document implementation + highlight dump + an edit re-lex demo) and `examples/c-host/` (load, create, lex, release — vtables declared inline, no headers needed); the README per-lexer table is now generated (`tools/gen_readme_table.py`: 131 rows in catalogue order, SCLEX ids from constants, fixture/upstream/style counts computed from the committed suite artifacts; curated notes live in `tools/readme_lexer_notes.py`) and the Status claims are auto-refreshed from the same artifacts — CI regenerates and diffs both; engine coverage measured with `-C instrument-coverage` (`tools/coverage.py`, report at `bench/coverage-report.txt`): **89.2% line / 79.2% function coverage** of `crates/syntax/src`, 128 of 139 files ≥80%, the misses classified as Lexer5 default-surface impls (exercised through the C ABI tests instead), faithful ports of the reference's own dead branches (kept by the porting policy), and defensive host-fallback paths — no deletable dead code found |
-| 9 — Syntax 1.0 | Not started | |
+| 9 — Syntax 1.0 | **In progress** (2026-12-25) | landed so far: the API audit (public surface clean — 18 documented modules, 4 entry-point functions; feature flags `std`/`edit`/`extended` documented and frozen); **MSRV decided: 1.85** (pinned `rust-version`, full suite + workspace + wasm32 verified on 1.85.0, CI step added); the final campaign's extended soak ran and **earned its keep**: one port bug fixed (`makefile` unsigned underflow — reference-faithful wrap semantics now passed through), one genuine reference hang made terminating (`modula` zero-length-word `Forward(0)` — the compiled reference hangs identically, probe-verified; our port advances one character, all fixtures still byte-exact), and two new measured restart exemptions (`as`, `asm` — probe-verified identical divergence + exact whole-file parity; 62 measured ledger members); scoreboard §5/§6 refreshed (11 matrix rows current, 7 closed gaps struck, the one honest-open Edit-side item kept); `gen_readme_table.py` first-party set now derived from the metadata dump (the hardcoded list had gone stale); CHANGELOG 1.0.0 drafted. Remaining: the full extended collect re-run (modula's fix unblocks the sweep), the 1.0 head-to-head measurement, wasm parity + coverage refresh on the final tree, the version bump and the 1.0.0 tag |
 | 10 — ENGINE-2 core | Not started | Pilots: `null`, `errorlist`, `bash`, `cpp` |
 | 11 — Priority languages on ENGINE-2 | Not started | Order fixed in the phase table |
 | 12 — Breadth + fold model v2 | Not started | Tooling first; holdouts listed |

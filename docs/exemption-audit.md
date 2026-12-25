@@ -228,3 +228,32 @@ done
 The audit ran on 2026-12-25 against Lexilla 5.6.0
 (`lexilla-master`), master seed `0x005eed1390000001` (the campaign
 default).
+
+## Addendum: the 1.0 final-campaign extended soak (2026-12-25)
+
+The Phase 9 extended soak (`PROPERTY_CAMPAIGN=extended`, the same
+master seed) re-ran both campaign modes over the whole catalogue and
+surfaced whole-vs-per-line-fresh divergences the default budget's
+documents never generate — `as:6` and `asm:28` (the two profiles of
+the reference's assembler module; one style diff each:
+`SCE_ASM_CPUINSTRUCTION` in the per-line restart vs
+`SCE_ASM_IDENTIFIER` whole-file, at byte 689 of 1272 and byte 2761 of
+3150). Adjudicated with the same discipline as the audit above,
+probes rebuilt from the committed sources via `tools/build-probes.sh`:
+
+- `probe_per_line {as,asm} @kw0 … @kw7 - doc` (each case's own
+  document and the campaign's keyword contents): the compiled
+  reference diverges identically in both position and direction —
+  first style diff at the same byte, whole `0x05` vs per-line `0x06`,
+  `0 state diffs, 0 level diffs, 1 style diffs` (over 138 / 313
+  lines);
+- `reference_dump` whole-file parity on the same documents: our port
+  matches the reference on all 1272 / 3150 style bytes.
+
+Conclusion: reference-faithful restart instabilities, whole-file
+parity intact. `as` and `asm` joined `RESTART_EXEMPT_LEXERS` (62
+restart-unstable members now, up from 60); no port bug, KNOWN_BUGS
+stays empty. Reproduce either side with `PROPERTY_CAMPAIGN=extended
+PROPERTY_SEED=0x005eed1390000001 PROPERTY_CASE=<as:6|asm:28> cargo
+test --test property_engine -- --test-threads=1` (bypasses the
+exemptions).

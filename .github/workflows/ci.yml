@@ -99,6 +99,12 @@ jobs:
       - name: no_std engine builds (alloc-only, std feature off)
         run: cargo build -p notepadrust-syntax --no-default-features
 
+      - name: MSRV 1.85 builds (engine + no_std)
+        run: |
+          rustup toolchain install 1.85.0 --profile minimal
+          cargo +1.85.0 check -p notepadrust-syntax
+          cargo +1.85.0 check -p notepadrust-syntax --no-default-features
+
       - name: WASM build + parity harness (wasm32-unknown-unknown)
         run: |
           rustup target add wasm32-unknown-unknown

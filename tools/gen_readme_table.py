@@ -129,10 +129,22 @@ def render():
     return rows
 
 
+def firstparty_lexers():
+    """The opt-in `extended` lexers: names from the firstparty metadata
+    dump (never hardcoded — new Phase 5 instalments land there)."""
+    out = []
+    for line in META_FP.read_text().splitlines():
+        if line.startswith("Lexer "):
+            out.append(line.split(" ", 1)[1].strip())
+    return out
+
+
 def refresh_status_numbers(text):
     """Update the measured counts quoted in the Status prose."""
     fixtures = fixture_counts()
-    ref_fix = sum(v for k, v in fixtures.items() if k not in ("dockerfile", "hcl"))
+    firstparty = firstparty_lexers()
+    ref_fix = sum(
+        v for k, v in fixtures.items() if k not in firstparty)
     # the differential layer's expected files cover the reference ports
     expected_files = ref_fix * 2
     corpus = upstream_counts(catalogue_order()[0])

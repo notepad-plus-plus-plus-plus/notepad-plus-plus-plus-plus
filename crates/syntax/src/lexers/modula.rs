@@ -309,6 +309,17 @@ impl LexerModula {
                                 i += 1;
                             }
                             let kl = i;
+                            // kl can be 0 when `sc.ch` is a decoded
+                            // (multi-byte) letter whose RAW byte is not
+                            // ASCII — the reference then calls
+                            // Forward(0) and spins forever (a genuine
+                            // reference hang, verified with
+                            // probe_per_line on the campaign's own
+                            // `modula:17` document). We advance one
+                            // character instead: defined, terminating,
+                            // and identical on every input where the
+                            // reference terminates.
+                            let kl = kl.max(1);
 
                             if key_words.in_list(&buf[..kl]) {
                                 sc.set_state(SCE_MODULA_KEYWORD);
@@ -337,7 +348,7 @@ impl LexerModula {
                                 }
                                 i += 1;
                             }
-                            let kl = i;
+                            let kl = i.max(1); // see the upper-case branch
 
                             sc.set_state(SCE_MODULA_DEFAULT);
                             sc.forward_by(kl as isize);
