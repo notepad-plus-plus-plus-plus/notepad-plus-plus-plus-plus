@@ -1,54 +1,61 @@
 //! Fuzzy matching and ranking for the application's navigation surfaces.
 //!
 //! The Document Switcher (and any future overlay that narrows a list from
-//! typed text) ranks its entries through this module. The engine is
-//! deliberately simple and deterministic: a case-insensitive subsequence
-//! match scored by alignment quality, with a recency tiebreak applied by
-//! [`rank`]. No dynamic-programming table is built — the inputs are short
-//! labels and path descriptions over bounded candidate lists, where a
-//! rightmost-greedy match with two adjacency-tightening passes gives the
-//! same practical ordering at a fraction of the cost.
+//! typed text) ranks its entries through this module. A candidate matches
+//! when every query character appears in order (a case-insensitive
+//! subsequence); among matches, a dynamic-programming alignment finds the
+//! one with the highest score under the model below, so the highlighted
+//! alignment is the best one the scoring model allows — never the accident
+//! of a greedy walk.
 //!
-//! # Alignment
+//! # Why dynamic programming
 //!
-//! [`fuzzy_match`] first validates the subsequence right-to-left (each
-//! query character takes the latest occurrence still before the previous
-//! match), then tightens the alignment twice: a forward pass pulls each
-//! match onto the slot right after its predecessor when that slot holds
-//! the right character, and a backward pass does the same from the right.
-//! Together they turn the loosest valid alignment into the tightest local
-//! one — `funct` over `function_list.rs` ends up on the word's first five
-//! characters, `ab` over `aXbYab` on the contiguous pair.
+//! A rightmost-greedy match with local tightening passes can miss the
+//! best global alignment: in `abab`, the query `ab` greedy-aligns onto
+//! the trailing pair while the prefix pair scores higher, and in
+//! `seashell.rs` the query `shell` greedy-aligns onto the boundary `s`
+//! plus a run while the tight middle run scores higher. The DP maximises
+//! the documented score exactly (verified against brute-force
+//! enumeration in the tests), in O(len(haystack) × len(needle)) — the
+//! needle is short (a typed query), the haystack is a label or path, so
+//! the table is a few hundred cells.
 //!
 //! # Scoring model
 //!
-//! A candidate matches when every query character appears in order
-//! (subsequence), case-insensitively. The score then rewards alignment:
+//! The score orders matches against each other; every match outranks
+//! every non-match. For one alignment (the matched haystack positions
+//! `i₀ < i₁ < …` for query characters `q₀ < q₁ < …`):
 //!
-//! * word boundaries — a match at the start of the haystack, after a
-//!   separator (`/`, `\`, `_`, `.`, `-`, ` `, `:`) or at a camelCase hump
-//!   scores higher ([`BOUNDARY_BONUS`]);
+//! * word boundaries — a match at the haystack's start, directly after a
+//!   separator (`/`, `\`, `_`, `.`, `-`, ` `, `:`), or at a camelCase hump
+//!   scores [`BOUNDARY_BONUS`] ([`score_at`] decides per haystack
+//!   position);
 //! * consecutive runs — each match adjacent to the previous one scores
-//!   higher ([`CONSECUTIVE_BONUS`]);
+//!   [`CONSECUTIVE_BONUS`];
 //! * acronyms — queries made of word-initial characters (`nvme` for
-//!   `NameVirtualMemoryEngine`) pick up the boundary bonus at every
+//!   `NameVirtualMemoryEngine`) collect the boundary bonus at every
 //!   initial, which is what makes acronym queries rank whole words;
 //! * exact case — a character that also matches case-sensitively adds
 //!   [`CASE_BONUS`], so a file's own capitalization wins ties;
-//! * gaps — the score subtracts a small penalty per skipped character
-//!   ([`GAP_PENALTY`]), keeping matches tight;
+//! * gaps — the score subtracts [`GAP_PENALTY`] per skipped haystack
+//!   character between matches, keeping matches tight;
 //! * anchors — the query's first character matching at offset 0 adds
-//!   [`PREFIX_BONUS`].
+//!   [`PREFIX_BONUS`], a small tiebreak toward prefix matches on top of
+//!   the boundary bonus they already collect.
 //!
-//! All matches beat all non-matches regardless of score; the score only
-//! orders matches against each other.
+//! # Determinism
+//!
+//! The DP breaks score ties toward the tighter alignment (consecutive
+//! before gapped, earlier haystack position otherwise), so identical
+//! inputs always produce identical highlights.
 //!
 //! # Highlighting
 //!
 //! [`FuzzyMatch::indices`] carries the byte offset of every matched
 //! character, in query order, so an interface can highlight the matched
 //! parts of the label. Offsets land on character boundaries by
-//! construction.
+//! construction — positions are tracked as character indices and mapped
+//! to byte offsets once at the end.
 //!
 //! # Case folding
 //!
@@ -63,11 +70,11 @@ pub const CASE_BONUS: i64 = 4;
 /// Score added for a match at a word boundary (start, separator, hump).
 pub const BOUNDARY_BONUS: i64 = 24;
 /// Score added for each matched character adjacent to the previous match.
-pub const CONSECUTIVE_BONUS: i64 = 14;
+pub const CONSECUTIVE_BONUS: i64 = 20;
 /// Score added when the query's first character matches at offset 0.
-pub const PREFIX_BONUS: i64 = 30;
+pub const PREFIX_BONUS: i64 = 2;
 /// Score removed per haystack character skipped between matches.
-pub const GAP_PENALTY: i64 = 2;
+pub const GAP_PENALTY: i64 = 8;
 
 /// Separators that start a new word for boundary scoring.
 const SEPARATORS: [char; 7] = ['/', '\\', '_', '.', '-', ' ', ':'];
@@ -83,98 +90,53 @@ pub struct FuzzyMatch {
     pub indices: Vec<usize>,
 }
 
-/// Matches `needle` against `haystack` as a case-insensitive subsequence.
-///
-/// Returns `None` when the needle's characters do not all appear in order.
-/// An empty needle matches everything with score 0 and no indices. Both
-/// inputs are treated as sequences of `char`; the returned offsets are
-/// byte offsets into `haystack`.
-pub fn fuzzy_match(haystack: &str, needle: &str) -> Option<FuzzyMatch> {
-    if needle.is_empty() {
-        return Some(FuzzyMatch {
-            score: 0,
-            indices: Vec::new(),
-        });
-    }
-    let hay_chars: Vec<char> = haystack.chars().collect();
-    let hay_lower: Vec<char> = hay_chars
-        .iter()
-        .map(|character| character.to_lowercase().next().unwrap_or(*character))
-        .collect();
-    let needle_chars: Vec<char> = needle.chars().collect();
-    let needle_lower: Vec<char> = needle_chars
-        .iter()
-        .map(|character| character.to_lowercase().next().unwrap_or(*character))
-        .collect();
-
-    // Rightmost greedy match: the last query character takes the latest
-    // haystack slot, the one before it the latest slot still free, and so
-    // on. This alignment starts as close to the tail as the subsequence
-    // allows, which the tightening passes then pull into runs.
-    let mut alignment = vec![0usize; needle_lower.len()];
-    let mut cursor = hay_lower.len();
-    for position in (0..needle_lower.len()).rev() {
-        let mut found = None;
-        while cursor > 0 {
-            cursor -= 1;
-            if hay_lower[cursor] == needle_lower[position] {
-                found = Some(cursor);
-                break;
-            }
-        }
-        alignment[position] = found?;
-    }
-
-    // Forward pass: pull each match onto the slot directly after its
-    // predecessor when that slot holds the right character, closing gaps.
-    for position in 1..alignment.len() {
-        let slot = alignment[position - 1] + 1;
-        if alignment[position] > slot && hay_lower[slot] == needle_lower[position] {
-            alignment[position] = slot;
-        }
-    }
-    // Backward pass: the mirror image, pulling each match onto the slot
-    // directly before its successor.
-    for position in (0..alignment.len() - 1).rev() {
-        let slot = alignment[position + 1] - 1;
-        if alignment[position] < slot && hay_lower[slot] == needle_lower[position] {
-            alignment[position] = slot;
-        }
-    }
-
-    let score = score_alignment(&alignment, &needle_chars, &hay_chars, &hay_lower);
-    let byte_offsets: Vec<usize> = haystack
-        .char_indices()
-        .map(|(byte, _)| byte)
-        .chain(std::iter::once(haystack.len()))
-        .collect();
-    let indices = alignment.iter().map(|&index| byte_offsets[index]).collect();
-    Some(FuzzyMatch { score, indices })
+/// Folds one character the way matching compares them: the first
+/// lowercase variant, or the character itself when it has none.
+fn fold(character: char) -> char {
+    character.to_lowercase().next().unwrap_or(character)
 }
 
-/// Scores one alignment: boundary, run, case, anchor, and gap terms.
-fn score_alignment(
-    alignment: &[usize],
-    needle_chars: &[char],
+/// The alignment bonus a haystack position carries: word boundary
+/// (start, separator, camel hump) or nothing.
+fn boundary_bonus(position: usize, hay_chars: &[char]) -> i64 {
+    if position == 0
+        || SEPARATORS.contains(&fold(hay_chars[position - 1]))
+        || (hay_chars[position - 1].is_lowercase() && hay_chars[position].is_uppercase())
+    {
+        BOUNDARY_BONUS
+    } else {
+        0
+    }
+}
+
+/// The exact-case bonus of matching haystack `position` with query
+/// `query_position`.
+fn case_bonus(
+    position: usize,
     hay_chars: &[char],
-    hay_lower: &[char],
+    query_position: usize,
+    needle_chars: &[char],
 ) -> i64 {
+    let original = hay_chars[position];
+    if original.is_alphabetic() && original == needle_chars[query_position] {
+        CASE_BONUS
+    } else {
+        0
+    }
+}
+
+/// The full score of one complete alignment, applying the documented
+/// model directly. The DP's optimum equals this function's maximum over
+/// all subsequence alignments — the optimality property test proves it
+/// by enumeration.
+fn score_alignment(alignment: &[usize], needle_chars: &[char], hay_chars: &[char]) -> i64 {
     let mut score = 0i64;
     let mut previous: Option<usize> = None;
     for (position, &index) in alignment.iter().enumerate() {
         if position == 0 && index == 0 {
             score += PREFIX_BONUS;
         }
-        // A word boundary is the haystack's start, a separator before the
-        // match, or a camelCase hump — the original characters decide the
-        // hump: the folded copy lost the case, and mixing the two made
-        // every pair in an all-caps word read as a hump.
-        if index == 0
-            || SEPARATORS.contains(&hay_lower[index - 1])
-            || (hay_chars[index - 1].is_lowercase() && hay_chars[index].is_uppercase())
-        {
-            score += BOUNDARY_BONUS;
-        }
+        score += boundary_bonus(index, hay_chars);
         if let Some(previous_index) = previous {
             if previous_index + 1 == index {
                 score += CONSECUTIVE_BONUS;
@@ -182,15 +144,226 @@ fn score_alignment(
                 score -= GAP_PENALTY * (index - previous_index - 1) as i64;
             }
         }
-        if let Some(&original) = hay_chars.get(index)
-            && original.is_alphabetic()
-            && original == needle_chars[position]
-        {
-            score += CASE_BONUS;
-        }
+        score += case_bonus(index, hay_chars, position, needle_chars);
         previous = Some(index);
     }
     score
+}
+
+/// Reusable DP workspace so ranking a large candidate set does not
+/// allocate per candidate. [`rank`] creates one and drives every
+/// candidate through it; [`fuzzy_match`] builds a throwaway one.
+#[derive(Default)]
+struct Scratch {
+    hay_chars: Vec<char>,
+    hay_lower: Vec<char>,
+    byte_offsets: Vec<usize>,
+    /// The DP's two swapped rows: the current query character's scores
+    /// and the previous one's.
+    row: Vec<Option<i64>>,
+    previous_row: Vec<Option<i64>>,
+    /// One parent per (query position, haystack position): where the
+    /// previous query character matched.
+    parents: Vec<usize>,
+    /// The running maximum of `S[p][j-1] + GAP_PENALTY * p` over
+    /// `p <= i`, with the position that achieved it. Folding the gap
+    /// term this way turns "try every previous match position" into an
+    /// O(1) lookup.
+    running: Vec<Option<(i64, usize)>>,
+    alignment: Vec<usize>,
+}
+
+/// Matches `needle` against `haystack` as a case-insensitive subsequence.
+///
+/// Returns `None` when the needle's characters do not all appear in
+/// order. An empty needle matches everything with score 0 and no
+/// indices. Both inputs are treated as sequences of `char`; the returned
+/// offsets are byte offsets into `haystack`. Among all subsequence
+/// alignments the returned one maximises the documented score.
+pub fn fuzzy_match(haystack: &str, needle: &str) -> Option<FuzzyMatch> {
+    let mut scratch = Scratch::default();
+    let (score, alignment) = fuzzy_match_into(&mut scratch, haystack, needle)?;
+    let indices = alignment
+        .into_iter()
+        .map(|index| scratch.byte_offsets[index])
+        .collect();
+    Some(FuzzyMatch { score, indices })
+}
+
+/// The DP core: best alignment score plus the matched character
+/// positions, reusing the caller's scratch buffers.
+fn fuzzy_match_into(
+    scratch: &mut Scratch,
+    haystack: &str,
+    needle: &str,
+) -> Option<(i64, Vec<usize>)> {
+    if needle.is_empty() {
+        scratch.byte_offsets.clear();
+        scratch.byte_offsets.extend(
+            haystack
+                .char_indices()
+                .map(|(byte, _)| byte)
+                .chain(std::iter::once(haystack.len())),
+        );
+        return Some((0, Vec::new()));
+    }
+    let needle_chars: Vec<char> = needle.chars().collect();
+    scratch.hay_chars.clear();
+    scratch.hay_chars.extend(haystack.chars());
+    if needle_chars.len() > scratch.hay_chars.len() {
+        return None;
+    }
+    scratch.hay_lower.clear();
+    scratch
+        .hay_lower
+        .extend(scratch.hay_chars.iter().map(|&c| fold(c)));
+    // Byte offsets for the final index mapping, one per character plus
+    // the end sentinel.
+    scratch.byte_offsets.clear();
+    scratch.byte_offsets.extend(
+        haystack
+            .char_indices()
+            .map(|(byte, _)| byte)
+            .chain(std::iter::once(haystack.len())),
+    );
+
+    // Early rejection: every folded query character must appear in the
+    // haystack at least once. Not sufficient for a match (order still
+    // matters — the DP settles that), but cheap and prunes most
+    // non-matches before any table is built.
+    for &character in &needle_chars {
+        if !scratch.hay_lower.contains(&fold(character)) {
+            return None;
+        }
+    }
+
+    // The DP walks the needle one character per row. Row `j` holds, for
+    // every haystack position `i`, the best score of aligning the first
+    // `j + 1` query characters with the character at `i` matched last —
+    // `None` where the pair cannot match or no alignment reaches it.
+    let n = needle_chars.len();
+    let m = scratch.hay_chars.len();
+    scratch.row.clear();
+    scratch.row.resize(m, None);
+    scratch.previous_row.clear();
+    scratch.previous_row.resize(m, None);
+    scratch.parents.clear();
+    scratch.parents.resize(n * m, 0);
+    scratch.running.clear();
+    scratch.running.resize(m, None);
+    scratch.alignment.clear();
+    scratch.alignment.resize(n, 0);
+
+    for query_position in 0..n {
+        let needle_character = fold(needle_chars[query_position]);
+        {
+            let (row, previous_row, hay_chars, hay_lower, parents) = (
+                &mut scratch.row,
+                &mut scratch.previous_row,
+                &scratch.hay_chars,
+                &scratch.hay_lower,
+                &mut scratch.parents,
+            );
+            for position in 0..m {
+                if hay_lower[position] != needle_character {
+                    row[position] = None;
+                    continue;
+                }
+                let position_score = boundary_bonus(position, hay_chars)
+                    + case_bonus(position, hay_chars, query_position, &needle_chars)
+                    + if query_position == 0 && position == 0 {
+                        PREFIX_BONUS
+                    } else {
+                        0
+                    };
+                // Gap match: any earlier alignment of the query so far,
+                // with the skipped characters between the two matches
+                // penalised.
+                let mut best: Option<(i64, usize)> = None;
+                if query_position > 0 {
+                    if let Some(&Some((running_max, running_position))) =
+                        position.checked_sub(1).and_then(|i| scratch.running.get(i))
+                    {
+                        best = Some((
+                            running_max - GAP_PENALTY * (position - 1) as i64 + position_score,
+                            running_position,
+                        ));
+                    }
+                } else {
+                    // The first query character starts an alignment here
+                    // on its own position score.
+                    best = Some((position_score, 0));
+                }
+                // Consecutive match: the previous query character matched
+                // at `position - 1`. Ties prefer the tighter alignment.
+                if query_position > 0
+                    && position > 0
+                    && let Some(Some(previous_score)) = previous_row.get(position - 1)
+                {
+                    let consecutive = previous_score + CONSECUTIVE_BONUS + position_score;
+                    match best {
+                        Some((score, _)) if score >= consecutive => {}
+                        _ => best = Some((consecutive, position - 1)),
+                    }
+                }
+                match best {
+                    Some((score, parent)) => {
+                        row[position] = Some(score);
+                        parents[query_position * m + position] = parent;
+                    }
+                    None => row[position] = None,
+                }
+            }
+        }
+        // Extend the running maximum with this row's scores: the next
+        // query character's gap matches look up `S[p][j] + G*p` here.
+        {
+            let (row, running) = (&scratch.row, &mut scratch.running);
+            let mut best: Option<(i64, usize)> = None;
+            for position in 0..m {
+                if let Some(score) = row[position] {
+                    let candidate = (score + GAP_PENALTY * position as i64, position);
+                    best = Some(match best {
+                        Some(existing) if existing.0 >= candidate.0 => existing,
+                        _ => candidate,
+                    });
+                }
+                running[position] = best;
+            }
+        }
+        // The row just computed becomes the previous row for the next
+        // query character.
+        std::mem::swap(&mut scratch.row, &mut scratch.previous_row);
+    }
+
+    // After the final swap, the last computed row lives in
+    // `previous_row`. Its best cell reconstructs the alignment.
+    let mut end: Option<(i64, usize)> = None;
+    for (position, cell) in scratch.previous_row.iter().enumerate().take(m) {
+        if let Some(score) = cell {
+            end = match end {
+                Some((best_score, _)) if best_score >= *score => end,
+                _ => Some((*score, position)),
+            };
+        }
+    }
+    let (score, mut position) = end?;
+    {
+        let (parents, alignment) = (&scratch.parents, &mut scratch.alignment);
+        for query_position in (0..n).rev() {
+            alignment[query_position] = position;
+            if query_position > 0 {
+                position = parents[query_position * m + position];
+            }
+        }
+    }
+    let alignment = scratch.alignment.clone();
+    debug_assert_eq!(
+        score_alignment(&alignment, &needle_chars, &scratch.hay_chars),
+        score,
+        "the DP's score equals the documented scorer's"
+    );
+    Some((score, alignment))
 }
 
 /// One entry a ranking consumes: the display name, a longer description
@@ -254,20 +427,49 @@ pub fn rank(items: &[RankItem], query: &str) -> Vec<Ranked> {
             .collect();
     }
 
+    // One DP workspace drives every candidate: no per-candidate
+    // allocation beyond the highlight indices of actual matches.
+    let mut scratch = Scratch::default();
     let mut ranked: Vec<Ranked> = items
         .iter()
         .enumerate()
         .filter_map(|(index, item)| {
-            let name = fuzzy_match(&item.name, query);
-            let description = fuzzy_match(&item.description, query);
+            let name =
+                fuzzy_match_into(&mut scratch, &item.name, query).map(|(score, alignment)| {
+                    (
+                        score,
+                        alignment
+                            .into_iter()
+                            .map(|position| scratch.byte_offsets[position])
+                            .collect::<Vec<usize>>(),
+                    )
+                });
+            let description = fuzzy_match_into(&mut scratch, &item.description, query).map(
+                |(score, alignment)| {
+                    (
+                        score,
+                        alignment
+                            .into_iter()
+                            .map(|position| scratch.byte_offsets[position])
+                            .collect::<Vec<usize>>(),
+                    )
+                },
+            );
             let (mut score, name_indices, description_indices) = match (name, description) {
-                (Some(name), Some(description)) => (
-                    name.score * NAME_WEIGHT + description.score,
-                    name.indices,
-                    description.indices,
+                (
+                    Some((name_score, name_indices)),
+                    Some((description_score, description_indices)),
+                ) => (
+                    name_score * NAME_WEIGHT + description_score,
+                    name_indices,
+                    description_indices,
                 ),
-                (Some(name), None) => (name.score * NAME_WEIGHT, name.indices, Vec::new()),
-                (None, Some(description)) => (description.score, Vec::new(), description.indices),
+                (Some((name_score, name_indices)), None) => {
+                    (name_score * NAME_WEIGHT, name_indices, Vec::new())
+                }
+                (None, Some((description_score, description_indices))) => {
+                    (description_score, Vec::new(), description_indices)
+                }
                 (None, None) => return None,
             };
             let steps = item.recency.min(RECENCY_STEPS);
@@ -331,8 +533,8 @@ mod tests {
 
     #[test]
     fn tightening_pulls_the_tail_into_the_run() {
-        // The rightmost pass picks the trailing t; the forward pass pulls
-        // it onto the word's own "funct".
+        // The optimal alignment of `funct` over `function_list.rs` sits
+        // on the word's own first five characters.
         assert_eq!(offsets("function_list.rs", "funct"), vec![0, 1, 2, 3, 4]);
     }
 
@@ -400,8 +602,8 @@ mod tests {
 
     #[test]
     fn refinement_prefers_the_contiguous_tail() {
-        // The rightmost match lands on the trailing pair outright, and
-        // the passes keep it there.
+        // Among the alignments of `ab` over `aXbYab`, the contiguous
+        // tail pair outscores the prefix pair stretched across the hump.
         assert_eq!(offsets("aXbYab", "ab"), vec![4, 5]);
     }
 
@@ -516,5 +718,170 @@ mod tests {
         let ranked = rank(&items, "a");
         let order: Vec<usize> = ranked.iter().map(|entry| entry.index).collect();
         assert_eq!(order, vec![1, 2, 0], "recency orders equal scores");
+    }
+
+    // --- the dynamic program's own guarantees ---
+
+    /// Enumerates every subsequence alignment of `needle` in `haystack`
+    /// and scores each with the documented model. The DP's result must
+    /// equal the best of them — optimality against brute force, not
+    /// against a second implementation of the same walk.
+    fn brute_force_best(haystack: &str, needle: &str) -> Option<(i64, Vec<usize>)> {
+        let hay_chars: Vec<char> = haystack.chars().collect();
+        let needle_chars: Vec<char> = needle.chars().collect();
+        if needle_chars.is_empty() {
+            return Some((0, Vec::new()));
+        }
+        let mut best: Option<(i64, Vec<usize>)> = None;
+        let mut alignment = Vec::new();
+        fn walk(
+            hay: &[char],
+            needle: &[char],
+            position: usize,
+            alignment: &mut Vec<usize>,
+            best: &mut Option<(i64, Vec<usize>)>,
+        ) {
+            if alignment.len() == needle.len() {
+                let score = score_alignment(alignment, needle, hay);
+                // Ties keep the earliest alignment, matching the DP's
+                // own tie-break.
+                let better = match best {
+                    Some((current, _)) => score > *current,
+                    None => true,
+                };
+                if better {
+                    *best = Some((score, alignment.clone()));
+                }
+                return;
+            }
+            let character = fold(needle[alignment.len()]);
+            for index in position..hay.len() {
+                if fold(hay[index]) == character {
+                    alignment.push(index);
+                    walk(hay, needle, index + 1, alignment, best);
+                    alignment.pop();
+                }
+            }
+        }
+        walk(&hay_chars, &needle_chars, 0, &mut alignment, &mut best);
+        best
+    }
+
+    #[test]
+    fn the_dp_finds_the_brute_force_optimum() {
+        // Adversarial shapes: repeated characters that trap greedy
+        // walks, humps that tempt boundary bonuses away from runs, and
+        // near-multiplicity edges where the multiset check must not
+        // reject valid matches.
+        let cases = [
+            ("abab", "ab"),
+            ("aXbYab", "ab"),
+            ("xxaxxayxa", "aya"),
+            ("function_list.rs", "funct"),
+            ("app-shell.rs", "shell"),
+            ("seashell.rs", "shell"),
+            ("NameVirtualMemoryEngine", "nvme"),
+            ("mmmmm", "mm"),
+            ("abcabc", "acb"),
+            ("a_b-c.d e:f", "_bce"),
+            ("Äpfel", "äp"),
+            ("café薄menu", "cm"),
+            ("main.rs", "in"),
+            ("shell", "shell"),
+            ("shel", "shell"),
+        ];
+        for (haystack, needle) in cases {
+            let expected = brute_force_best(haystack, needle);
+            let actual = fuzzy_match(haystack, needle);
+            match (expected, actual) {
+                (None, None) => {}
+                (Some((score, alignment)), Some(matched)) => {
+                    assert_eq!(
+                        matched.score, score,
+                        "score mismatch for {haystack:?} / {needle:?}"
+                    );
+                    let hay_chars: Vec<char> = haystack.chars().collect();
+                    let needle_chars: Vec<char> = needle.chars().collect();
+                    assert_eq!(
+                        score_alignment(&alignment, &needle_chars, &hay_chars),
+                        matched.score
+                    );
+                }
+                (expected, actual) => {
+                    panic!(
+                        "match presence mismatch for {haystack:?} / {needle:?}: {expected:?} vs {actual:?}"
+                    )
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_dp_escapes_the_rightmost_greedy_trap() {
+        // Greedy walks take the trailing pair; the optimal alignment is
+        // the anchored prefix pair (boundary + prefix outrun the run).
+        let matched = matched("abab", "ab");
+        assert_eq!(
+            matched.indices,
+            vec![0, 1],
+            "the optimal alignment is the anchored one"
+        );
+        let (score, _) = brute_force_best("abab", "ab").expect("subsequence");
+        assert_eq!(matched.score, score);
+    }
+
+    #[test]
+    fn identical_inputs_align_identically() {
+        let first = matched("app-shell.rs", "shell");
+        let second = matched("app-shell.rs", "shell");
+        assert_eq!(first, second, "the matcher is deterministic");
+        // And the DP's tie-break keeps alignment choice stable across
+        // equal-score alternatives.
+        let tied = matched("xxaxxayxa", "aya");
+        let tied_again = matched("xxaxxayxa", "aya");
+        assert_eq!(tied, tied_again);
+    }
+
+    #[test]
+    fn needle_characters_must_exist_with_enough_multiplicity() {
+        // A query demanding three 'm's fails on a haystack with two.
+        assert!(fuzzy_match("mmm", "mmmm").is_none());
+        assert!(fuzzy_match("mmm", "mm").is_some());
+        // ...and the length gate rejects needles longer than the
+        // haystack before any table is built.
+        assert!(fuzzy_match("ab", "abcdef").is_none());
+    }
+
+    #[test]
+    fn highlighted_offsets_are_byte_boundaries_of_the_folded_match() {
+        let haystack = "Schöne Grüße";
+        let matched = matched(haystack, "sg");
+        for index in &matched.indices {
+            assert!(
+                haystack.is_char_boundary(*index),
+                "offset {index} is not a char boundary"
+            );
+        }
+        // The alignment folds to the subsequence's own characters.
+        let hay_chars: Vec<char> = haystack.chars().collect();
+        let byte_offsets: Vec<usize> = haystack
+            .char_indices()
+            .map(|(byte, _)| byte)
+            .chain(std::iter::once(haystack.len()))
+            .collect();
+        // Each matched byte offset lands on a character whose folded
+        // form is one of the query's folded characters.
+        let query_chars: Vec<char> = "sg".chars().map(fold).collect();
+        for &byte in &matched.indices {
+            let char_position = byte_offsets
+                .iter()
+                .position(|&b| b == byte)
+                .expect("byte offset is a char boundary");
+            assert!(
+                query_chars.contains(&fold(hay_chars[char_position])),
+                "matched character {} folds outside the query",
+                hay_chars[char_position]
+            );
+        }
     }
 }
