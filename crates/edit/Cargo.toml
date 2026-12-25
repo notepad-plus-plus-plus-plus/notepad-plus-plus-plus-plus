@@ -1,0 +1,21 @@
+[package]
+name = "notepadrust-edit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+description = "The text-editing engine of the NotepadRust application: document model, undo, selections, markers, folding, styling, search, and the Scintilla-shaped message interface the editor and plugin bridge drive"
+publish = false
+
+[dependencies]
+fancy-regex = "0.22"
+thiserror = "2"
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "search_bench"
+harness = false

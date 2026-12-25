@@ -1,0 +1,8 @@
+# Octave comment
+% also a comment
+x = "double with \n escape";
+y = 'single';
+!ls -la
+if x
+  disp(y);
+endif

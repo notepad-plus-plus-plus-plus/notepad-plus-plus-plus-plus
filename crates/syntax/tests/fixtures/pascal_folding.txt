@@ -1,0 +1,26 @@
+{$IFDEF UNICODE}
+{$IFNDEF TEST}
+type
+  TMyClass = class(TObject)
+  private
+    { stream comment
+      continues }
+    procedure P;
+  end;
+{$ENDIF}
+{$ENDIF}
+implementation
+
+procedure TMyClass.P;
+begin
+  case x of
+    1: begin
+      y;
+    end;
+  end;
+  record case ignored
+  try
+    z;
+  except
+  end;
+end;

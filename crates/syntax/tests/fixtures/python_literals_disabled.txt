@@ -1,0 +1,3 @@
+a = u'uni'
+b = b'bytes'
+c = 'plain'

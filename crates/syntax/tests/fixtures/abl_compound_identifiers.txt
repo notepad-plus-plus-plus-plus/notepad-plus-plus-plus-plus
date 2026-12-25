@@ -1,0 +1,13 @@
+DEFINE VARIABLE obj1 AS Progress.Lang.Object.
+DEFINE VARIABLE obj2 AS OBJECT.
+DEFINE VARIABLE obj3 AS Object2.
+DISPLAY customer.name.
+DISPLAY sports.customer.name.
+DISPLAY name.
+DISPLAY customer.cust-num.
+DISPLAY _user._user-id.
+DISPLAY sports.-address.
+MESSAGE customer.name:VISIBLE.
+RUN dir1/dir2/myprocedure.p.
+USING System.Windows.Forms.*.
+forward = 1.

@@ -1,0 +1,18 @@
+entity Top is
+end Top;
+
+architecture a of Top is
+  component Sub
+  end component;
+begin
+  process (a)
+  begin
+    if a = '0' then
+      b <= c;
+    else
+      b <= d;
+    end if;
+  end process;
+  -- comment block
+  -- more comment
+end architecture;

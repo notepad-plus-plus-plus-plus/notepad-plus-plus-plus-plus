@@ -1,0 +1,8 @@
+a <- matrix(1:6, 2)
+b <- a %*% t(a)
+c <- a %o% b
+neg <- a %/% b %% c
+broken <- a %*
+t(a)
+still_broken <- a %%
+

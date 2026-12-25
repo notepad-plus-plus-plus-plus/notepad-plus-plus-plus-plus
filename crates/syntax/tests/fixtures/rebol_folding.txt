@@ -1,0 +1,11 @@
+REBOL [
+  blocks: [
+    inner: [1 2 3]
+    data: {
+nested brace string
+}
+  ]
+  ; comment with [brackets]
+  tail: none
+]
+after

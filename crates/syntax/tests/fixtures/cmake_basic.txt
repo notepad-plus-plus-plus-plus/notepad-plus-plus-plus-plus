@@ -1,0 +1,11 @@
+# A comment
+cmake_minimum_required(VERSION 3.10)
+project(MyProject)
+set(SOURCES a.cpp b.cpp)
+add_executable(app ${SOURCES})
+target_link_libraries(app PRIVATE ${CMAKE_THREAD_LIBS_INIT})
+set_property(TARGET app PROPERTY OUTPUT_NAME "my app")
+42
+if(WIN32)
+  message(STATUS "Windows")
+endif()

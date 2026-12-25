@@ -1,0 +1,7 @@
+:: fake label comment
+:real label
+echo after
+:: with : colon inside
+  : indented label
+:
+goto label

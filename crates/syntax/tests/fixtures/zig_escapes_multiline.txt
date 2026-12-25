@@ -1,0 +1,16 @@
+const bytes = "hello\u{12345678}";
+const short = "tab\t and \x41 hex";
+const c1 = '\x65';
+const c2 = '\u{1f4a9}';
+const c3 = '\n';
+const s = @"identifier with spaces";
+const bad = "unterminated
+next line
+const ch = '
+also unterminated
+const ml =
+    \\#include <stdio.h>
+    \\
+    \\int main() { return 0; }
+;
+after

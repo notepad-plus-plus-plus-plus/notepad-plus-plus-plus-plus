@@ -1,0 +1,3 @@
+\section{A} % trailing \em comment
+% whole line \section comment
+text

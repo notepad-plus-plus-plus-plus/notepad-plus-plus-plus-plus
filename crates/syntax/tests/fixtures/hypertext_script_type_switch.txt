@@ -1,0 +1,4 @@
+<script type="text/vbscript">q = "vb string"</script>
+<script type="application/x-python">s = 'py'</script>
+<script src="x.js" />
+<script>alert(1)</script>

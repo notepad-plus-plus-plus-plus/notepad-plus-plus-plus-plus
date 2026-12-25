@@ -1,0 +1,12 @@
+s = ''
+  plain ''$notinterp
+  esc '''quote'''
+  esc ''\n newline
+  interp ${x}
+  dollar $$lit
+'';
+t = "a \" b \\ c \n $d"
+u = "unterminated
+v = ''
+  two
+''

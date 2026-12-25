@@ -1,0 +1,16 @@
+//! top
+const A = struct {
+    fn f() void {
+        if (x) {
+            y();
+        }
+    }
+};
+// comment run one
+// comment run two
+// comment run three
+const ml =
+    \\line1
+    \\line2
+;
+const B = [2]u8{1, 2};

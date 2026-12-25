@@ -1,0 +1,10 @@
+function a()
+  local x := 1
+  if x
+    x := 2
+  endif
+return
+
+procedure b()
+  local y := 2
+return

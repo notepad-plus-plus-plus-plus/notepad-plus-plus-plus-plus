@@ -1,0 +1,17 @@
+resource "null_resource" "provisioner" {
+  triggers = { value = "x" }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      echo "hello ${var.name}"
+      nested brace } inside
+    EOT
+    interpreter = ["bash", "-c"]
+  }
+
+  user_data = <<EOF
+plain heredoc ${1 + 2}
+no terminator escape
+EOF
+  flags = false
+}

@@ -1,0 +1,26 @@
+REBOL [
+    ; a line comment
+    Title: "My Script"
+    print "hello world"
+    alert "quoted ^" string"
+    braced {multi
+line} tail
+    print/only "with refinement"
+    sum: add 10 20
+    size: 640x480
+    version: 1.2.3
+    today: 2005-04-07
+    clock: 10:30
+    price: $12.99
+    page: %index.html
+    tag: <b>bold</b>
+    issue: #issue-1
+    bin: #{12345678}
+    mail: user@host.com
+    site: http://www.rebol.com
+    word-at-eol
+    123 (paren)
+    comment {block comment
+still comment}
+    after-block
+]

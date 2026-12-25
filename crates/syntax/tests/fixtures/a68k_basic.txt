@@ -1,0 +1,22 @@
+        org $1000
+start:  move.l d0,d1
+        add.w  #4,d2
+        lea    table(pc),a0
+        jmp    \@local
+\@local:
+        rts
+local:  dc.w   1,2
+        clr.l  d1
+; this is a comment with TODO marker
+;\param a comment doxygen keyword
+        moveq  #10,d0
+        dc.b   'text'
+        dc.b   "quoted"
+        shift >> 4
+        shl << 2
+        ds.w   2
+        include 'file.s'
+        %1010
+        $FF0A
+        \1 macro arg
+        andi.b #255,d0

@@ -1,0 +1,5 @@
+/* block comment */
+a { /* inner */ color: /* mid */ red; }
+b { content: "string with /* inside"; }
+c { content: 'single'; }
+d { background: url(http://example.com/a.png); }

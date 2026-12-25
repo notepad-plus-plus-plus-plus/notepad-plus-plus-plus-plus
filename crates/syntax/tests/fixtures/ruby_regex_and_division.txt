@@ -1,0 +1,14 @@
+s1 = /simple/
+s2 = /with\d+ flags/imx
+s3 = if x then /after_keyword/ end
+s4 = a / b / c
+s5 = arr[0] / 2
+s6 = f(x) / 4
+s7 = 10 / 5
+s8 = x /y/
+line =~ /pattern #{var}/
+gsub!(/\s+/, ' ')
+m = /#{'a#{b}c'}/ =~ s
+# comment inside regex /still/
+r = /a#not_a_comment b/
+q = /#{x ? y : z}/

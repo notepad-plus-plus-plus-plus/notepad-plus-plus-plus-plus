@@ -1,0 +1,2 @@
+echo `echo \`inner\``
+echo `outer \`inner\` done`

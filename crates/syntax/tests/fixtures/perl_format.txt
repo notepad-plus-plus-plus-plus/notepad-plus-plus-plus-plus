@@ -1,0 +1,9 @@
+format STDOUT =
+@<<<<<<   @||||||   @>>>>>>
+$a,       $b,       $c
+.
+write;
+format TOP =
+Page @<<
+$page
+.

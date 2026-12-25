@@ -1,0 +1,23 @@
+class Outer
+  def method_a
+    if cond
+      work
+    end
+  end
+
+  def endless_method = compute
+
+  def setter=(value)
+    @value = value
+  end
+
+  block = lambda { |x| x * 2 }
+
+  words = %w[a b c]
+
+  def write
+    io = <<DATA
+heredoc body
+DATA
+  end
+end

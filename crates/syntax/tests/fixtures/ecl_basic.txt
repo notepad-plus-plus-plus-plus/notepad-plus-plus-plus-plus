@@ -1,0 +1,20 @@
+/* block comment */
+// line comment
+/// doc line
+/** doc block */
+integer count := 10;
+string10 name := 'abc';
+string_20 other := 'x';
+boolean flag := TRUE;
+record rec := { string a };
+x := 1.5;
+y := 0x1f;
+str := "double \" quoted";
+u := "unterminated
+ch := 'a';
+chq := u'a';
+vstr := @"verbatim "" string";
+z := uuid 12345678-1234-1234-1234-1234567890ab;
+found = /ab+c/g;
+w := abs(x);
+v := utf8(blob);

@@ -1,0 +1,1 @@
+{"schema:name": "ok", "not a:iri here": "x", "bad%char:x": "y"}

@@ -1,0 +1,16 @@
+begin
+    select 1
+    if x
+    begin
+        select 2
+    end
+    case
+        when 1
+    end
+end
+/* comment
+   spanning lines */
+select 3
+begin
+    select 4
+end

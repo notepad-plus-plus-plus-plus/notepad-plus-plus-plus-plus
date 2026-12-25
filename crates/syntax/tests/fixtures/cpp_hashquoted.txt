@@ -1,0 +1,2 @@
+string a = #"hash quoted";
+string b = #"escaped \" ok";

@@ -1,0 +1,8 @@
+ls *(x)
+ls +(y)
+echo not@(glob
+[ -f file ]
+[[ -f file && -r file ]]
+test -x file
+[ -1 invalid-op ]
+x=-option

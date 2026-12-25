@@ -1,0 +1,13 @@
+## hyper comment line
+# plain comment line
+_method demo.example _self
+    _pragma private
+    x << _global
+    write("hello %space world", :symbolic_expr|with|pipe)
+    %newline %tab %unknownchar %7
+    _if x _is 1 _then 2 _else 3 _endif
+    label @label1 @2bad
+    (brace) {bracket} [sqbracket]
+    > < . , + - / * ~ $ =
+    _self %_ %! %? %_x
+_endmethod

@@ -1,0 +1,9 @@
+?section main
+[one]
+cmd1
+cmd2
+[two]
+cmd3
+=={
+cmd4
+==}

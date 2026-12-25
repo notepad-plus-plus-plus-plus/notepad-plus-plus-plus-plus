@@ -1,0 +1,15 @@
+; kixtart script
+/* block
+   comment */
+break on
+$var = 1 + 2 * 3
+dim $arr[10]
+if @error = 0 and $var > 0
+  ? "value: " + $var
+  ? 'single quoted'
+  $n = &h2F
+  $f = .5
+  sleep 1
+endif
+exit @ERROR
+unterminated "string

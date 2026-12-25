@@ -1,0 +1,2 @@
+property Value: Integer read FV write FV default 0;
+property Name: string index 1;

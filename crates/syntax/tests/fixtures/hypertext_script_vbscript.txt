@@ -1,0 +1,7 @@
+<script language="VBScript">
+Sub Hello()
+  rem a comment
+  Dim msg
+  msg = "hi"
+End Sub
+</script>

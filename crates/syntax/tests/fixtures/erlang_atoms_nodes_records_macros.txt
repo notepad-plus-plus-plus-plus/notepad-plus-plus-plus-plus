@@ -1,0 +1,10 @@
+plain_atom and 'quoted atom' here
+node1@host and 'quoted node'@host.com
+#record.field and #rec{a = 1}
+#'quoted record'.x
+?MACRO and ?'quoted macro' and ?UNDEFINED
+module:function(1, 2)
+erlang:abs(-5)
+plainfn(1) / div_fn(2)
+AVariable = lowercase_atom
+_Underscore = 3

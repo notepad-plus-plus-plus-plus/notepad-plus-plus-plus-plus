@@ -1,0 +1,7 @@
+"The value is << x >>. Done. "
+"Test << rug.moved ? ' and a hole in the floor. ' : nil >>."
+"Nested << one + << two >> >> here. "
+'Single quoted strings do not interpolate << x >>'
+"Outer << a ? "plain" : 'q' >> tail. "
+'<font size="<< size >>">big</font>'
+"An <em>emphasis << count >> times</em> done. "

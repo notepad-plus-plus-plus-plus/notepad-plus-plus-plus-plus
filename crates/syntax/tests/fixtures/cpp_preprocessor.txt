@@ -1,0 +1,12 @@
+#define VALUE 42
+#if VALUE
+int active;
+#else
+int inactive;
+#endif
+#include <string>
+#include "local.h"
+#ifdef UNDEFINED_THING
+int hidden;
+#endif
+int visible;

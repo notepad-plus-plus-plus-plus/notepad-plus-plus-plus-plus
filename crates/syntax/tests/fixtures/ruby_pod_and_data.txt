@@ -1,0 +1,12 @@
+=begin
+This is POD documentation.
+=end
+x = 1
+=begin multi
+more POD with =end on its own line follows
+   =end
+y = 2
+z = 3
+__END__
+data section ignored
+more data

@@ -390,6 +390,29 @@ pub fn run_dir_watcher(
     }
 }
 
+/// Coalesces a drain window's worth of watch events: one entry per path,
+/// the path's LAST event wins, first-appearance order preserved.
+///
+/// A poll cycle reports a path at most once, but the consumer's drain
+/// window can span several cycles — and a file rewritten twice, or
+/// modified and then deleted, produces multiple events for one path. The
+/// last event is the state the disk is in now, so the consumer handles
+/// one decision per file: a Modified followed by a Removed in the same
+/// batch surfaces as Removed, and a Modified repeated five times prompts
+/// once.
+pub fn coalesce_watch_events(events: Vec<FileWatchEvent>) -> Vec<FileWatchEvent> {
+    let mut latest: Vec<FileWatchEvent> = Vec::new();
+    for event in events {
+        let path = event.path().to_path_buf();
+        if let Some(slot) = latest.iter_mut().find(|known| known.path() == path) {
+            *slot = event;
+        } else {
+            latest.push(event);
+        }
+    }
+    latest
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,6 +420,37 @@ mod tests {
 
     fn write(path: &Path, text: &str) {
         std::fs::write(path, text).expect("write test file");
+    }
+
+    #[test]
+    fn coalescing_keeps_the_last_event_per_path() {
+        let modified = FileWatchEvent::Modified(PathBuf::from("/a.txt"));
+        let modified_again = FileWatchEvent::Modified(PathBuf::from("/a.txt"));
+        let removed = FileWatchEvent::Removed(PathBuf::from("/b.txt"));
+
+        let coalesced = coalesce_watch_events(vec![
+            modified.clone(),
+            modified_again.clone(),
+            removed.clone(),
+        ]);
+        // The repeated modification collapses to its last occurrence, the
+        // other path keeps its event, and the order is first-appearance.
+        assert_eq!(coalesced, vec![modified_again, removed]);
+    }
+
+    #[test]
+    fn a_file_modified_then_removed_in_one_batch_counts_as_removed() {
+        let path = PathBuf::from("/tmp.txt");
+        let coalesced = coalesce_watch_events(vec![
+            FileWatchEvent::Modified(path.clone()),
+            FileWatchEvent::Removed(path.clone()),
+        ]);
+        assert_eq!(coalesced, vec![FileWatchEvent::Removed(path)]);
+    }
+
+    #[test]
+    fn coalescing_an_empty_batch_is_empty() {
+        assert!(coalesce_watch_events(Vec::new()).is_empty());
     }
 
     #[test]

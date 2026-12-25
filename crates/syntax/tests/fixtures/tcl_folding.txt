@@ -1,0 +1,10 @@
+proc outer {a} {
+    if {$a > 0} {
+        while {$a > 0} {
+            incr a -1
+        }
+    }
+    # box comment
+    # continued
+    return $a
+}

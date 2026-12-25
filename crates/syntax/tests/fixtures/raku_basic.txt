@@ -1,0 +1,25 @@
+use v6.c;
+
+# Normal single line comment
+my Int $i = 0;
+my Rat $r = 3.142;
+my Str $backslash = "\\";
+my Str $s = "Hello, world! \$i == $i and \$r == $r";
+say $s;
+my @array = (1, 2, 3);
+my %hash = ( AAA => 1, BBB => 2 );
+my $x = 0x1F;
+my $y = 0b1010;
+my $z = 0o755;
+my $e = 1.5e3;
+my $v = 1.2.3;
+my $r2 = 1..10;
+say 'single quoted';
+sub function {
+	return 42;
+}
+my $func = &function;
+say $func();
+class Calculations {
+	method TOP($/) { }
+}

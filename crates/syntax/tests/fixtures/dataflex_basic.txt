@@ -1,0 +1,22 @@
+// line comment
+#REM preprocessor remark line
+#COMMAND replace command
+Move "hello world" To sGreeting
+Showln 'it''s quoted'
+Integer iCount
+If iCount gt 10 Move True To bValid
+For iCount From 1 To 10
+    Showln "counting"
+Loop
+Repeat
+    Move (Repeat("d", 5)) To sFoo
+Until iCount > 10
+customer.date and file.end_class
+Variable = Value + 42
+$01FF hex and |CI$22a inline
+{ MetaTag #BeginSection }
+!iCode
+x!"y ends the quote at eol
+5.5e-3 and 1.2E+4 numbers
+/ImageFile this is an image line
+/* terminates the image

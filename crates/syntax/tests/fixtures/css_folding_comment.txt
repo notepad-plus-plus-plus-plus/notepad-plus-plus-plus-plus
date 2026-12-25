@@ -1,0 +1,6 @@
+/* comment block
+   spanning lines */
+.a { color: red; }
+/* another
+   block */
+b { top: 0; }

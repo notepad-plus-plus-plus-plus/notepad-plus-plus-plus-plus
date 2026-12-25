@@ -1,0 +1,12 @@
+# single line
+<#
+stream comment
+.SYNOPSIS
+Does something.
+.EXAMPLE
+Get-Foo
+.NOTAKNOWNKEYWORD
+#>
+#region one
+x
+#endregion

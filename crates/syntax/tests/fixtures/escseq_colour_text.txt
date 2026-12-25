@@ -1,0 +1,12 @@
+[0m reset
+[1m bright
+[31m red on default
+[31;44m red on blue
+[1;32m bright green
+[0;1;31;44m composite
+[90;103m bright fore and back
+[22m not bright
+[38;5;196m xterm 256
+[100m back 100
+[K then default
+[1m one [31m two [0m three

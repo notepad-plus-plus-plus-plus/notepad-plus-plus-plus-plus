@@ -1457,7 +1457,7 @@ mod tests {
     }
 
     #[test]
-    fn from_rope_with_reports_exact_metadata() {
+    fn from_engine_with_reports_exact_metadata() {
         let detection = Detection {
             encoding: Encoding::Utf16Be,
             had_bom: true,

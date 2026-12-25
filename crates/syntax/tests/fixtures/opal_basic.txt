@@ -1,0 +1,14 @@
+-- a line comment
+--not a comment
+--	tab comment
+/* block
+   comment */
+fun main = putStr "hello"
+and sort keywords here
+true false notabool
+123 456 007
+"string \" quoted"
+"even\\backslash"
+( ) [ ] { }
+x - y
+$unknown$

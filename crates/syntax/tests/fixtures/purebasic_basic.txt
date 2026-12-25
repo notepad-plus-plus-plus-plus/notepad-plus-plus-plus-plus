@@ -1,0 +1,18 @@
+; PureBasic demo
+CompilerIf #PB_Compiler_Debugger
+  Debug "debug build"
+CompilerEndIf
+#Constant = 10
+Procedure Add(x, y)
+  ProcedureReturn x + y
+EndProcedure
+Structure vec
+  x.f
+EndStructure
+Enumeration
+  #One
+  #Two
+EndEnumeration
+Define a = $1F + %1010 + &hFF
+s.s = "str"
+unterminated = "oops

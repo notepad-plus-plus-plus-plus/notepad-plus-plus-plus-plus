@@ -1,0 +1,5 @@
+let s = 'one \
+two';
+let code = x + \
+y;
+let t = 'a\n	b';

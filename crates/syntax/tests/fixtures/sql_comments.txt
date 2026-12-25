@@ -1,0 +1,8 @@
+-- line comment
+SELECT 1; -- trailing comment
+/* block comment */
+/* multi
+   line */
+/** doc comment @param x */
+/*! mysql hint */
+SELECT /* inline */ 2;

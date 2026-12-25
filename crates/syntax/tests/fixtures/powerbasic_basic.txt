@@ -1,0 +1,21 @@
+#DIM ALL
+FUNCTION PbMain() AS LONG
+  DIM x AS INTEGER
+  x = &HFF
+  y = &B1010
+  z = &O777
+  w = 1.5
+  %CONSTANT = 5
+  $STRINGCONST = "hi"
+  #INCLUDE "win32api.inc"
+  REM this is a comment
+  asm int 21h
+  ! mov eax, 5
+  s$ = "text" + "more"
+  ' quote comment
+  IF x > 5 THEN
+    y = 2
+  ELSE
+    y = 3
+  END IF
+END FUNCTION

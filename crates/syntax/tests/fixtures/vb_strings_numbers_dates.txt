@@ -1,0 +1,10 @@
+a = "double ""quoted"""
+b = "trailing 'single'
+c = &H1F
+d = &O17
+e = &B1010
+f = 3.14
+g = #1/1/2000#
+h = #12:00:00 PM#
+i = #123#
+j = #511#

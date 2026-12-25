@@ -1,0 +1,17 @@
+?source $system.system.tal
+?section main
+begin
+  integer x;
+  $builtinfn(x);
+  ?assert 1
+  -- line comment
+  ! block comment
+  !* doc comment
+  x := "string";
+  if x then
+    x := 12;
+  else
+    x := 0.5;
+  end;
+  asm int 21h;
+end;

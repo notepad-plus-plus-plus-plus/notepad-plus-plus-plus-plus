@@ -1,0 +1,7 @@
+<html>
+{% if items %}
+<li>{{ item.name }}</li>
+{% else %}
+{# a comment #}
+{% endif %}
+</html>

@@ -1,0 +1,17 @@
+[package]
+name = "detect-bench-driver"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Standalone satellite crate (not a workspace member), the same
+# pattern as examples/rust: the driver builds against the engine's
+# published surface only.
+[workspace]
+
+# Phase-5 bake-off driver: runs the EncodeDetect engine (compat, modern
+# and modern+bomless) over the manifest files and reports the ranked
+# top-3 answers with per-file timings. Depends on the engine itself and
+# nothing else.
+[dependencies]
+encode-detect = { path = "../../.." }

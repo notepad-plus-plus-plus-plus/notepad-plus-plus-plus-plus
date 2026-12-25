@@ -1,0 +1,10 @@
+_method# comment starts mid keyword
+_self"string" _then tail
+:symbol"str" after
+@label "str" tail
+_self %"quoted"
+unterminated "string
+still string at doc end
+_loop
+body
+_endloop

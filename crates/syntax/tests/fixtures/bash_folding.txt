@@ -1,0 +1,11 @@
+#!/bin/bash
+if [ -f x ]; then
+  echo one
+else
+  echo two
+fi
+for i in 1 2
+do
+  echo $i
+done
+echo end

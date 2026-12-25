@@ -1,0 +1,8 @@
+res = [√i for i in 1:10]
+∀=1; ∃=2; ∄=3;
+α=1 β=2
+a ≤ b
+test_fun²(:sym, true, raw"test", `echo 1`)
+x′ + x″
+a² + b² = c²
+f′″(1)

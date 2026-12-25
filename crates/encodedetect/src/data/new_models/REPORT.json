@@ -1,0 +1,26 @@
+{
+  "ISO-8859-14/cy": {
+    "classes": 30,
+    "holdout_confidence": 0.0464,
+    "typical": 0.95
+  },
+  "MAC-ROMAN/de": {
+    "classes": 30,
+    "holdout_confidence": 0.868,
+    "typical": 0.8441
+  },
+  "MAC-ROMAN/fr": {
+    "classes": 31,
+    "holdout_confidence": 0.824,
+    "typical": 0.8547
+  },
+  "MAC-ROMAN/it": {
+    "classes": 30,
+    "holdout_confidence": 0.396,
+    "typical": 0.95
+  },
+  "lang/cy": {
+    "classes": 42,
+    "holdout_confidence": 0.9699
+  }
+}

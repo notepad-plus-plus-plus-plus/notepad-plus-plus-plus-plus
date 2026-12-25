@@ -1,0 +1,8 @@
+val a = """one-liner""" + 1
+val doc = """first $name
+continued "quoted" ${count + 1} tail
+""" + 'z'
+"""
+bare opener at line start
+"""
+final = 0xFF

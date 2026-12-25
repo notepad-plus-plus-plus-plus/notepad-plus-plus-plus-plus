@@ -1,0 +1,3 @@
+echo $(date)
+echo $(echo $(echo deep))
+echo $((1+2))

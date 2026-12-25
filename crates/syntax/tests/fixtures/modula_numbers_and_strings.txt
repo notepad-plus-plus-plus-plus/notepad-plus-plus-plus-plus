@@ -1,0 +1,14 @@
+CONST
+    a = 16_FF;
+    b = 2_1010;
+    bad = 1_1;
+    c = 3.14;
+    d = 1.0E+10;
+    e = 10.0D-5;
+    ch = 'A';
+    nl = '\n';
+    oct = '\101';
+    badc = 'AB';
+    badoct = '\1';
+    s = "with \t escape";
+    bads = "\z";

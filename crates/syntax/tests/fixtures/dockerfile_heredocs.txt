@@ -1,0 +1,19 @@
+# Heredoc forms: plain, dashed, and unterminated.
+FROM python:3.12 AS build
+RUN <<EOF
+pip install --no-cache-dir wheel
+python -m venv /venv
+EOF
+COPY <<EOF /etc/motd
+Welcome to the ${HOST:-container} image.
+EOF
+RUN <<-EOT
+    echo indented
+    echo body
+    EOT
+RUN cat <<EOD
+    this is not the terminator
+EOD
+RUN echo << not-a-heredoc
+COPY <<NEVER
+unterminated at the document end

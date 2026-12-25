@@ -1,0 +1,86 @@
+Sabit gərginlikdə taclanma unipolyar və bipolyar olur. Əgər taclanma bir naqildə olursa o unipolyardır. Unipolyar taclanmada yükü taclanan naqilin işarəsinə uyğun olan tacın generasiya etdiyi yüklər elektrik sahəsinin təsiri ilə yerə tərəf səmtlənir və orada neytrallaşır. Bipolyar taclanmada müxtəlif polyarlıqlı naqillərin həcmi yükləri bir-birinə qarşı hərəkət edir. Qarşılaşmada əks içarəli ionların rekombinasiyası baş verir. İonların bir hissəsi qarşı tərəfdə olan naqilin fəzasına daxil olur və taclanmanın intensivliyi güclənir. Bu isə tac itkilərini artırır.
+
+Dəyişən gərginlikdə tac boşalması t1 vaxtında tacın başlanğıc gərginliyinə bərabər olan ilkin gərginliyə (Ub) çatdıqda yaranır (şəkil 1 a). Naqilin ətrafında tacın örtüyü adlanan ionlşma zonası yaranır (şəkil 1 c). Müsbət yüklər (şəkil 1 c) tacın örtüyündən ətraf fəzaya çıxır və xarici həcmi yük yaradır. Taclanma prosesi t2 vaxtında gərginliyin Umak qiymətinə çatmasına qədər davam edir.
+Gərginliyin Umak qiymətinə qədər artmasına baxmayaraq həcmi yükün təsiri nəticəsində naqildə sahə gərginliyi Eb sabit olaraq qalır. Sonra gərginlik azalmağa başlayır. Naqildə gərginlik sahəsi də sinxron azalır ki, bu da tacın sönməsinə səbəb olur. Lakin tac söndükdən sonra (t2-dən sonra) naqilin ətrafındakı fəzada naqildən uzaqlaşan müsbət xarici həcmi yük qalır (şəkil 1 c). Həcmi yükün uzaqlaşdığı məsafə naqildəki gərginlikdən asılı olub ~ 40 −100sm təşkil edir. Naqildə gərginlik t3 vaxtına qədər azaldıqca naqillə həcmi yüklər arasında potensiallar fərqi artır. Gərginliyin U0-a çatdığı  t4  vaxtında (şəkil 1.18,a, c) onun qiyməti əhəmiyyətli dərəcədə Ub-dan çox kiçik olur, mənfi mənfi işarəli tac yaranır. Bu halda mənfi yüklənmiş hissəciklər naqildən xarici fəzaya doğru hərəkət etməyə başlayır, naqilə tərəf isə xarici həcmi yukdən müsbət yüklü hissəciklər hərəkət edirlər. Bu yüklü hissəciklərin müsbət xarici həcmi yüküntamkompensasiyasınaqədər rekombinasiyası baş verir. Sonra xarici fəzada mənfi həcmi yük yığılır. Bütün bunlar t4 və t5 vaxtları arasında baş verir (şəkil 1 a, c). t5 vaxtında (gərginliyin azalmasının başlangıcında) mənfi işarəli tac sönür. Sonra bütün bu dövrlər təkrarlanır və tacın yanması hər iki polyarlıqda  U0 gərginliyində baş verir.
+Naqillə yer arasında dəyişən cərəyan tezliyində yüklənən və boşalan C tutumu yaranır. Bu halda naqillə yer arasında tutum cərəyanı ic (şəkil 1 b) axır:
+ic=Cdudt
+t1 anında tac boşalmasının yaranması xəttin tutum cərəyanının üzərinə düşən və cərəyanın sinusoidasını təhrif edən tac cərəyanının(it) yaranmasına səbəb olur (şəkil 1 b). Tac cərəyanının dikliklərinin muddəti onun yanma müddətinə, yəni t1-dən t2-yə qədər (və ya t4−t5, t6−t7) olan vaxta bərabərdir.
+Dəyişən gərginlikdə naqillərin taclanması sabit gərginlikdə olduğundan daha intensivdir və digər eyni şərtlər daxilində tac itkiləri olduqca çox olur.
+Tac boşalmasının xarakteristikalarına (ilkin gərginlik, enerji itkiləri, radiomaneələr, küy) hava şəraitinin təsiri böyükdür. Atmosfer çöküntüləri tacın başlangıc yaranma gərginliyini kəskin azaldır.
+
+Srubna mədəniyyəti və ya Ağac-türbə mədəniyyəti (rusca:Сру́бная культу́ра; ukraynca:Зрубна́ культу́ра) — Eramızdan əvvəl 18-ci və 12-ci əsrlər arasında Qara dəniz-Xəzər səhralarının şərq hissəsində son tunc dövrünə aid bir arxeoloji mədəniyyət.
+Surbna mədəniyyəti Katakomba, Poltavka və Potapovka mədəniyyətlərinin varisidir. Həm də əlaqəli olduğu düşünülən çağdaş Andronov mədəniyyəti ilə qonşu olmuşdur.
+
+Sikaso (Bambara: ߛߌߞߊߛߏ ߘߌߣߋߖߊ təl. Sikaso Dineya) — Malinin ən cənub bölgəsi. Bölgənin paytaxtı Sikaso, ölkənin ikinci ən böyük şəhəridir və Kot-d'İvuardakı şiddətdən cənuba qaçan insanlar səbəbiylə sürətlə böyüyür. Əsas etnik qruplar arasında maskaları və heyvanlara hörmətləri ilə tanınan Senoufolar, Malinin ən yaxşı fermerləri kimi tanınan Samaqolar və Malidəki əsas etnik qrup olan Bambara qəbiləsi var. Bölgənin yerli iqtisadiyyatı əkinçiliyə əsaslanır və Malinin digər bölgələrindən daha çox yağış aldığından meyvə və tərəvəz ilə tanınır.
+
+Hacı İbrahim Paşa (ö. dekabr 1604) — III Murad, III Mehmed və I Əhməd səltənətlərində müxtəlif vəzifələrdə xidmət edən Osmanlı dövlət xadimi, Misir bəylərbəyi.
+
+Hacı Məhəmməd Əmin əl-Hüseyni (ərəb. محمد أمين الحسيني‎; 1 yanvar 1895, Qüds – 4 iyul 1974, Beyrut) — Qüds müftisi, Fələstindəki ərəb millətçilərinin lideri.
+
+Kambocada minalanmış ərazilər — Cənub-Şərqi Asiyada yerləşən Kambocada mina problemi. Ölkədə, xüsusilə şəhərətrafı ərazilərdə minalar ilə bağlı böyük problem mövcuddur. Minalar səbəbindən 40,000-ə yaxın amputasiya halı qeydə alınmışdır ki, bu da dünyada ən yüksək göstəricilərdən biridir. Kamboca Minalar ilə Mübarizə Mərkəzi (KMMM) hesab edir ki, Kambocada dörd-altı milyon mina və digər partlamamış hərbi sursat ola bilər. Bununla belə, bəzi hesablamalara görə on milyona qədər mina var.
+Kambocada Çin istehsalı olan minalar 1970-ci və 1980-ci illərdə Kambocada vətəndaş müharibəsi zamanı bir-birləri ilə toqquşan fraksiyalar tərəfindən yerləşdirilmişdir. Kambocada piyada əleyhinə minalar ilə qarşılanan ümumi problem odur ki, minaları yerləşdirənlərdə onların yerləri ilə bağlı xəritələri yoxdur və ya onların yerlərini xatırlamırlar.
+
+Semyon Farada (rusca :Семён Львович Фердман, Семён Фарада, d. 31 dekabr, 1933, Nikolskoye, Moskva – 20 avqust 2009, Moskva) — rus teatr və kino artisti.
+
+İctimai elmlər və ya sosial elmlər — insan cəmiyyətinin müxtəlif aspektlərini öyrənən akademik biliklər toplusu. Termindən təbiət elmlərindən kənarda olan elmləri ifadə etmək üçün istifadə edilir. Onlara antropologiya, arxeologiya, iqtisadiyyat, tarix, linqvistika, politologiya və s. aid edilir.
+İctimai elmlər (sosial elmlər) təbiət elmləri və fəlsəfə ilə birlikdə elmi biliklərin üç vacib sahəsindən biridir. Emil Dyurqeym, Karl Marks və Maks Veber müasir sosial elmlərin əsas yaradıcılarından sayılırlar.
+
+NGC 4677 — Yeni Ümumi Kataloqda qeydə alınmış qalaktika. Göy üzündə Sentavr bürcü istiqamətində yerləşir. SB0-a tipli  qalaktikadır. İngilis astronomu Con Herşel tərəfindən 1834-cü ildə 47.5 sm (18.7 düymə) ölçülü reflektor vasitəsilə kəşf edilmişdir.
+
+Frost (ing. Frost) - "Mortal Kombat" oyun seriyasının personajlarından biridir. Frost nindza qadın personajlarından biridir. Qüvvə səhətdən Sab-Zironu xatırladır.
+
+Cuğağıl dağı — Culfa rayonu ərazisində dağ (hünd. 970,4 m). Nehrəm platosunun cənub-şərq kənarında zirvə, Gülüstan (keçmiş Cuğa) kəndindən 2 km şimal-qərbdədir. Orta Eosenin  Lütet mərtəbəsinə aid Dərəlik lay dəstəsinin maili yatan çökmə süxurlarından təşkil olunmuş yastı zirvəli günbəzvari yüksəklikdir. Tektonik cəhətdən Ordubad qarılma zonasının Paradaş seqmentinin cənub-qərb cinahına aid Darıdağ-Aza qalxımının geniş cənub-qərb qanadını mürəkkəbləşdirən ikincidərəcəli submeridional istiqamətli Cuğa antiklinalının maili qərb qanadında yerləşir.
+
+Voyvoda — Voyvoda slavyan dillərində komandir və ya şahzadə deməkdir.
+Voyvoda (Osmanlı imperiyası) — Osmanlı imperiyası dövründə bəzi bölgələrin qubernatorlarına verilən rütbə.
+Voyvoda (hərbi rütbə) — Serbiyada hərbi rütbə.
+Voyvoda (Böyük Litva knyazlığı) —
+
+Sarı Saltıq və ya Sarı Saltuq ("sarışın", osman. صارى صالتق; həmçinin Sarı Saltıq Baba və ya Sarı Saltıq Dədə də adlandırılır; 1198, Sinop – ən geci 1298, Babadağ) — XIII əsr türkman ələvi dərvişi. Balkanlarda və Yaxın Şərqin bəzi bölgələrində yaşayan bəktaşi sufi müsəlmanları, eləcə də əsas sünni müsəlman icması tərəfindən övliya kimi ona hörmət edilir.
+
+Belarus Milli Elmlər Akademiyası (belar. Нацыянальная акадэмія навук Беларусі; Belarus MEA) — Belarus Respublikasında dövlətin təsis etdiyi ali elmi qurum, Respublikanın ali elmi idarəsi. Təşkilat təbiət, texniki, humanitar, sosial elmlər və incəsənətin müxtəlif sahələrində fundamental və tətbiqi elmi tədqiqatları və inkişafları təşkil edən, aparan və əlaqələndirən ali dövlət elmi qurumudur.
+Qarşıya qoyulmuş vəzifələri həll etmək üçün qanunla, Elmlər Akademiyasının Nizamnaməsi və digər qanunvericilik aktları ilə müəyyən edilmiş səlahiyyətlər daxilində respublika dövlət idarəetmə orqanının müəyyən funksiyalarını yerinə yetirir. Belarus Respublikasının Prezidentinə  və Respublika Nazirlər Sovetinə hesabat verir.
+
+Verilənlər suverenliyi və ya data suverenliyi —məlumatların toplandığı ölkənin qanunlarına və idarəetmə strukturlarına tabe olması fikri. Verilənlərin suverenliyi anlayışı məlumat təhlükəsizliyi, bulud hesablamaları, şəbəkə suverenliyi və texnoloji suverenliklə sıx bağlıdır. Qeyri-müəyyən şəkildə müəyyən edilən və siyasətin formalaşmasında çətir termini kimi istifadə oluna bilən texnoloji suverenlikdən fərqli olaraq, verilənlər suverenliyi verilənlərin özünü əhatə edən suallara aid edilir. Verilənlərin bir ölkə daxilində qanunlara və idarəetmə strukturlarına tabe olması fikri kimi verilənlərin suverenliyi adətən iki şəkildə müzakirə olunur: Yerli qruplara və postkolonial dövlətlərindən yerli muxtariyyətə münasibətdə və ya transmilli məlumat axınına münasibətdə. Bulud hesablamasının yüksəlişi ilə bir çox ölkələr məlumatların suverenliyinin ölçülərini əks etdirən məlumatların idarə edilməsi və saxlanması ilə bağlı müxtəlif qanunlar qəbul etmişdilər. 100-dən çox ölkədə verilənlərin suverenliyi ilə bağlı qanunlar mövcuddur. Öz-özünə suveren şəxsiyyət ilə fərdi şəxsiyyət sahibləri öz etimadnamələrini tam yarada və idarə edə bilərlər, baxmayaraq ki, bir ölkə hələ də bu paradiqmada rəqəmsal şəxsiyyət verə bilər.
+
+FC Barcelona — C Barcelona komandanın üçüncü komandasıdır. Tercera División-da görünür. Ev oyunlarını Barselonanın Mini Estadi şəhərində keçirir və məşqçisi Xuan Karlos Roxodur.
+
+"Neftçi" PFK-nın mövsümlərinin siyahısı — Azərbaycan Premyer Liqasında çıxış edən və Azərbaycanın Bakı şəhərini təmsil edən Neftçi futbol klubunun mövsümləri.
+
+Alto saksafonu — ABŞmənşəli saksofon ailəsinə daxil nəfəsli musiqi aləti. Alto saksafonu tenor saksofonu və bariton saksafonundan üst mövqe tutan musiqi alətidir. Alto saksafon növləri arasında ən populyarıdır. Caz, nəfəsli orkestrlər, hərbi orkestrlər və pop musiqisində geniş istifadə olunur.
+Alto saksafonu üç əsas hissədən ibarətdir:
+
+səs;
+gövdə;
+boyun.
+Alətin forması hansı musiqi janrı üçün istifadə ediləcəyindən asılı olaraq, boyuna bərkidilir. Ölçüsü saksafonun növündən asılıdır. Xüsusi qoruyucu qapaq onu zədələnmədən qorumağa kömək edir. Düymələrin sayı 19-22-dir.
+Alto saksafonu Mi (Mi-bem) səsindədir. Bu alət transpozisiya edir, yəni çaldığı notların səsi yazılı səsə uyğun gəlmir. Do səsi Mi-bemlə uyğun gələcək.
+
+NGC 5254, Yeni Ümumi Kataloqda qeydə alınmış qalaktika. Göy üzündə Qız
+bürcü istiqamətində yerləşir. Sc tipli  qalaktikadır. İngilis astronomu Con Herşel tərəfindən 1836-cı ildə 47.5 sm (18.7 düymə) ölçülü reflektor vasitəsilə kəşf edilmişdir.
+
+NGC 2809 — Yeni Ümumi Kataloqda qeydə alınmış qalaktika. Göy üzündə Xərçəng bürcü istiqamətində yerləşir. S0 tipli  qalaktikadır. İngilis astronomu Con Herşel tərəfindən 1827-ci ildə 47.5 sm (18.7 düymə) ölçülü reflektor vasitəsilə kəşf edilmişdir.
+
+NGC 6932 — Yeni Ümumi Kataloqda qeydə alınmış qalaktika. Göy üzündə Tovuz bürcü istiqamətində yerləşir. SB0 tipli  qalaktikadır. İngilis astronomu Con Herşel tərəfindən 1835-ci ildə 47.5 sm (18.7 düymə) ölçülü reflektor vasitəsilə kəşf edilmişdir.
+
+Sinekdoxa — metonimiyanın bir növüdür. Sinekdoxada bir əlamət bütöv bir anlayışı, sözün bir hissəsi tamı əvəz edir. Yəni, bir sözün ifadə etdiyi mənanı təklikdə bir söz ifadə edir. Məsələn: zəkalı adamlar yerinə zəkalılar, qulağı kar əvəzinə kar, üzü çopur əvəzinə çopur işlənir. Bunlardan başqa,  Qasım bəy Zakir şeirlərindən birində Şuşa polis rəisini "yarımsaqqal" adlandırır. S.Rəhimovun "Saçlı" ,"Qaloş" kimi obrazları da bu qəbildəndir.
+
+-
+
+Toponimlər
+Azərbaycanda
+Cəfərabad (Şəki) — Şəki rayonunda kənd.
+Cəfərabad (Cəbrayıl) — Cəbrayıl rayonunda kənd.
+Ermənistanda
+Cəfərabad (Zəngibasar) — Zəngibasar rayonunda kənd.
+Cəfərabad (Sərdarabad) — Sərdarabad rayonunda kənd.
+İranda
+Cəfərabad (Bicar)
+Cəfərabad (Biləsuvar) — İranda şəhər.
+Cəfərabad (Kiyar) — İranda şəhər.
+Cəfərabad (Qərbi Azərbaycan ostanı) —
+Cəfərabad (Qoşaçay) — İranda kənd.
+Cəfərəbad (Əhər) — İranda kənd.
+Cəfərabad (Miyanə) — İranda kənd.
+Cəfərabad (Xoy) — İranda kənd.
+Cəfərabad (Çaroymaq)

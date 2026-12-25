@@ -1,0 +1,27 @@
+// @ used in the non-annotation sense
+display "test" @ field.
+
+// [ used in the non-annotation sense
+a[b] = 12
+
+// source annotation examples
+@sourceannotation
+	@source-annotation()
+@source_annotation(prop = "abc")
+
+// typed annotation examples
+[typedannotation]
+	[typed-annotation()]
+[typed_annotation(prop = "abc")]
+
+// not an annotation because it is not the first non-whitespace char
+bad   @notannotation
+  bad   [notannotation]
+
+// TODO task marker in a line comment
+// FIXME fix this
+
+/* block comment */
+/* nested /* block */ comment */
+DISPLAY "this line of code is a test".
+&GLOBAL DEFINE something 1

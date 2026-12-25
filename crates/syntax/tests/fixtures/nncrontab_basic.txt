@@ -1,0 +1,13 @@
+#( test_task
+Every 10 MINUTES
+Action:
+  START-APP: notepad.exe
+)#
+\ some extended comment
+# a plain comment
+* * * * *
+0 12 * * 1-5
+<% HOME %>
+MSG: "hello %USERNAME% and <%PATH%> again"
+VARIABLE-123
+"quoted"

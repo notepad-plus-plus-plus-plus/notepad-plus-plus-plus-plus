@@ -1,0 +1,6 @@
+x := 42; y := 3.14; z := -2; w := +5;
+h := $1F;
+s := 'single';
+t := 'it''s';
+c := #65;
+u := 'unterminated

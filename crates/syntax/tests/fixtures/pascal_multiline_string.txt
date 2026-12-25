@@ -1,0 +1,7 @@
+s := '''first
+second
+''';
+t := '''''
+five quotes
+''''';
+q := '''no end

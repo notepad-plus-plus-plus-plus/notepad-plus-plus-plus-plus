@@ -1,0 +1,19 @@
+program Test
+  var x = 5;
+  // line comment
+  /* block
+     comment */
+  if (x) then
+    print("hi\n");
+  else
+    print("bye");
+  endif
+  #include <file>
+  foreach i in (1, 2)
+    x = x + 0.5;
+  endforeach
+  { brace }
+  a = b + c - d / e * f;
+endprogram
+function uses list()
+endfunction

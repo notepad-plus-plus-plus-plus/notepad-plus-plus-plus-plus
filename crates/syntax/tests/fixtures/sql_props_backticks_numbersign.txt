@@ -1,0 +1,4 @@
+SELECT `weird ident` FROM `tbl`;
+# hash comment
+SELECT 'a\'b';
+SELECT "d\"q";

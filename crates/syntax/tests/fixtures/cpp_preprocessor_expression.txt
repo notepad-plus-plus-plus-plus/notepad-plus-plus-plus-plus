@@ -1,0 +1,11 @@
+#if 1 + 2 == 3
+int yes;
+#else
+int no;
+#endif
+#if defined FOO
+int foo_yes;
+#endif
+#if !defined BAR
+int bar_no;
+#endif

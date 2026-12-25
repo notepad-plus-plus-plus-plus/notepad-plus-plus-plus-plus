@@ -1,0 +1,3 @@
+section "lower case section"
+  detailprint $mycustomvar
+sectionEnd

@@ -1,0 +1,12 @@
+auto a = "plain";
+auto b = "esc \\ q \" w"c;
+auto c = 'c';
+auto d = 'ab';
+auto e = r"raw \\ not escape";
+auto f = q{delimited};
+auto g = `backtick`;
+auto h = `bt`d;
+auto i = "w"w;
+auto m = x"hi";
+auto k = 'open
+auto j = "unterminated

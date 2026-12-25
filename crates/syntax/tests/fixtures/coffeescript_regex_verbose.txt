@@ -1,0 +1,10 @@
+pattern = /ab+c/gi
+after = x+++/ptn/
+ok = return /kw regex/
+a = b / c / d
+verbose = /// comment
+  # a comment line
+  [a-z]+
+/// tail
+z = yes and no or on or off
+unless undefined then null

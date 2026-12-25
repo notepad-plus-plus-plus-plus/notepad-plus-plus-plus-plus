@@ -1,0 +1,17 @@
+my $s1 = q(single);
+my $s2 = qq(double $x);
+my $s3 = qx(command);
+my @l = qw(one two three);
+my $r = qr/pattern/;
+my $m = m{brace};
+my $m2 = m/slash/;
+my $m3 = m(paren);
+my $m4 = m<angle>;
+my $s4 = s/old/new/g;
+my $s5 = s{old}{new};
+my $s6 = s(old)(new);
+my $s7 = tr/a-z/A-Z/;
+my $s8 = y{a}{b};
+my $s9 = q#hash delim#;
+my $nested = qr{a{b}c};
+my $esc = qq{a\}b};

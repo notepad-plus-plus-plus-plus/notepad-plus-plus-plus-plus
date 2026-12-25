@@ -1,0 +1,9 @@
+{$MODE DELPHI}
+type
+  TFoo = class
+  private
+    FV: Integer;
+  public
+    property Value: Integer read FV write FV default 0;
+    property Name: string read FName write FName stored true;
+  end;

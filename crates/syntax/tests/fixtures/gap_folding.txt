@@ -1,0 +1,12 @@
+function big(n)
+  if n > 0 then
+    do
+      n := n - 1;
+    od;
+  fi;
+  return n;
+end;
+
+repeat
+  x := 1;
+until true;

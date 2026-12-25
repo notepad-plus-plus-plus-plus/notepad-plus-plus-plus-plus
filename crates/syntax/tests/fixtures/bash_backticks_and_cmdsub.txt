@@ -1,0 +1,5 @@
+echo `date`
+echo `echo nested \`echo inner\``
+echo $(date)
+echo $(echo $(echo deep))
+echo $( ( subshell ) )

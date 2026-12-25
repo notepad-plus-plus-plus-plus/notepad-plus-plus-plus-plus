@@ -1,0 +1,6 @@
+sub plain { }
+sub withproto ($$) { }
+sub withname proto (\@) { }
+sub abc::pqr :const :prototype($$) { }
+sub method_like :attribute { }
+my $x = sort {$a <=> $b} @list;

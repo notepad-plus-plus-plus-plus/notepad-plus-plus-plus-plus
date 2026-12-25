@@ -1,0 +1,10 @@
+notepad
+notepad.exe
+.\mytool.exe /switch
+call :subroutine arg1
+call other.bat
+start /min cmd.exe
+cd.\subdir
+md. newdir
+dir|sort
+echo:text

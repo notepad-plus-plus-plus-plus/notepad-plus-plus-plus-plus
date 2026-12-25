@@ -1,0 +1,8 @@
+<div>
+<?php
+$s = <<<EOT
+text
+more text
+EOT;
+?>
+</div>

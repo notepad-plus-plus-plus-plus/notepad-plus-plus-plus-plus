@@ -1,0 +1,25 @@
+# Tests for Nim
+let s = "foobar"
+
+# Feature #1260
+{.ident.}
+stdin.readLine.split.map(parseInt).max.`$`.echo(" is the maximum!")
+
+# Feature #1261
+proc `$` (x: myDataType): string = ...
+if `==`( `+`(3,4),7): echo "True"
+
+# Feature #1262
+let standardDoubleLitRawStr = R"A raw string\"
+let standardTripleLitRawStr = R"""A triple-double raw string\""""
+let customDoubleLitRawStr = customIdent"A string\"
+let customTripleLitRawStr = customIdent"""A triple-double raw string\""""
+
+# Feature #1268
+#[ nested #[ block
+comment ]# still open
+]##
+
+let s2 = """triple "with" quotes->"""""
+##[ doc block
+comment ]##

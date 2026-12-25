@@ -1,0 +1,3 @@
+% interface=all
+\anythingatall {goes}
+\section{ok}

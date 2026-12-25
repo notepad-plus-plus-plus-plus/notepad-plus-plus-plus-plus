@@ -1,0 +1,15 @@
+{6}% A bibliography exercised by the corpus.{0}
+
+{1}@article{0}{{3}knuth1984{0},{4}
+	author {0}={5} {Donald E. Knuth}{0},{4}
+	title {0}={5} "Literate Programming"{0},{4}
+	journal {0}={5} acm{0},{4}
+	year {0}={5} 1984{0},{4}
+	note {0}={5} ""{0}
+}
+
+{1}@string{0}{{4}acm {0}={5} "ACM"{0}}
+
+{1}@BOOKLET{0}{{3}unknown-entry{0},{4}
+	pages {0}={5} {1-10}{0}
+}

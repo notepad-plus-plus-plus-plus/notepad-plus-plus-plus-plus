@@ -1,0 +1,14 @@
+void main() {
+    if (true) {
+        //{ explicit
+        int i;
+        //}
+    } else {
+        int j;
+    }
+    /+ nested
+       /+ inner +/
+     +/
+    foreach (x; [1, 2]) {
+    }
+}

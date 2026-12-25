@@ -1,0 +1,3 @@
+VAR = $(UNCLOSED
+X = $(A) and $(B) ok
+Y = $ works

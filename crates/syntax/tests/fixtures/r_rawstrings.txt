@@ -1,0 +1,8 @@
+r1 <- r"(raw (with) parens)"
+r2 <- r'--[single "dash"]--'
+r3 <- r--{{brace \dashes}}--
+r4 <- r"(multiline
+continues)"
+err1 <- r"(no terminator
+next_line <- 1
+err2 <- r"(not a raw string at all)"

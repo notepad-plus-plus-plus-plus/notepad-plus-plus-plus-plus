@@ -1,0 +1,16 @@
+{ config, pkgs }:
+{ lib, stdenv, fetchurl }:
+stdenv.mkDerivation rec {
+  pname = "hello";
+  version = "2.12";
+  src = fetchurl {
+    url = "mirror://x/${pname}-${version}.tar.gz";
+  };
+  imports = [ ./hardware.nix ];
+  path1 = /absolute/path;
+  path2 = a/b/c;
+  path3 = notapath;
+  x = import <nixpkgs> {};
+  y = builtins.toString 1;
+  z = runCommand "x" {} "";
+}

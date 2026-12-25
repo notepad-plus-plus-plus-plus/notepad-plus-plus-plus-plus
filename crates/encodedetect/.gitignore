@@ -1,0 +1,32 @@
+/target
+Cargo.lock.bak
+*.pdb
+# CMake / native-library build trees and packaging output
+/build-cmake/
+/build-package/
+/dist/
+/staging/
+
+# Rust example build output
+examples/rust/target/
+
+# Rust example build output
+examples/alloc-bench/target/
+examples/wasm/target/
+
+# Phase-5 bake-off oracle binaries (built out-of-tree, never shipped)
+tools/detect-bench/oracle/
+tools/detect-bench/driver/target/
+
+# Phase-9 fuzz campaign failure dumps (replay files, never shipped)
+fuzz-failures/
+tools/fuzz/target/
+# Phase-9 coverage measurement output
+cov-target/
+cov.profdata
+cov.lcov
+coverage-*.profraw
+*.profraw
+
+# The fuzz satellite crate builds into its own target directory.
+tools/fuzz/target/

@@ -1,0 +1,15 @@
+// cstyle comment
+` line comment
+/* block
+   comment */
+class Foo extends Bar
+    int x = 10
+    real y = 1.5
+    print "x = " + x
+    text msg = 'single quoted'
+    object.method.field = nil
+    result = 42
+    a = (b + c) * 2 - d / e
+    if x > 1 and y < 2
+        print "big"
+    end

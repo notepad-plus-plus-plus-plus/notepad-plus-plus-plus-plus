@@ -1,0 +1,17 @@
+_method outer
+    _if flag
+    _then
+        _block
+            inner
+        _endblock
+    _endif
+    {
+        bracketed
+    }
+    [array]
+_endmethod
+_proc p
+    _loop
+        body
+    _endloop
+_endproc

@@ -1,0 +1,24 @@
+module top;
+  always_comb begin
+    case (sel)
+      2'b00: out = a;
+      2'b01: out = b;
+      default: out = 0;
+    endcase
+  end
+  // comment fold
+  // more comment
+  function automatic f;
+    fork
+      wait (ready);
+    join
+  endfunction
+  typedef class c;
+  class c;
+  endclass
+`ifdef GATE
+  wire g;
+`else
+  wire u;
+`endif
+endmodule

@@ -1,0 +1,16 @@
+# Edge cases: quotes, variables, continuations, fold red herrings.
+FROM alpine AS base
+RUN echo "unterminated at line end
+RUN echo 'single' 'quoted' ''words
+RUN echo "escaped \" inner" plain
+RUN echo a $ ${EMPTY:-fallback} ${UNCLOSED
+RUN ls -- - && echo -n 1.5 .5 -0x
+RUN echo one \
+    two \
+    three
+RUN echo run from here
+# from inside a comment
+RUN echo \\ a literal backslash
+COPY x /y
+
+ENTRYPOINT echo

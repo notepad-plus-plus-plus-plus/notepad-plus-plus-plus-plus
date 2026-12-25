@@ -1,0 +1,83 @@
+Larva kumbang dalam genus ini biasanya mengebor ke dalam kayu dan dapat menyebabkan kerusakan pada batang kayu hidup atau kayu yang telah ditebang.
+
+Miguelia monnei adalah spesies kumbang tanduk panjang yang tergolong famili Cerambycidae. Spesies ini juga merupakan bagian dari genus Miguelia, ordo Coleoptera, kelas Insecta, filum Arthropoda, dan kingdom Animalia.
+Larva kumbang ini biasanya mengebor ke dalam kayu dan dapat menyebabkan kerusakan pada batang kayu hidup atau kayu yang telah ditebang.
+
+Tmesisternus flavolineatus adalah spesies kumbang tanduk panjang yang berasal dari famili Cerambycidae. Spesies ini juga merupakan bagian dari genus Tmesisternus, ordo Coleoptera, kelas Insecta, filum Arthropoda, dan kingdom Animalia.
+Larva kumbang ini biasanya mengebor ke dalam kayu dan dapat menyebabkan kerusakan pada batang kayu hidup atau kayu yang telah ditebang.
+
+Keuskupan Nazaré (bahasa Latin: Dioecesis Nazarensis in Brasilia) adalah sebuah keuskupan yang terletak di kota Nazaré da Mata, provinsi gerejawi Olinda e Recife, Brazil.
+
+Organisasi Perdagangan Internasional (bahasa Inggris: International Trade Organization, ITO) adalah nama yang diusulkan untuk sebuah lembaga internasional yang dapat mengatur perdagangan. Upaya untuk mendirikan organisasi ini diprakarsai oleh Amerika Serikat dan didukung oleh Sekutu. Upaya untuk membentuk organisasi tersebut berlangsung dari 1945 sampai 1948, dan berujung pada pengesahan Piagam Havana, tetapi upaya ini kandas setelah Kongres AS menolak meratifikasi piagam tersebut. Perdagangan internasional kemudian diatur oleh Perjanjian Umum Tarif dan Perdagangan hingga didirikannya Organisasi Perdagangan Dunia pada tahun 1994.
+
+Anna Maria Pierangeli (19 Juni 1932 – 10 September 1971), dikenal secara internasional dengan nama panggung Pier Angeli, adalah seorang aktris, model dan penyanyi Italia. Dia memenangkan Nastro d'Argento untuk Aktris Terbaik untuk peran debutnya dalam film tahun 1950 Tomorrow Is Too Late, dan kemudian memenangkan Golden Globe Award untuk Bintang Baru Tahun Ini – Aktris atas penampilannya dalam film Amerika Teresa (1951).
+Di Amerika Serikat, Angeli hanya berperan sebagai "gadis Eropa yang polos", dan khususnya berperan sebagai pemeran utama wanita romantis dalam The Light Touch (1951), The Devil Makes Three (1952), The Story of Three Loves (1953), The Silver Chalice (1954), dan Somebody Up There Likes Me (1956). Dia dinominasikan untuk BAFTA Award untuk Aktris Asing Terbaik untuk perannya dengan Richard Attenborough dalam film Inggris The Angry Silence (1960).
+Di luar layar, Angeli dikenal karena hubungan asmaranya yang terkenal dengan aktor Kirk Douglas dan James Dean, dan kemudian pernikahannya yang penuh gejolak dengan penyanyi Vic Damone. Dia meninggal pada usia 39 tahun karena overdosis barbiturat.
+Kakak kembarnya, Marisa Pavan, juga seorang aktris.
+
+Endang Wahjoeningsih adalah seorang penulis novel yang identitasnya tidak diketahui, diduga nama Endang Wahjoeningsih ini adalah nama samaran. Karyanya adalah sebuah novel yang berjudul Ibu Pertiwi yang diterbitkan oleh Purnama di Surakarta pada tahun 1941. Maka, diduga ia berasal dari Surakarta. Karyanya berkisah tentang berbagai rupa bentuk pergerakan kaum wanita. Novel ini menggunakan bahasa Jawa Krama dalam penulisannya, dengan nuansa Islam yang cukup kental. Novel ini dengan bahasa yang bersifat kewanitaan, pada jamannya mengajak kaum wanita terutama wanita Jawa untuk memahami masalah yang kala itu sedang berkembang. Perkumpulan "Wanita Sedya Rahayu" memberikan keterampilan pada kaum wanita untuk mencapai kemandirian, hal tersebut merupakan salah satu bentuk perjuangan dalam rangka memajukan kaum wanita. Semangat untuk mandiri ini lah yang nantinya diharapkan dapat menumbuhkan semangat kebangsaan, khususnya para kaum wanita.
+
+[[Kategori:Semua regnum plantae
+|- style="vertical-align:top;" |klad:||tracheophyta
+|- style="vertical-align:top;" |klad:||angiospermae
+|- style="vertical-align:top;" |klad:||eudikotil
+|- style="vertical-align:top;" |klad:||asterid]]
+
+Vernonia britteniana adalah spesies tumbuhan yang tergolong ke dalam famili Asteraceae. Spesies ini juga merupakan bagian dari ordo Asterales. Spesies Vernonia britteniana sendiri merupakan bagian dari genus Vernonia. Nama ilmiah dari spesies ini pertama kali diterbitkan oleh Hiern.
+
+Fungsi Sebaran Hamburan Cahaya Dwiarah (bahasa Inggris : bidirectional scattering distribution function (BSDF)) hingga kini belum memiliki pengertian yang jelas. Istilah ini diduga dipakai pertama kali oleh Bartell, Dereniak, dan Wolfe pada tahun 1980. Istilah ini sering digunakan untuk menyebut fungsi matematika umum yang menggambarkan bagaimana cahaya dihamburkan oleh suatu permukaan. Meskipun demikian, istilah ini sering dibagi lagi menjadi dua, yaitu bagaimana cahaya dipantulkan dan bagaimana cahaya diteruskan oleh suatu benda. Pemantulan cahaya oleh suatu benda dirumuskan dengan fungsi sebaran pemantulan dua arah (bidirectional reflectance distribution function (BRDF)), sementara penerusan cahaya oleh suatu benda dirumuskan dengan fungsi distribusi transmitansi dua arah (bidirectional transmittance distribution function (BTDF)).
+
+BSDF adalah gabungan antara BRDF dan BTDF . Konsep pada semua fungsi BxDF dapat digambarkan sebagai kotak hitam dengan input berupa dua sudut, satu untuk berkas cahaya datang, dan yang kedua untuk berkas cahaya keluar (dipantulkan atau diteruskan) pada titik tertentu di suatu permukaan benda. Output dari kotak hitam ini adalah nilai yang menentukan rasio antara energi cahaya yang masuk dan keluar untuk pasangan sudut yang diberikan. Isi kotak hitam merupakan rumus matematika yang bisa saja kurang akurat atau sangat akurat dalam memodelkan dan memperkirakan perilaku permukaan asli benda. Atau isi dari kotak hitam merupakan suatu algoritma yang menghasilkan output berdasarkan sampel diskrit dari pengukuran suatu data. Hal ini menyiratkan fungsi BSDF adalah 4(+1)-dimensi (4 nilai untuk 2 sudut 3D + 1 opsional untuk panjang gelombang cahaya), yang berarti bahwa fungsi tersebut tidak mudah untuk diterapkan pada grafik 2D bahkan grafik 3D sekalipun. Dalam beberapa literatur fungsi ini hanya ditampilkan sebagian saja.
+Secara umum istilah BSDF digunakan untuk menyebut seluruh fungsi anggota BxDF.
+Istilah BSDF kadang-kadang digunakan dalam konteks yang sedikit berbeda, untuk fungsi yang menggambarkan jumlah hamburan (bukan cahaya yang tersebar), fungsi hanya menunjukkan sudut datangnya cahaya. Misalnya pada permukaan lambert (permukaan yang terlihat terang seragam dari segala arah pandang serta memantulkan seluruh cahaya datang) sempurna, BSDF (angle)=const. Pendekatan ini digunakan misalnya pada pabrik yang memproduksi barang-barang bepermukaan mengilat.
+Penggunaan istilah BSDF lainnya dapat dapat dilihat di beberapa paket 3D, ketika vendor menggunakan label 'pintar' artinya paket 3D telah mencakup algoritma komputer grafis yang terkenal seperti Pencahayaan Phong, Pencahayaan Blinn–Phong dll.
+Penggunakaan fungsi BSDF untuk memodelkan wajah manusia pada tahun 2000 oleh Debevec  adalah salah satu terobosan terbesar dalam perjalanan menuju sinematografi virtual dengan hasil ultra-fotorealistis . Tim ini adalah yang pertama di dunia yang mengisolasi komponen hamburan bawah permukaan (kasus khusus untuk BTDF) menggunakan light stage (alat untuk  menangkap siluet, tekstur, pantulan cahaya, dan gerak suatu benda) paling sederhana, yang terdiri atas sumber cahaya yang dapat dipindahkan, kamera digital beresolusi tinggi yang dapat dipindahkan, 2 polarisator di beberapa posisi dan algoritme yang sangat sederhana pada komputer sederhana. Tim memanfaatkan pengetahuan umum yang ada bahwa cahaya yang dipantulkan dan dihamburkan dari lapisan udara ke minyak mempertahankan polarisasinya sementara cahaya yang bergerak di dalam kulit kehilangan polarisasinya. Komponen hamburan bawah permukaan dapat disimulasikan sebagai pancaran cahaya tinggi yang stabil dari dalam permukaan kulit. Tanpa hamburan bawah permukaan kulit tidak akan terlihat realistis. ESC Entertainment, sebuah perusahaan yang didirikan oleh Warner Brothers Pictures diberi tugas khusus untuk melakukan efek visual / sistem sinematografi virtual untuk film The Matrix Reloaded dan The Matrix Revolutions mengisolasi parameter untuk BRDF analitik perkiraan yang terdiri dari komponen difusi Lambertian dan komponen Phong specular yang dimodifikasi dengan jenis efek Fresnel .
+
+Nadia Natacha Podoroska (pengucapan bahasa Spanyol: [ˌnaðja poðoˈɾoska]; lahir 10 Februari 1997) adalah petenis profesional asal Argentina. Dia berkompetisi di Olimpiade Musim Panas 2020.
+Podoroska telah memenangkan satu gelar ganda di Tur WTA, bersama dengan empat belas gelar tunggal dan tujuh gelar ganda di Sirkuit ITF. Pada 12 Juli 2021, dia mencapai peringkat tunggal terbaiknya di peringkat 36 dunia, dan pada 18 Oktober 2021, dia mencapai peringkat 62 kategori ganda.
+
+99 Volume 2: Patience adalah album solo kelima karya Mulan Jameela yang dirilis pada 20 April 2018. Ini merupakan album pertama mulan dalam lima tahun sejak dirilisnya 99 Volume 1 (2013). Singel andalan dari album ini adalah "Bye Bye Boy" yang dibawakan secara kolaborasi dengan Jebe & Petty.
+
+Harold and the Purple Crayon adalah sebuah film komedi fantasi Amerika Serikat tahun 2024 yang disutradarai oleh Carlos Saldanha. Film tersebut ditulis oleh David Guion dan Michael Handelman berdasarkan buku anak-anak tahun 1955 oleh Crockett Johnson. Film tersebut dibintangi oleh Zachary Levi, Lil Rel Howery, Jemaine Clement, Tanya Reynolds, Alfred Molina, dan Zooey Deschanel.
+
+ROC dapat mengacu pada beberapa hal berikut:
+
+Republik Tiongkok (Inggris: Republic of China / ROC)
+Komite Olimpiade Rusia (Inggris: Russian Olympic Committee)
+
+Gorgoneion (bahasa Yunani: Γοργόνειον) adalah suatu simbol berbentuk kepala makhluk Gorgon. Gorgoneion dipercaya memiliki kekuatan perlindungan dan dipakai oleh Zeus dan Athena. Gorgoneion juga muncul pada Aigis, yang dipakai oleh para penguasa pada masa Yunani kuno, seperti diperlihatkan pada Mosaik Aleksander dan Batu Gonzaga.
+
+Bebek lokal, bebek domestik, bebek ternak, atau bebek peliharaan adalah beberapa jenis itik atau bebek (Anatidae) yang biasa dipelihara atau diternak untuk mendapatkan daging dan telur bebek. Jenis bebek yang diternak biasanya berasal dari genus Anas dan Cairina, seperti bebek pelari dan entog. Beberapa bebek lokal yang memiliki bulu dengan corak yang indah dipelihara sebagai binatang hias dan pertunjukan.
+Bebek lokal juga memiliki hubungan kekerabatan yang dekat dengan jenis bebek lainnya, seperti itik serati atau entog dan juga itik melewar.
+
+Pelecopsis mutica adalah spesies laba-laba yang tergolong famili Linyphiidae. Spesies ini juga merupakan bagian dari ordo Araneae. Nama ilmiah dari spesies ini pertama kali diterbitkan pada tahun 1957 oleh Denis.
+Laba-laba ini biasanya banyak ditemui di Prancis.
+
+Chorizopes bengalensis adalah spesies laba-laba yang tergolong famili Araneidae. Spesies ini juga merupakan bagian dari ordo Araneae. Nama ilmiah dari spesies ini pertama kali diterbitkan pada tahun 1975 oleh Tikader.
+Laba-laba ini biasanya banyak ditemui di India, Cina.
+
+Cyrtophora parangexanthematica adalah spesies laba-laba yang tergolong famili Araneidae. Spesies ini juga merupakan bagian dari ordo Araneae. Nama ilmiah dari spesies ini pertama kali diterbitkan pada tahun 1995 oleh Barrion & Litsinger.
+Laba-laba ini biasanya banyak ditemui di Filipina.
+
+Hamataliwa helia adalah spesies laba-laba yang tergolong famili Oxyopidae. Spesies ini juga merupakan bagian dari genus Hamataliwa dan ordo Araneae. Nama ilmiah dari spesies ini pertama kali diterbitkan pada tahun 1929 oleh Chamberlin.
+Laba-laba ini biasanya banyak ditemui di Amerika Sarikat, Meksiko, Guyana, Thailand, Borneo, Sumatra.
+
+Rangga Widyabadra atau Mpu Rangga Widyabadra adalah seorang tokoh yang membangun dan mendirikan Kutha Lasem (kota Lasem, kota pesisir di ujung timur-laut Jawa Tengah sekarang) pada abad ke-9. Nama asli dia adalah Ki Wêlug yang berasal dari dataran Pegunungan Lasem.
+
+Valery Victorovich Ryumin (lahir 16 Agustus 1939) adalah seorang mantan antariksawan Uni Soviet. Ryumin dua kali dianugerahi gelar Pahlawan Uni Soviet, pada 19 Agustus 1979 dan 11 Oktober 1980.
+
+[[Kategori:Semua regnum plantae
+|- style="vertical-align:top;" |klad:||tracheophyta
+|- style="vertical-align:top;" |klad:||angiospermae
+|- style="vertical-align:top;" |klad:||eudikotil
+|- style="vertical-align:top;" |klad:||asterid]]
+
+Senecio sphaerocephalus adalah spesies tumbuhan yang tergolong ke dalam famili Asteraceae. Spesies ini juga merupakan bagian dari ordo Asterales. Spesies Senecio sphaerocephalus sendiri merupakan bagian dari genus Senecio. Nama ilmiah dari spesies ini pertama kali diterbitkan oleh Greene.
+
+Mission: Possible (Hangul: 미션 파서블; RR: mi-syeon pa-seo-beul) adalah film laga-komedi Korea Selatan tahun 2021 yang ditulis dan disutradarai oleh Kim Hyung-joo. Didasarkan pada seri Mission: Impossible oleh Bruce Geller, film ini dibintangi oleh Lee Sun-bin dan Kim Young-kwang, mengikuti kejenakaan agen rahasia Da-hee dan mantan agen khusus, yang pada saat ini menjadi detektif swasta Soo-han. Film ini dirilis di Korea Selatan pada tanggal 17 Februari 2021.
+
+Stadion Olimpiade, juga dikenal sebagai Stadion Pembuka, adalah stadion sementara di Grenoble, Prancis. Dibangun untuk hanya menjadi tuan rumah upacara pembukaan untuk Olimpiade Musim Dingin 1968, stadion itu segera dibongkar setelah pembukaan. Stadion ini menampung 60.000 penonton.
+
+Gereja Bunda dari Sakramen Maha Kudus adalah sebuah gereja paroki Katolik yang terletak di Agana Heights, Guam. Gereja ini didedikasikan kepada Bunda dari Sakramen Maha Kudus. Gereja ini berada dalam naungan Keuskupan Agung Agaña.
+
+Osilasi Arktik (Arctic Oscillation, AO) atau Northern Annular Mode/Northern Hemisphere Annular Mode (NAM) adalah fenomena cuaca di Kutub Arktik, yaitu di utara garis lintang 55 derajat. Fenomena ini merupakan salah satu mode variabilitas iklim yang penting bagi Belahan Bumi Utara. Analognya di Belahan Bumi Selatan disebut osilasi Antarktika atau Southern Annular Mode (SAM). Indeksnya berubah seiring waktu tanpa periodisitas tertentu, dan ditandai oleh anomali tekanan permukaan laut yang tidak bersifat musiman dengan satu tanda tertentu di Arktik, yang diimbangi oleh anomali dengan tanda berlawanan yang berpusat pada sekitar 37–45° LU.

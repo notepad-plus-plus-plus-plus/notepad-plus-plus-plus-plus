@@ -1,0 +1,9 @@
+<* INLINE *> PROCEDURE P();
+BEGIN
+    <* ASSERT TRUE *>
+END P;
+
+(** @brief Does things.
+ *  @param x the value
+ *  @unknown not a doxygen key
+ *)

@@ -1,0 +1,11 @@
+.class A
+{
+  .method m1
+  {
+    ret
+  }
+  .method m2
+  {
+    ret
+  }
+}

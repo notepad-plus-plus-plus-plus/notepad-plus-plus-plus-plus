@@ -1,0 +1,7 @@
+[section1]
+a=1
+b=2
+[section2]
+c=3
+
+d=4

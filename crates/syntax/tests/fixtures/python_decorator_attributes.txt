@@ -1,0 +1,5 @@
+@decorator.attr
+def f():
+    pass
+
+obj.attribute = 1

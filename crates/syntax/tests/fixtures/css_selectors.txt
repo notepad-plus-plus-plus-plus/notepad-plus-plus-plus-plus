@@ -1,0 +1,6 @@
+a:hover, a:focus { color: red; }
+div > p + span ~ em { margin: 0; }
+*[hidden] { display: none; }
+input[type="text"] { border: 1px; }
+::selection { background: yellow; }
+a::before { content: "x"; }

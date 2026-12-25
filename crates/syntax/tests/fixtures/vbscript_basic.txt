@@ -1,0 +1,6 @@
+' comment
+Dim x%
+Set r = CreateObject("wscript.shell")
+If x > 0 Then
+  MsgBox "pos"
+End If

@@ -1,0 +1,14 @@
+(hello world) print
+(nested (inner) parens) show
+(escaped \) paren) show
+(multi
+line (with
+deeper) text) length
+<48656C6C6F> print
+<48 65 6C 6C 6F>
+<48G6 bad>
+<~85@#string~> print
+<~with bad char~>
+stray > here
+stray ) there
+tail <4865

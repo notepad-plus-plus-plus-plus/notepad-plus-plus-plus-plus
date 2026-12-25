@@ -1,0 +1,11 @@
+s1 = 'single'
+s2 = "double"
+s3 = '''triple
+line'''
+s4 = """triple
+double"""
+r1 = r'raw\n'
+rb = rb'bytes\x00'
+ub = u'unicode'
+fr = f'{1+2}'
+br = br'rawbytes'

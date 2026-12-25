@@ -1,0 +1,12 @@
+Prose before any code.
+
+> module Main where
+> main = do
+>     if True
+>         then print 1
+>         else print 2
+
+Prose between blocks.
+
+> helper :: Int -> Int
+> helper x = x + 1

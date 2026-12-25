@@ -1,0 +1,9 @@
+Sub Main()
+  If a Then
+    b
+  End If
+End Sub
+
+Function F(x)
+  F = x
+End Function

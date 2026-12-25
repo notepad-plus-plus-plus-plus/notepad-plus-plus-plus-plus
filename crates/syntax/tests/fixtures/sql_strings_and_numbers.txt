@@ -1,0 +1,6 @@
+SELECT 'single', "double" FROM t;
+SELECT 'it''s';
+SELECT 1, 1.5, .5, 1e10, 1E-3, -2, +3;
+SELECT 'unterminated;
+SELECT "quoted ident";
+SELECT q'[bracket q]', q'{brace}', Q'<angle>';

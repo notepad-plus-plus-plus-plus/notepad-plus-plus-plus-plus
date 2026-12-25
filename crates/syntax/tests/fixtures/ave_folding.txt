@@ -1,0 +1,10 @@
+for each r in tab
+  while x do
+    if y then
+      z = 1
+    elseif w then
+      z = 2
+    end
+  end
+end
+proc(x) { y }

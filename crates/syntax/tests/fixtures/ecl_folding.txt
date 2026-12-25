@@ -1,0 +1,18 @@
+#region top
+record r {
+  integer a;
+  string b;
+}
+ifblock ib
+  x := 1;
+end
+#endregion
+//{ box comment
+code
+//}
+/* multi
+   line */
+macro m
+endmacro
+a := [1, 2];
+b := (1, 2);

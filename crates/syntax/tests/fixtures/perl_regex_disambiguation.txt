@@ -1,0 +1,16 @@
+if (/pattern/) { }
+while (<STDIN>) { }
+split /,/;
+$x = $a / $b;
+$y = $a//;
+$z = 10 / 2; # division
+@a = (1) / 2;
+foo() / 2;
+${x} / 2;
+@{x} / 2;
+%h / 2;
+sub { } / 2;
+$x++ / 2;
+$x-- / 2;
+a => /x/;
+{word} / 2;

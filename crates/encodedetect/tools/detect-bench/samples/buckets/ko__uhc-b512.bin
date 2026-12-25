@@ -1,0 +1,12 @@
+<SAMI>
+<HEAD>
+<TITLE>EUC-KR.smi</TITLE>
+<STYLE TYPE="text/css">
+</STYLE>
+</HEAD>
+<BODY>
+<SYNC Start=0000><P>EUC-KR
+<SYNC Start=1000><P>EUC-KR은 KS X 1001와 KS X 1003을 사용하는 8비트 문자 인코딩으로, EUC의 일종이며 대표적인 한글 완성형 인코딩이기 때문에 보통 완성형이라고 불린다.
+<SYNC Start=2000><P>EUC-KR 인코딩은 다음과 같이 구성된다.
+<SYNC Start=3000><P>128보다 작은 바이트에 KS X 1003을 배당한다.
+<SYNC Start=4000><P>128보다 크거나 같은 바이트에 KS X 1001을 배당한다. 각 글자는 행과 열에 12

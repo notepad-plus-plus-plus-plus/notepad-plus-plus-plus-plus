@@ -1,0 +1,6 @@
+function g()
+  local t = {1, 2, 3}
+end
+
+x = [[literal
+string]]

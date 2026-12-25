@@ -1,0 +1,16 @@
+\ line comment
+( multiline comment
+  continues ) 2DUP 2DROP
+: GCD ( n n -- n )
+  BEGIN OVER MOD DUP 0=
+  IF DROP SWAP DROP
+  ELSE SWAP ROT THEN ;
+VARIABLE counter
+10 counter !
+.( hello ) CR
+S" text" TYPE
+$1F %1010 3.14 -5 .
+CHAR A POSTPONE DUP
+{ locale words }
+REQUIRE filename
+:NONAME ." ;

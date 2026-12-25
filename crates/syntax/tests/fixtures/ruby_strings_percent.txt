@@ -1,0 +1,15 @@
+a = 'single \' quoted'
+b = "double \" escaped"
+c = %q(single #{not_interpolated})
+d = %Q(double #{interpolated})
+e = %w[one two three]
+f = %W[#{interp} words]
+g = %i[sym1 sym2]
+h = %I[#{interp} sym]
+i = %s(no_interp)
+j = `ls -l #{dir}`
+k = %r|^/usr/local$|
+l = %{braces}
+m = %*stars*
+n = "nested #{"deep #{deeper}"} done"
+o = "ivar #@x and gvar #$g and #@@@@@c"

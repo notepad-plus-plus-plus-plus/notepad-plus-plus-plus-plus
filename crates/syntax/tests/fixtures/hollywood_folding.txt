@@ -1,0 +1,9 @@
+Function A()
+EndFunction
+
+Function B()
+
+  If True
+
+  EndIf
+EndFunction

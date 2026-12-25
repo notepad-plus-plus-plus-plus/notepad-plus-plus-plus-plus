@@ -1,0 +1,4 @@
+        org $1000
+start:  move.l d0,d1
+        jmp end
+end:    rts

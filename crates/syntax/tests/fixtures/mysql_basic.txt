@@ -1,0 +1,26 @@
+-- line comment
+/* block
+   comment */
+SELECT id, `name`, COUNT(*) AS total FROM `orders`
+  WHERE created > NOW() - INTERVAL 7 DAY AND status IN ('new', 'paid')
+  GROUP BY id HAVING COUNT(*) > 5 ORDER BY total DESC LIMIT 10;
+# hash comment
+SET @@sql_mode = 'STRICT_TRANS_TABLES';
+SET @user_var = 42;
+SELECT @@autocommit;
+SELECT @@unknown_variable FROM DUAL;
+CREATE TABLE IF NOT EXISTS `items` (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  price DECIMAL(10,2) NOT NULL DEFAULT 0.00
+) ENGINE=InnoDB;
+SELECT database(), schema(), version();
+INSERT INTO items (id, price) VALUES (1, 9.99), (2, .5);
+SELECT 1.5e10, 0x1F, -3.2E-4;
+SELECT 'it''s quoted', "double ""quoted""", 'escaped \' quote';
+CALL do_stuff(10, 'x');
+DECLARE cur CURSOR FOR SELECT id FROM t;
+SELECT columns, constraints, events, triggers, views FROM information_schema;
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET @x = 1;
+SELECT connection_admin, binlog_admin, super FROM privs;
+SELECT <{placeholder}> FROM t;
+SELECT a <=> b, x !, y := 1;

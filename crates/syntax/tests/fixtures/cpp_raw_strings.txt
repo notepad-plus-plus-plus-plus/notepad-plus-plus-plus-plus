@@ -1,0 +1,4 @@
+const char *a = R"(plain)";
+const char *b = R"deli(with (parens) inside)deli";
+const char *c = R"()";
+const char *d = "normal";

@@ -1,0 +1,12 @@
+good \begin{itemize} tag
+bad tag \begin{oops
+after bad tag
+\begin{equation}
+\end{equation}
+$ \text{$a$} mixed $
+\end{unknown}
+\begin{lstlisting}
+code lines
+\end{lstlisting}
+\verb*star delim*
+trailing percent % comment to eol

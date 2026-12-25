@@ -1,0 +1,18 @@
+.\" troff fold test
+.de MYMAC
+Body of the macro.
+..
+Not in a block.
+.ig
+Ignored text
+another line
+..
+After ignore.
+.ig END
+more ignored
+.END
+.de OTHER TAIL
+other body
+.TAIL
+.
+Text after a lone dot.

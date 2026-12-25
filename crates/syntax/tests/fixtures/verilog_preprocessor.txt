@@ -1,0 +1,14 @@
+`define WIDTH 16
+`ifdef WIDTH
+  wire [WIDTH-1:0] bus;
+`else
+  wire [7:0] bus;
+`endif
+`ifndef MISSING
+  wire ok;
+`endif
+`define DATA_MEM 'DEPTH 4
+`undef WIDTH
+`define addr(name) name + 1
+`undefineall
+wire tail;

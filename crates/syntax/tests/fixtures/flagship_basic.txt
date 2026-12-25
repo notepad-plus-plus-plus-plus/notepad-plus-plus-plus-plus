@@ -1,0 +1,19 @@
+function main()
+  local x := 5
+  local y := .t.
+  local z := .f.
+  local w := .and.
+  if x .and. y .or. z
+    x := strtran("hi")
+    ? alltrim(" text ")
+  endif
+  x = 1.5e3
+  y = 0x10 && comment
+  // doc comment
+  /* block */
+  date = {^2024-01-15}
+  brace = {1, 2}
+  #include "file.ch"
+  #include <stdio.ch>
+  #define CONST 42
+return nil

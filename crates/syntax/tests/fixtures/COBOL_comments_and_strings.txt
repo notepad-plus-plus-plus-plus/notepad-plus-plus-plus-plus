@@ -1,0 +1,8 @@
+000000* fixed-form comment
+      * another fixed comment
+      / page eject comment
+       inline *> after text
+       DISPLAY "quoted string".
+       DISPLAY 'literal'.
+       MOVE "unterminated
+       CONTINUE.

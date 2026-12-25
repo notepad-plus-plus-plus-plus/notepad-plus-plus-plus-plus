@@ -1,0 +1,36 @@
+module demo;
+
+import std.stdio;
+
+/** Docs for fn.
+ * Params: x = an int
+ * Returns: the answer
+ */
+int fn(int x) {
+    // line comment
+    /* block comment */
+    /+ nested /+ comment +/ still +/
+    string s = "a \"q\" str";
+    char c = '\n';
+    auto raw = r"C:\\path";
+    auto bt = `back tick`;
+    writeln(s);
+    auto r1 = sqrt(2.0);
+    File fh;
+    Object o;
+    double d = 1.5e+10;
+    auto h = 0x1Fp+2;
+    auto bin_ = 0b0101 + 123_456;
+    auto rng = 0 .. 2;
+    foreach (i; 0 .. 3) {
+        writeln(i);
+    }
+    if (x) {
+        return 1;
+    } else {
+        return 0;
+    }
+}
+unittest {
+    assert(fn(1) == 1);
+}

@@ -1,0 +1,15 @@
+/draw {
+  newpath
+  0 0 moveto
+  { 1 0 rlineto } repeat
+  closepath stroke
+} def
+
+gsave {
+  {
+    x
+  } {
+    y
+  } ifelse
+} grestore
+

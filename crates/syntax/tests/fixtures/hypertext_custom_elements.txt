@@ -1,0 +1,4 @@
+<my-element attr=1></my-element>
+<uppercase>nope</uppercase>
+<a-b-c>dashes</a-b-c>
+<x>x</x>

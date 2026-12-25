@@ -1,0 +1,15 @@
+import 'a.dart';
+import 'b.dart';
+
+// comment group
+// more comment
+
+void f() {
+  /* block
+     comment */
+  var x = """triple
+  string""";
+  if (x) {
+    g();
+  }
+}

@@ -1,0 +1,17 @@
+(* a comment (* with nesting *) still inside *)
+val x : int = 42;
+fun fold f acc lst =
+  case lst of
+    [] => acc
+  | h :: t => fold f (f (h, acc)) t;
+datatype shape = Circle of real | Square of real;
+#1 line directive
+`tagged value
+#"a" char literal
+if x > 0 then 0wx10 else ~1;
+16xFF;
+1.5e3;
+val ls = map (fn x => x + 1) [1, 2, 3];
+val s = "a \"quoted\" string";
+val op+ = Int.+;
+Abs :: Bool :: nil;

@@ -1,0 +1,16 @@
+/// doc line with keyword
+/// @param x the input
+//! bang doc
+//// four slashes not doc
+/** block doc
+ * @returns value
+ */
+/*! qt style doc
+ * @see other
+ */
+/+ outer /+ inner +/ tail +/
+/+ unbalanced outer
+still in comment
++/
+/// @unknownkw bad doc keyword
+int x;

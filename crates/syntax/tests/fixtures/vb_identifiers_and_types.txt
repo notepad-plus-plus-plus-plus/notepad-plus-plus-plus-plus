@@ -1,0 +1,8 @@
+Dim x%
+Dim s$
+Dim o!
+Dim d#
+print [Weird Name]
+rem this is a comment
+RemUpper not a comment
+résumé = 1

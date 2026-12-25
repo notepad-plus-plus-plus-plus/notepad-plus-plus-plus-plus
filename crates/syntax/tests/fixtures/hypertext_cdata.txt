@@ -1,0 +1,5 @@
+<xml>
+<![CDATA[
+if (a < b && c > d) { "not markup"; }
+]]>
+</xml>

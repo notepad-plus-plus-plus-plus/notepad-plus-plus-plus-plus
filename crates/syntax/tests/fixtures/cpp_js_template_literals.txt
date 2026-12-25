@@ -1,0 +1,11 @@
+let name = 'world';
+let t1 = `plain`;
+let t2 = `hello ${name}!`;
+let t3 = `sum: ${a + b} nested: ${ {key: 'v'}.key }`;
+let t4 = `line1
+line2 ${`inner ${x}`} end`;
+let t5 = `escaped \` and \${not}`;
+function tag(strings, value) {
+	return strings[0] + value;
+}
+let t6 = tag`tagged ${42}`;

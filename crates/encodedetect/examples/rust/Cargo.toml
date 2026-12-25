@@ -1,0 +1,10 @@
+[package]
+name = "encode-detect-example"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# An external Rust consumer uses the safe `encode-detect` crate directly —
+# no C ABI involved.
+[dependencies]
+encode-detect = { path = "../.." }

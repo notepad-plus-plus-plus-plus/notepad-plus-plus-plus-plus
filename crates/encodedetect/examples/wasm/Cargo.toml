@@ -1,0 +1,28 @@
+[package]
+name = "encode-detect-wasm-example"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Minimal WebAssembly consumer: the engine built `no_std`
+# (default-features = false, core + alloc only) and a two-function
+# C-ABI surface — no wasm-pack, no wasm-bindgen, no dependencies.
+# `cargo build --release --target wasm32-unknown-unknown` produces
+# target/wasm32-unknown-unknown/release/encode_detect_wasm_example.wasm
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+encode-detect = { path = "../..", default-features = false }
+
+# A no_std cdylib cannot use unwinding (there is no std to unwind
+# through): every build profile of this example aborts on panic. The
+# wasm32-unknown-unknown target is abort-by-default anyway; this only
+# makes plain host builds (sanity checks) work too. Cargo ignores the
+# setting for the `test` profile, so `cargo test` keeps unwinding.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+opt-level = "s"
+panic = "abort"

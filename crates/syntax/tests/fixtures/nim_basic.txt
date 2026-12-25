@@ -1,0 +1,11 @@
+# Tests for Nim
+let s = "foobar"
+## doc line comment
+proc main() =
+  var x: int = 10
+  var ch = 'c'
+  var t = '''triple'''
+  var bad = "unclosed
+  echo "hi"
+  if x > 5:
+    echo "big"

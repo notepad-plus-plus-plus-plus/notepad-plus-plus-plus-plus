@@ -1,0 +1,3 @@
+<p>&amp; &lt; &gt; &#x41; &name</p>
+<p>&bad&thing; &amp</p>
+<p>plain & text</p>

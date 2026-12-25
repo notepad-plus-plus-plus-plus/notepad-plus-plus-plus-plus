@@ -1,0 +1,14 @@
+$primary-color: #333;
+
+.wrapper {
+  color: $primary-color;
+
+  .nested {
+    border: 1px;
+  }
+
+  &:hover {
+    color: red;
+  }
+}
+// line comment

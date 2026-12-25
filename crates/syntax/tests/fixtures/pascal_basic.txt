@@ -1,0 +1,10 @@
+program Hello;
+{ block comment }
+(* another comment *)
+// line comment
+var
+  X: Integer;
+begin
+  X := 42;
+  WriteLn('Hello, world!');
+end.

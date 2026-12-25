@@ -1,0 +1,7 @@
+%1 %2 %*
+%PATH%
+set x=%TEMP%\sub
+%%i %%~fi %~dp0
+%%a
+100%% done
+!VAR! !x

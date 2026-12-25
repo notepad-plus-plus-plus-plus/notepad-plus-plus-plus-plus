@@ -1,0 +1,16 @@
+** input deck
+*STEP
+*STATIC
+1, 1.0
+*BOUNDARY
+node, 1, 1, 1.0
+*END STEP
+** standalone comment
+*PART, NAME=PART-1
+*NODE
+1, 0., 0., 0.
+*END PART
+*ASSEMBLY
+*END ASSEMBLY
+*INSTANCE, NAME=I1
+*END INSTANCE

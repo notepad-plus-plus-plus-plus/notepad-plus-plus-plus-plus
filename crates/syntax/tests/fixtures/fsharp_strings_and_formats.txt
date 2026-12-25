@@ -1,0 +1,10 @@
+let verbatim = @"C:\path\to\file"
+let raw = """multi
+line"""
+let name = "world"
+let interp = $"hello {name}"
+let interpFmt = $"{name,10}"
+let printfn1 = sprintf "%d items %s" 5 "x"
+let fmt = sprintf "%-10.3f" 1.0
+let bytearr = "abc"B
+let bytechar = 'A'B

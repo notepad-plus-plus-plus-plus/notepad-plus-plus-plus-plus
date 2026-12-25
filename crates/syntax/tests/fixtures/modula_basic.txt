@@ -1,0 +1,12 @@
+MODULE Hello;
+
+IMPORT IO;
+
+VAR
+    name : TEXT;
+    count : INTEGER;
+
+BEGIN
+    IO.Put("Hello, world!\n");
+    count := ABS(1 - 2);
+END Hello.

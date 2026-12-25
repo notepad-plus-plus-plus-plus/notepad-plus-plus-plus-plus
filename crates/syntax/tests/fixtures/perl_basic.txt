@@ -1,0 +1,24 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+
+my $count = 0;
+my @items = (1, 2, 3);
+my %hash = (a => 1, b => 2);
+foreach my $item (@items) {
+    $count += $item;
+}
+print "count: $count\n";
+print $hash{a}, "\n";
+if ($count > 5) {
+    print "big\n";
+} elsif ($count == 5) {
+    print "five\n";
+} else {
+    print "small\n";
+}
+my $ref = \@items;
+$ref->[0] = 9;
+local *SYM = *other;
+$obj->method(1, 2);
+Foo::Bar::baz();

@@ -1,0 +1,23 @@
+MyProgram PROCEDURE
+  MAP
+    Foo PROCEDURE(STRING sName)
+  END
+  CODE
+    Message('Hello ''World')
+    IF CLIP(sName) = 'Smith'
+      sName = EQU:NAME
+      flag = TRUE
+      BIND(sName)
+      IF EOF(FileQ) THEN BREAK.
+    END
+    x = 10.5
+    y = 0FFH
+    dt = @D1
+    amt = @N10.2
+    ?EQUATE VALUE 42
+CHAIN at column one
+COMPILE at column one
+9invalid column one
+    ! comment line
+    | another comment
+* star comment at column one

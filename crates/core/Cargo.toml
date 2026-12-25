@@ -4,14 +4,15 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 repository.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]
-# First-party engines, pinned to reviewed revisions of the independent
-# repositories (https://github.com/notepadrust/Edit, /Syntax, /EncodeDetect).
-notepadrust-edit = { git = "https://github.com/notepadrust/Edit", rev = "3751371d5af6eb4b6be7eb9c198e1ea620df7671" }
-notepadrust-syntax = { git = "https://github.com/notepadrust/Syntax", rev = "0dd11d602f02f7e0e202b15b3e389f65b0969201", features = ["edit"] }
-encode-detect = { git = "https://github.com/notepadrust/EncodeDetect", rev = "e23f6545f66636793b6096bb3421ab74115da8d0" }
+# First-party engines: Edit, Syntax, and EncodeDetect live in this
+# repository and resolve through path dependencies.
+notepadrust-edit = { path = "../edit" }
+notepadrust-syntax = { path = "../syntax", features = ["edit"] }
+encode-detect = { path = "../encodedetect" }
 # Text tools: standard-alphabet Base64 with padding, percent (URL) encoding,
 # and the MD5/SHA family of message digests.
 base64 = "0.22"

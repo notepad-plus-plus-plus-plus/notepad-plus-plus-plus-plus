@@ -1,0 +1,111 @@
+There are 5 first-party lexers (Phase 5, `extended` feature only).
+    dockerfile
+    hcl
+    swift
+    kotlin
+    groovy
+
+Lexer dockerfile
+    Properties:
+        bool   fold
+               Set this property to 0 to disable stage folding.
+        bool   fold.compact
+               Set this property to 1 to mark blank lines as fold points.
+    Word Lists:
+        Instructions
+        Parameters
+    Styles:
+          0 SCE_DOCKERFILE_DEFAULT [default] White space
+          1 SCE_DOCKERFILE_COMMENT [comment] Comment
+          2 SCE_DOCKERFILE_INSTRUCTION [keyword] Build instruction
+          3 SCE_DOCKERFILE_PARAMETER [parameter] Parameter: AS stage alias, --flag or heredoc opener
+          4 SCE_DOCKERFILE_VARIABLE [variable] Variable substitution
+          5 SCE_DOCKERFILE_STRING [string] Quoted string
+          6 SCE_DOCKERFILE_NUMBER [number] Number
+          7 SCE_DOCKERFILE_HEREDOC [string heredoc] Heredoc content
+
+Lexer hcl
+    Properties:
+        bool   fold
+               Set this property to 0 to disable block folding.
+        bool   fold.compact
+               Set this property to 1 to mark blank lines as fold points.
+    Word Lists:
+        Block types
+        Value keywords
+    Styles:
+          0 SCE_HCL_DEFAULT [default] White space
+          1 SCE_HCL_COMMENT [comment] Comment (#, // and /* */)
+          2 SCE_HCL_IDENTIFIER [identifier] Identifier or attribute name
+          3 SCE_HCL_BLOCK [keyword block] Block type keyword (word list 0)
+          4 SCE_HCL_KEYWORD [keyword] Value keyword (word list 1)
+          5 SCE_HCL_STRING [string] Quoted string (single-line)
+          6 SCE_HCL_NUMBER [number] Number
+          7 SCE_HCL_OPERATOR [operator] Operator or delimiter (incl. <<[-]DELIM openers)
+          8 SCE_HCL_HEREDOC [string heredoc] Heredoc content
+          9 SCE_HCL_INTERPOLATION [variable interpolation] ${...} interpolation inside strings and heredocs
+
+Lexer swift
+    Properties:
+        bool   fold
+               Set this property to 0 to disable block folding.
+        bool   fold.compact
+               Set this property to 1 to mark blank lines as fold points.
+    Word Lists:
+        Keywords
+        Type names
+    Styles:
+          0 SCE_SWIFT_DEFAULT [default] White space
+          1 SCE_SWIFT_COMMENT [comment] Comment (//, nested /* */, #! shebang)
+          2 SCE_SWIFT_KEYWORD [keyword] Keyword (word list 0)
+          3 SCE_SWIFT_IDENTIFIER [identifier] Identifier (incl. backtick-quoted)
+          4 SCE_SWIFT_TYPE [type] Type name (word list 1)
+          5 SCE_SWIFT_NUMBER [number] Number
+          6 SCE_SWIFT_STRING [string] String (single-line, raw #"..."#, multi-line content)
+          7 SCE_SWIFT_OPERATOR [operator] Operator or delimiter (incl. the """ opener token)
+          8 SCE_SWIFT_INTERPOLATION [variable interpolation] \( ... ) interpolation inside a string
+          9 SCE_SWIFT_ATTRIBUTE [attribute] Attribute (@available, @objc, ...)
+         10 SCE_SWIFT_DIRECTIVE [preprocessor directive] Compiler directive (#if, #selector, ...)
+
+Lexer kotlin
+    Properties:
+        bool   fold
+               Set this property to 0 to disable block folding.
+        bool   fold.compact
+               Set this property to 1 to mark blank lines as fold points.
+    Word Lists:
+        Hard keywords
+        Soft keywords and modifiers
+    Styles:
+          0 SCE_KOTLIN_DEFAULT [default] White space
+          1 SCE_KOTLIN_COMMENT [comment] Comment (//, nested /* */, #! shebang)
+          2 SCE_KOTLIN_KEYWORD [keyword] Hard keyword (word list 0)
+          3 SCE_KOTLIN_IDENTIFIER [identifier] Identifier (incl. backtick-quoted)
+          4 SCE_KOTLIN_SOFTKEYWORD [keyword modifier] Soft keyword or modifier (word list 1)
+          5 SCE_KOTLIN_NUMBER [number] Number
+          6 SCE_KOTLIN_STRING [string] String (escaped single-line, raw """ content)
+          7 SCE_KOTLIN_OPERATOR [operator] Operator or delimiter (incl. the """ opener token)
+          8 SCE_KOTLIN_INTERPOLATION [variable interpolation] $name / ${ ... } string template
+          9 SCE_KOTLIN_CHAR [string char] Character literal ('c', '\n', '\u0041')
+         10 SCE_KOTLIN_ATTRIBUTE [attribute] Annotation or label reference (@Inject, break@loop)
+
+Lexer groovy
+    Properties:
+        bool   fold
+               Set this property to 0 to disable block folding.
+        bool   fold.compact
+               Set this property to 1 to mark blank lines as fold points.
+    Word Lists:
+        Hard keywords
+        Modifiers, primitive types and soft keywords
+    Styles:
+          0 SCE_GROOVY_DEFAULT [default] White space
+          1 SCE_GROOVY_COMMENT [comment] Comment (//, nested /* */, #! shebang)
+          2 SCE_GROOVY_KEYWORD [keyword] Hard keyword (word list 0)
+          3 SCE_GROOVY_IDENTIFIER [identifier] Identifier
+          4 SCE_GROOVY_SOFTKEYWORD [keyword type] Modifier, primitive type or soft keyword (word list 1)
+          5 SCE_GROOVY_NUMBER [number] Number
+          6 SCE_GROOVY_STRING [string] String ('...', "...", '''...''', """...""", /slashy/)
+          7 SCE_GROOVY_OPERATOR [operator] Operator or delimiter (incl. the '''/""" opener tokens)
+          8 SCE_GROOVY_INTERPOLATION [variable interpolation] $name / ${ ... } GString interpolation
+          9 SCE_GROOVY_ATTRIBUTE [attribute] Annotation (@SuppressWarnings)

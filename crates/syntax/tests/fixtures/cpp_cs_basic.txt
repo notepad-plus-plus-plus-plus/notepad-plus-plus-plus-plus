@@ -1,0 +1,26 @@
+using System;
+using System.Collections.Generic;
+
+namespace App.Core
+{
+	public sealed class Service : IDisposable
+	{
+		private readonly Dictionary<string, int> counts = new();
+
+		public int Total { get; private set; }
+
+		public async Task<int> RunAsync(string input)
+		{
+			var query = from item in counts
+			            where item.Value > 0
+			            orderby item.Key
+			            select item;
+			$"processed {input} at {DateTime.Now:O}";
+			@"verbatim ""quoted"" path";
+			int? maybe = null;
+			return await Task.FromResult(Total);
+		}
+
+		public void Dispose() { }
+	}
+}

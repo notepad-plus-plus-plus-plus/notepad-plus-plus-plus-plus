@@ -1,0 +1,9 @@
+; line comment with Section word inside
+# another comment
+DetailPrint "x" ; trailing comment
+DetailPrint "y" # trailing hash
+/* block comment
+   spanning lines
+*/
+DetailPrint "after" ; comment with \ continuation
+  continued plain

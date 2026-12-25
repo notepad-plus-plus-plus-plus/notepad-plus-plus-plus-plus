@@ -1,0 +1,5 @@
+all: dep1 dep2
+VAR := immediate
+VAR2 = lazy
+target2: 
+	echo done

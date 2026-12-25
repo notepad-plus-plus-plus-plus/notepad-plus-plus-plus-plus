@@ -1,0 +1,7 @@
+S = "a string with \"escape\" inside",
+C = $a,
+N = $\n,
+T = "unterminated...
+Op = 1 + 2 / 3 * 4.
+End = a.
+Dot = b.

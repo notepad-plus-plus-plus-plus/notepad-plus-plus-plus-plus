@@ -1,0 +1,1 @@
+{"site": "https://example.com/path?q=1", "ftp": "ftp://files.example.org", "mail": "mailto:a@b.c"}

@@ -1,0 +1,10 @@
+-- line comment
+local function greet(name)
+  print("hello " .. name)
+end
+
+--[[ block comment ]]
+for i = 1, 10 do
+  if i % 2 == 0 then print(i) end
+end
+greet("world")

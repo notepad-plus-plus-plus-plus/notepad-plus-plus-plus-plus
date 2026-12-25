@@ -1,0 +1,19 @@
+open System
+open System.Text
+
+// grouped comment
+// continued comment
+
+(* multi
+   line
+   comment *)
+
+#if DEBUG
+let dbg = 1
+#endif
+
+let f x =
+    if x then
+        1
+    else
+        0

@@ -1,0 +1,6 @@
+[link text]
+[link with url](http://example.com)
+[reference][ref] and ![inline image](x.png)
+[first] then (second) parens
+[unterminated link
+no link here] tail

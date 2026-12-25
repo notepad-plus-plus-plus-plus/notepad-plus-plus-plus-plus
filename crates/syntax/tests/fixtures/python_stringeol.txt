@@ -1,0 +1,4 @@
+a = 'unterminated
+b = 1
+c = "also open
+d = 2

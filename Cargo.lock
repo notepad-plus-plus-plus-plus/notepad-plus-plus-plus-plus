@@ -1511,8 +1511,30 @@ dependencies = [
 
 [[package]]
 name = "encode-detect"
-version = "0.4.0"
-source = "git+https://github.com/notepadrust/EncodeDetect?rev=e23f6545f66636793b6096bb3421ab74115da8d0#e23f6545f66636793b6096bb3421ab74115da8d0"
+version = "0.1.0"
+
+[[package]]
+name = "encode-detect-capi"
+version = "0.1.0"
+dependencies = [
+ "encode-detect",
+ "encode-detect-ffi",
+]
+
+[[package]]
+name = "encode-detect-encoding-rs"
+version = "0.1.0"
+dependencies = [
+ "encode-detect",
+ "encoding_rs",
+]
+
+[[package]]
+name = "encode-detect-ffi"
+version = "0.1.0"
+dependencies = [
+ "encode-detect",
+]
 
 [[package]]
 name = "encoding_rs"
@@ -4507,8 +4529,7 @@ dependencies = [
 
 [[package]]
 name = "notepadrust-edit"
-version = "0.2.0"
-source = "git+https://github.com/notepadrust/Edit?rev=3751371d5af6eb4b6be7eb9c198e1ea620df7671#3751371d5af6eb4b6be7eb9c198e1ea620df7671"
+version = "0.1.0"
 dependencies = [
  "fancy-regex 0.22.0",
  "thiserror 2.0.21",
@@ -4516,10 +4537,32 @@ dependencies = [
 
 [[package]]
 name = "notepadrust-syntax"
-version = "0.3.0"
-source = "git+https://github.com/notepadrust/Syntax?rev=0dd11d602f02f7e0e202b15b3e389f65b0969201#0dd11d602f02f7e0e202b15b3e389f65b0969201"
+version = "0.1.0"
 dependencies = [
  "notepadrust-edit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "notepadrust-syntax-cabi"
+version = "0.1.0"
+dependencies = [
+ "notepadrust-syntax",
+]
+
+[[package]]
+name = "notepadrust-syntax-example-rust-host"
+version = "0.1.0"
+dependencies = [
+ "notepadrust-syntax",
+]
+
+[[package]]
+name = "notepadrust-syntax-wasm"
+version = "0.1.0"
+dependencies = [
+ "notepadrust-syntax",
 ]
 
 [[package]]
@@ -7523,6 +7566,14 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "uchardet-compat"
+version = "0.1.0"
+dependencies = [
+ "encode-detect",
+ "encode-detect-ffi",
+]
 
 [[package]]
 name = "uds_windows"

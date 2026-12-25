@@ -1,0 +1,16 @@
+let re1 = /ab+c/gi;
+let re2 = /^colou?r$/;
+let re3 = /a\/b[0-9/x]*/;
+let re4 = /[\d]+/;
+let flags = /x/gimsuy;
+let upper = /x/Gi;
+let split = 'a,b'.split(/,/);
+function find(s) { return /xyz/.test(s); }
+let quotient = 10 / 2 / 5;
+let afterIdent = quotient / 3;
+let afterParen = Math.round(3.7) / 2;
+let afterBracket = arr[1] / 4;
+let postInc = i++ / 2;
+let plusRe = x + /re/;
+let broken = / ;
+let keep = x / y;

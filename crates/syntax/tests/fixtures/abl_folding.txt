@@ -1,0 +1,22 @@
+define variable i as integer no-undo.
+
+do i = 1 to 10:
+  display i.
+end.
+
+if i > 5 then do:
+  message "big".
+end.
+
+procedure showit:
+  display "it".
+end procedure.
+
+for each customer no-lock:
+  display customer.name.
+end.
+
+/* multi
+   line
+   comment */
+display "done".

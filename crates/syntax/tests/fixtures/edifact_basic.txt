@@ -1,0 +1,8 @@
+UNA:+.? '
+UNH+1+INVOIC:D:96A:EN'
+BGM+380+12345+9'
+DTM+137:20240101:102'
+UNS+S'
+UNT+4+1'
+bad segment here
+UNZ+1+1'

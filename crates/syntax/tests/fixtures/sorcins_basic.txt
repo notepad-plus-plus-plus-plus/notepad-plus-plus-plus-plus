@@ -1,0 +1,9 @@
+OPEN FILE1
+PARAM1 = 5
+PARAM2 = MAX
+M12 = 7
+; comment line
+' other comment
+LOAD "filename"
+LEVEL 10 20
+UNMAPPED

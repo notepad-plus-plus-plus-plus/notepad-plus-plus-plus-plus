@@ -1,0 +1,12 @@
+<html>
+<?php
+function add($a, $b = 3) {
+  // comment
+  # hash comment
+  $x = $a + $b;
+  echo "value: $x and {$arr['k']}";
+  return $x;
+}
+?>
+<p><?= htmlspecialchars($title) ?></p>
+</html>

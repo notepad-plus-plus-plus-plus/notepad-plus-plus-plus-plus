@@ -1,0 +1,25 @@
+-module(sample).
+-export([start/0, run/1]).
+-import(lists, [map/2]).
+
+start() ->
+    Pid = spawn(fun() -> loop() end),
+    register(worker, Pid),
+    case is_atom(worker) of
+        true -> ok;
+        false -> exit(bad_registration)
+    end.
+
+loop() ->
+    receive
+        {From, Message} ->
+            Reply = list_to_atom(Message),
+            From ! {self(), Reply},
+            loop();
+        stop ->
+            ok
+    end.
+
+-ifdef(DEBUG).
+-define(LOG(X), io:format("~p~n", [X])).
+-endif.

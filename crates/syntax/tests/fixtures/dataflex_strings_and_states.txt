@@ -1,0 +1,7 @@
+"double quoted with ""doubling""'
+'single quoted with ''doubling''"
+open 'first then "second on the same line
+"still open at the end of the line
+next line back to default
+struct while begin end_struct loop
+Repeat (Repeat("d", 5)) not first on line

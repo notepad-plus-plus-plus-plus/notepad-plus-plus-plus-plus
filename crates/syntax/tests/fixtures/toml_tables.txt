@@ -1,0 +1,10 @@
+[owner]
+name = "Tom"
+[owner.details]
+birth = 1979-05-27
+[a.b.c]
+deep = 1
+[[fruit]]
+name = "apple"
+[[fruit]]
+name = "banana"

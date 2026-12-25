@@ -1,0 +1,5 @@
+<!DOCTYPE doc [
+<!ELEMENT doc (p+)>
+<!ELEMENT p (#PCDATA)>
+]>
+<doc><p>x</p></doc>

@@ -1,0 +1,16 @@
+\part{One}
+\section{Intro}
+\begin{itemize}
+\item a
+\end{itemize}
+\subsection{Sub}
+\begin{center}
+\chapter{C}
+\begin{quote}
+text
+\end{quote}
+\end{center}
+\section{Second}
+\begin{verbatim}
+no fold here
+\end{verbatim}

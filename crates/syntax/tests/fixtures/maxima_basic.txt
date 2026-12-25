@@ -1,0 +1,14 @@
+/* a block comment */
+/* multi-line
+   comment */
+if a then b else c;
+for i:1 thru 10 do print(i)$
+while x > 0 do x: x - 1;
+integrate(x^2, x);
+factor(2^10 + 1);
+x: 1.5e+3 + 2b-101;
+y: 0.12345;
+s: "a string with \"quote\" ";
+t: "unterminated
+z: 42g-5;
+a\*b

@@ -1,0 +1,23 @@
+// line comment
+/* block comment
+   spanning lines */
+; legacy comment line
+;; double semicolon comment
+win.debug("hello world")
+for i = 1 to 10
+  total = total + i
+endfor
+if x > 5
+  x = 0
+endif
+function myfunc(a, b)
+  local v = "double \" quoted"
+  return 'single \' quoted'
+@mylabel
+  u = ?"verbatim string"
+  v = ?#alternate quote#
+3.14 and .5 are numbers
+;;+ continued line
+  continued more
+s = "unterminated
+x = y

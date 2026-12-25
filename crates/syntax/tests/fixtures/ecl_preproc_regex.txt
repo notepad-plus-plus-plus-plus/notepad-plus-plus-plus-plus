@@ -1,0 +1,6 @@
+#option first
+#store 'x' \
+#continued line
+#one two three
+x = /regex/gi after assignment
+if a, b = /re2/, c

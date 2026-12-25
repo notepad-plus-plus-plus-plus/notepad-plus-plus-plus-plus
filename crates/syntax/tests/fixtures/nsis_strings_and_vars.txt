@@ -1,0 +1,10 @@
+DetailPrint "$INSTDIR and $WINDIR"
+DetailPrint "user $MYVAR here"
+DetailPrint "${MYMACROARG} tail"
+DetailPrint "escaped $\" quote and $\n newline"
+CreateFont $Font "Segoe UI" 9
+`back quoted $INSTDIR string`
+'right quoted $0 string'
+DetailPrint "unterminated $INSTDIR
+DetailPrint "line continues \
+  next line $1"

@@ -1,0 +1,23 @@
+# GAP session example
+myfunc := function(n)
+  local total, i;
+  total := 0;
+  for i in [1..n] do
+    if i mod 2 = 0 then
+      total := total + i;
+    fi;
+  od;
+  return total;
+end;
+
+repeat
+  n := n - 1;
+until n = 0;
+
+str := "a \"quoted\" string";
+ch := 'x';
+unterminated := "oops
+number := 123;
+ident := _ok$var~;
+AddGroup := ABSENCE;
+op := (1 + 2 * 3 ^ 4) - [1, 2]{3};

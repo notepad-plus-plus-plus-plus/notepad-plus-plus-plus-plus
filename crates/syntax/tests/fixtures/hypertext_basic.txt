@@ -1,0 +1,6 @@
+<html>
+<body bgcolor="#ffffff">
+<p class=intro>Hello <b>world</b> &amp; friends &#65;</p>
+<br/>
+</body>
+</html>

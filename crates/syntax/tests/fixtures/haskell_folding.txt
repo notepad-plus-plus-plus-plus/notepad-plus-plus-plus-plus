@@ -1,0 +1,16 @@
+module Main where
+
+import Data.List
+import Data.Map
+
+main = do
+    let xs = [1..10]
+    if null xs
+        then return ()
+        else do
+            print xs
+            print xs
+    where
+        helper = sort
+
+-- trailing comment

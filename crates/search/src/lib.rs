@@ -136,6 +136,7 @@ mod buffer;
 mod collector;
 mod engine;
 mod error;
+pub mod fuzzy;
 mod model;
 mod replace_files;
 
@@ -146,6 +147,7 @@ pub use buffer::{
 pub use collector::{CollectedFile, CollectedResults, ResultsCollector};
 pub use engine::spawn_search;
 pub use error::SearchError;
+pub use fuzzy::{FuzzyMatch, RankItem, Ranked, fuzzy_match, rank};
 pub use model::{
     CHANNEL_BOUND, CHANNEL_FULL_TIMEOUT, MAX_CONTEXT_LINES, MAX_LINE_BYTES, MAX_LINE_CHARS,
     MAX_SUBMATCHES_PER_LINE, SearchEvent, SearchHandle, SearchMatch, SearchMode, SearchOptions,

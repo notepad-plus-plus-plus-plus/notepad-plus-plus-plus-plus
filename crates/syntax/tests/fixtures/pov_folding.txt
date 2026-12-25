@@ -1,0 +1,11 @@
+union {
+  sphere { <0,0,0>, 1 }
+  //{ explicit fold
+  box { <-1,-1,-1>, <1,1,1> }
+  //}
+}
+/* block
+   comment */
+#macro M()
+  cylinder { <0,0,0>, <0,1,0>, 0.5 }
+#end

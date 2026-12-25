@@ -1,0 +1,18 @@
+Procedure DoSomething
+    Integer iCounter
+    For iCounter From 1 To 10
+        Showln "counting"
+    Loop
+End_Procedure
+// first comment line
+// second comment line
+// third comment line
+Move 1 To iAfter
+#COMMAND outer
+#HEADER
+#ENDHEADER
+#ENDCOMMAND
+{ Meta #BeginSection }
+{ Meta #EndSection }
+/Image
+/* done with the image

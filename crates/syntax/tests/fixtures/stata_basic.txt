@@ -1,0 +1,18 @@
+use dataset, clear
+* comment line first
+summarize var1
+* not first so this is not a comment?
+regress y x
+// line comment
+/* block
+   comment */
+local x = 5
+global g = 10
+quietly {
+  gen z = 1.5e3
+  gen w = .75
+}
+display "a $macro `ref' \ " + string(x)
+foreach i of varlist _all {
+  quietly count if `i' > 0
+}

@@ -1,0 +1,19 @@
+[Code]
+var Page: TInputFileWizardPage;
+
+procedure InitializeWizard;
+begin
+  { a pascal comment }
+  Page := CreateInputFilePage(wpInstall);
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True; // trailing comment
+  if Result then begin
+    (* another
+       pascal comment *)
+  end;
+end;
+[Setup]
+AppName=ReturnToSetup

@@ -1,0 +1,2 @@
+SELECT schema.table.column FROM db.schema.table;
+SELECT plain FROM t;

@@ -1,0 +1,9 @@
+a$ = "hello \"world\""
+b$ = "multi
+c$ = "string with /* not comment */"
+d = [[block
+string]]
+e = [[nested ]] still]]
+f = "unterminated
+g = "in /* string */ "
+h = 3.1415

@@ -1,0 +1,18 @@
+; BlitzBasic demo
+Graphics 640, 480
+.label
+Local a = 10
+Print "hello " + a
+'not a comment in blitz (only ;)
+If a > 5 Then
+  a = a - 1
+EndIf
+Function Add(x, y)
+  Return x + y
+End Function
+Type point
+  Field x
+End Type
+;{ explicit fold
+a = 1
+;}

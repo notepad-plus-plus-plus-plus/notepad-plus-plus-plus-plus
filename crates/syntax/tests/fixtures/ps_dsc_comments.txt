@@ -1,0 +1,10 @@
+%!PS-Adobe-3.0
+%%Pages: 1 2
+%%Creator: Some Tool
+%%+ a continuation value
+%%BeginProlog
+/ep { end } bind def
+%%EndProlog
+% a plain comment
+%%Trailer
+%%EOF

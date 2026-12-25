@@ -1,0 +1,5 @@
+<?xml-stylesheet type="text/xsl" href="s.xsl"?>
+<doc>
+<?php echo 'x'; ?>
+<?whatever attr?>
+</doc>

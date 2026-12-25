@@ -1,0 +1,11 @@
+single = 'plain $notemplate tail'
+escaped = 'it\'s ok'
+gstr = "hello $user.name and ${count + 1} items"
+supp = "escaped \$literal and \"quoted\""
+div = total / 2
+re = /ab+c/
+path = /a\/b\/c/
+dollar = $/x\/y/$
+pattern = ~/^end$/
+unterm = "dangling
+after = 5

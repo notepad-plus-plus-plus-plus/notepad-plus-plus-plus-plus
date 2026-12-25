@@ -1,0 +1,11 @@
+#region main
+Func Test($a)
+    If $a Then
+        $a = 0
+    Else
+        $a = 1
+    EndIf
+EndFunc
+#endregion main
+; comment run one
+; comment run two

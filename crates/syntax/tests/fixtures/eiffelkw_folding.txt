@@ -1,0 +1,18 @@
+class A
+feature
+  foo is
+    do
+      if x then
+        from
+        until y
+        loop
+        end
+      end
+    end
+  bar is
+    deferred
+    end
+end
+class B
+  check c: True end
+end

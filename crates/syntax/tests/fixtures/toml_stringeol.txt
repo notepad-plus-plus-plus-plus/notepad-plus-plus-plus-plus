@@ -1,0 +1,4 @@
+a = "unterminated
+b = 2
+c = 'also unterminated
+d = 3

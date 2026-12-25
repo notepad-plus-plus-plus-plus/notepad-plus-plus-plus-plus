@@ -1,0 +1,12 @@
+a = "simple";
+b = "with \"esc\" and \\ here";
+c = "unterminated line
+next = 2;
+h1 = 8'hAB;
+h2 = 'hFF;
+d1 = 42;
+d2 = 4'd10;
+r1 = 2.5;
+r2 = .5;
+r3 = 1.2e-3;
+q1 = 8'b0101?;

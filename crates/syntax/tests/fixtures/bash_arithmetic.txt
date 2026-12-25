@@ -1,0 +1,5 @@
+echo $((1 + 2 * 3))
+echo $[x + 1]
+((x = y + 1))
+if (( a > b )); then echo yes; fi
+let x=1+2

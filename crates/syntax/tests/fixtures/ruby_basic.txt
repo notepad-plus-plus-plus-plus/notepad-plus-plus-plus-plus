@@ -1,0 +1,26 @@
+# A Ruby example
+class Point
+  attr_accessor :x, :y
+
+  def initialize(x, y)
+    @x = x
+    @y = y
+  end
+
+  def to_s
+    "(#{@x}, #{@y})"
+  end
+end
+
+module Geometry
+  ORIGIN = Point.new(0, 0)
+end
+
+p = Point.new(3, 4)
+puts p.to_s if p.x > 0
+x = p ? p.x : 0
+total = 0
+(1..10).each do |i|
+  total += i
+end
+puts "total: #{total}" unless total == 0

@@ -1,0 +1,85 @@
+name: EncodeDetect engine
+
+# The encoding engine's special configurations, scoped to the
+# encoding subsystem's crates:
+# full-breadth accuracy, the no_std builds, the fuzz campaign, and the
+# wasm32 cross-compiles. Plain workspace fmt/clippy/tests and the
+# default-feature suite run in ci.yml.
+
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - 'crates/encodedetect/**'
+      - 'crates/encodedetect-ffi/**'
+      - 'crates/encodedetect-capi/**'
+      - 'crates/uchardet-compat/**'
+      - 'crates/encodedetect-encoding-rs/**'
+      - '.github/workflows/encodedetect.yml'
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'crates/encodedetect/**'
+      - 'crates/encodedetect-ffi/**'
+      - 'crates/encodedetect-capi/**'
+      - 'crates/uchardet-compat/**'
+      - 'crates/encodedetect-encoding-rs/**'
+      - '.github/workflows/encodedetect.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: encodedetect-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  configs:
+    name: ${{ matrix.os }} · no_std · full-breadth · fuzz
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+
+      - name: Cache cargo build state
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            crates/encodedetect/tools/fuzz
+
+      - name: Tests (full-breadth feature)
+        run: cargo test -p encode-detect --features full-breadth --all-targets
+
+      - name: Tests (no_std configuration)
+        run: cargo test -p encode-detect --no-default-features --all-targets
+
+      - name: Tests (bridge no_std configuration)
+        run: cargo test -p encode-detect-encoding-rs --no-default-features --all-targets
+
+      - name: Fuzz harness tests
+        run: cargo test --manifest-path crates/encodedetect/tools/fuzz/Cargo.toml
+
+      - name: Fuzz campaign (50k cycles, seeded)
+        run: cargo run --release --manifest-path crates/encodedetect/tools/fuzz/Cargo.toml -- --cycles 50000
+
+      - name: wasm32 build (no_std cross-compile proof)
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build -p encode-detect --no-default-features --release --target wasm32-unknown-unknown
+          # The optional encoding_rs bridge cross-compiles to wasm32 as
+          # well (no_std + encoding_rs's own no_std build):
+          cargo build -p encode-detect-encoding-rs --no-default-features --release --target wasm32-unknown-unknown
+
+      - name: Release build
+        run: cargo build --release -p encode-detect-capi -p uchardet-compat -p encode-detect-encoding-rs

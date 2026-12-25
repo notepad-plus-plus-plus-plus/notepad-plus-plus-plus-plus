@@ -1,0 +1,4 @@
+"key with spaces" = 1
+'literal key' = 2
+"quoted".bare = 3
+bare."quoted" = 4

@@ -1,0 +1,18 @@
+-- line comment
+/* block
+   comment */
+CREATE TABLE orders (
+    id int PRIMARY KEY,
+    name varchar(50) NOT NULL,
+    price decimal(10,2),
+    created datetime DEFAULT getdate()
+);
+SELECT o.name, "quoted col", [bracketed col] FROM sysobjects o
+WHERE o.id = @@error AND o.crdate > @start_date;
+DECLARE @count int;
+SET @count = 42
+PRINT 'it''s a string'
+EXEC sp_fulltext_database 'enable'
+SELECT a FROM t1 INTERSECT SELECT b FROM t2;
+UPDATE t SET x = x * 2 WHERE y >= 10 AND z <> 5;
+INSERT INTO orders (id) VALUES (100);

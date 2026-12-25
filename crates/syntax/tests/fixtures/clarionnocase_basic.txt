@@ -1,0 +1,22 @@
+myprogram procedure
+  map
+    foo procedure(string sname)
+  end
+  code
+    message('hello ''world')
+    if clip(sname) = 'smith'
+      sname = equ:name
+      flag = true
+      bind(sname)
+      if eof(fileq) then Break.
+    end
+    x = 10.5
+    y = 0ffh
+    dt = @d1
+    ?equate value 42
+chain at column one
+compile at column one
+9invalid column one
+    ! comment line
+    | another comment
+* star comment at column one

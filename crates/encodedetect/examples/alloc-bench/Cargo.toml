@@ -1,0 +1,15 @@
+[package]
+name = "alloc-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Standalone helper project (excluded from the workspace, like
+# examples/rust): the counting global allocator needs `unsafe`, while
+# the encode-detect package forbids it everywhere.
+
+[dependencies]
+encode-detect = { path = "../.." }
+
+[profile.release]
+lto = "thin"

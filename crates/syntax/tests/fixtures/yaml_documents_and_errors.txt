@@ -1,0 +1,9 @@
+---
+doc1: value
+...
+---
+doc2: start
+	bad: tab error
+ok: fine
+text: | keep
+  body

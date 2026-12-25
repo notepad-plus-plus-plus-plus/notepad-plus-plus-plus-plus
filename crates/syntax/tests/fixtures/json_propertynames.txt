@@ -1,0 +1,7 @@
+{
+    "key" : "value",
+    "spaced key"  :  2,
+    "nested": {"in": 1},
+    "not a prop" ,
+    "escaped\"quote": 3
+}

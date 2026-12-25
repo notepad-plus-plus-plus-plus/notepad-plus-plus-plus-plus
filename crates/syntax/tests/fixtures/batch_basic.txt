@@ -1,0 +1,12 @@
+@echo off
+rem a simple batch script
+setlocal
+set NAME=value
+echo %NAME%
+if exist file.txt (
+  del file.txt
+)
+for %%i in (1 2 3) do echo %%i
+goto :eof
+:label
+echo done

@@ -1,0 +1,6 @@
+/**
+ * Does something.
+ * @param x the value
+ * @return nothing
+ */
+SELECT 1;

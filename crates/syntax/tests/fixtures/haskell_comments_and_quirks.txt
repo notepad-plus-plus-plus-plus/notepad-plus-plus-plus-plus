@@ -1,0 +1,26 @@
+-- a line comment
+--> operator not a comment
+{- outer
+  {- nested
+     {- deeper -}
+  still nested -}
+done -}
+{-# LANGUAGE BangPatterns
+   , LambdaCase #-}
+ok = 1
+#if defined(mingw32_HOST_OS)
+#define PIC \
+  1
+#endif
+import qualified Data.Map as M hiding (empty)
+quoted = 'foo
+promoted = ''Bar
+consop = '(:~>)
+promlist = '[Int]
+ch = 'a'
+bad = "unterminated
+lambda = \x -> x
+cont = "line \
+     \continued"
+{-# OPTIONS_GHC -Wall
+#-}

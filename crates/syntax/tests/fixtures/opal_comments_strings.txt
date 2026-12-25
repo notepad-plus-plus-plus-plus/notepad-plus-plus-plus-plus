@@ -1,0 +1,9 @@
+-- ok comment
+--
+- not comment
+/x not comment
+"simple"
+"esc \" quote"
+"multi\\line"
+"unterminated
+after"

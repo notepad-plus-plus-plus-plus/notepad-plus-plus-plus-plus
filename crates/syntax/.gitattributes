@@ -1,0 +1,30 @@
+# Normalize line endings in the repository: everything is stored with LF and
+# checked out with LF on all platforms.
+* text=auto eol=lf
+
+# Differential fixtures are byte-exact test inputs and expected outputs;
+# line-ending conversion would change document lengths and break the
+# byte-for-byte comparison against the C++ reference.
+# (The guards are crate-root-relative; tests/integrity.rs asserts
+# that these patterns match real files.)
+tests/fixtures/*.txt binary
+tests/fixtures/*.expected binary
+tests/fixtures/manifest.json text eol=lf
+tests/SHA256SUMS text eol=lf
+
+# The upstream TestLexers corpus is byte-exact test data (documents plus
+# .styled/.folded expected outputs) taken from the Lexilla reference;
+# line-ending conversion would change document lengths and break the
+# comparison against the reference expected outputs.
+tests/upstream-examples/** binary
+
+# The property-names parity golden is line-order-exact text.
+tests/property_names.txt text eol=lf
+
+# The first-party corpus (no-oracle lexers) is byte-exact test data in the
+# same discipline as the corpora above.
+tests/firstparty-examples/** binary
+
+# Vendored reference headers stay byte-exact (they are inputs to the
+# C++ reference build in dev tooling).
+tools/reference-headers/** binary

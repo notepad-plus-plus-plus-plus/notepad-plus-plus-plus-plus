@@ -1,0 +1,22 @@
+text = <<EOS
+plain here doc #{interp}
+EOS
+raw = <<'QEOS'
+no #{interp} here
+QEOS
+cmd = <<`SHELL`
+echo #{$HOME}
+SHELL
+indented = <<-IND
+  indented target
+  IND
+squiggly = <<~TILDE
+    content
+    TILDE
+shift = 1 << 2
+x = a << b
+puts <<A, <<B
+first
+A
+second
+B

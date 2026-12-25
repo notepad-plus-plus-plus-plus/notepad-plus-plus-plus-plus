@@ -1,0 +1,26 @@
+(* OCaml demo *)
+let rec fact n =
+  (* nested (* comment *) here *)
+  if n = 0 then 1 else n * fact (n - 1)
+
+let f = fun x -> x +. 0.5e-3
+let h = 0xFF and o = 0o777 and b = 0b1010
+let u = 123_456l
+
+type color = Red | Green | Blue
+
+let s = "a \"q\" str"
+let c = 'a'
+let e = '\n'
+let v = 'x
+
+#load "unix.cma";;
+# 42 "demo.ml"
+
+let (>>) x y = x
+let empty = ()
+let arr = [||]
+let _ = ignore (Some 1)
+let opt = option None
+`variant_tag
+let d = 0x_1

@@ -1,0 +1,17 @@
+my @s = sort { $a <=> $b } @list;
+if (-f $file && -d $dir) { }
+if (-e $path) { }
+$x = ** 2;
+$x *= 2;
+$x .= "s";
+$x x= 3;
+$y = $x ** 2;
+<STDIN>;
+<>;
+<=>;
+<<>>;
+*glob = \*other;
+*sym = *old;
+%hash2 = %hash;
+$a = $b ? $c : $d;
+.. .. .

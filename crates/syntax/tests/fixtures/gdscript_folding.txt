@@ -1,0 +1,14 @@
+class_name Player
+extends Node2D
+
+var s = """multi
+line
+string"""
+
+func _ready():
+	if true:
+		print("x")
+	else:
+		print("y")
+
+# comment

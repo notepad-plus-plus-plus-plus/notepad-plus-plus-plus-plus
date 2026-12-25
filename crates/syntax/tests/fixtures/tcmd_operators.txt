@@ -1,0 +1,7 @@
+echo a | findstr b
+echo c && echo d || echo e
+(dir & dir) > out.txt 2>&1
+if "a" == "b" echo same
+echo (nested parens) more
+set x=1
+type NUL | find "x" > nul

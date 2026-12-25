@@ -1,0 +1,9 @@
+?section main
+begin
+  block
+    x := 1;
+  end;
+end;
+?section next
+begin
+end;

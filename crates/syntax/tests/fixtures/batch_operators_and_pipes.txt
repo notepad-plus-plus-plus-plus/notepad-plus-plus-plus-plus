@@ -1,0 +1,7 @@
+echo a | echo b
+dir > list.txt 2>&1
+if %a% == %b% echo equal
+if not exist x ( echo y ) else echo z
+copy a.txt + b.txt out.txt
+echo escaped ^| pipe
+echo "quoted | pipe"

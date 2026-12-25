@@ -1,0 +1,14 @@
+; line comment
+#include <FileConstants.au3>
+#comments-start
+block comment line
+#comments-end
+Global $gVar = 10
+Local $result = Abs($gVar) + 0x1F
+If @error Or $gVar = 2.5e3 Then
+    MsgBox(0, "Title", "text with ""inner"" quotes")
+EndIf
+Send("{enter 2}")
+Local $b = True And Not False
+ConsoleWrite(_ArrayAdd($a, 1) & @CRLF)
+$obj.Item.Value = 5

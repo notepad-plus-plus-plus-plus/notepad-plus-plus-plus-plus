@@ -1,0 +1,10 @@
+println!("x");
+vec![1];
+assert_eq!(1, 1);
+r#async.fn();
+r#crate;
+r#self;
+r#Self;
+r#fn;
+ident;
+r#type x;

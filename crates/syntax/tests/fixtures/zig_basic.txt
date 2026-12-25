@@ -1,0 +1,23 @@
+//! top-level doc comment
+const std = @import("std");
+/// a doc comment
+// a plain comment
+const Timestamp = struct {
+    seconds: i64,
+    pub fn unixEpoch() Timestamp {
+        return Timestamp{
+            .seconds = 0,
+        };
+    }
+};
+fn main() !void {
+    const Vec3 = struct { x: f32, y: f32 };
+    var buf: [10]u8 = undefined;
+    const ok: bool = true and false;
+    const decimal_int = 98222;
+    const hex_int = 0xff;
+    const binary_int = 0b11110000;
+    const float_val = 123.0E+77;
+    @import("std").debug.print("hi", .{});
+    x += 1;
+}

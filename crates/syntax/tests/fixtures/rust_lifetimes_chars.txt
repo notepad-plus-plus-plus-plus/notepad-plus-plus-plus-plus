@@ -1,0 +1,10 @@
+fn f<'a>(x: &'a str) {}
+let c = 'x';
+let d = '\\n';
+let e = '\u{1F600}';
+let f = '\x41';
+let g = b'x';
+let h = '\'';
+let i = 'unterminated
+let j = b'\u{1}';
+struct S<'a> { x: &'a str }

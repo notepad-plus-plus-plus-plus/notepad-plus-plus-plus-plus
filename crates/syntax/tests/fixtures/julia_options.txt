@@ -1,0 +1,14 @@
+function f(a::Int, b::T) where T <: Number
+    return a
+end
+c1 = 'a'
+c2 = '\n'
+c3 = '\x41'
+c4 = '\u2200'
+c5 = 'yy'
+c6 = '\q'
+c7 = '''
+bad = 0x1g2
+fine = 1.0e10
+v::Int = 3
+x::Number = 4

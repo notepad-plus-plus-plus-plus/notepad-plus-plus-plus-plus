@@ -1,0 +1,11 @@
+.if 'foo'bar' .tm "strings matched"
+.if !'a'b' .tm nope
+.if (n >= 3) .tm "big"
+.nr i 0
+.while (i < 3) \{\
+.nr i +1\
+.\}
+.ie 'x'y' .tm yes
+.el .tm "no"
+.nop
+\{.tm inside brace\}

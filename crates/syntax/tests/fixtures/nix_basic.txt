@@ -1,0 +1,15 @@
+# comment line
+let
+  x = 1;
+  name = "hello";
+  msg = "hi ${name}!"
+in
+rec {
+  a = 1.5;
+  b = "pre ${x} post";
+  c = ./file.nix;
+  d = <nixpkgs/lib>;
+  e = ~/config;
+  f = assert true; 1;
+  inherit x;
+}

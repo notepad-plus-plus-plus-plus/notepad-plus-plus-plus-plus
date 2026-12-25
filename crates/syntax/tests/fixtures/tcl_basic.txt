@@ -1,0 +1,24 @@
+# demo script
+set x 10
+puts "value is $x"
+set name [format %s item]
+foreach i {a b c} {
+    puts $i
+}
+if {$x > 5} {
+    incr x -1
+} else {
+    set x 0
+}
+proc add {a b} {
+    return [expr {$a + $b}]
+}
+set ${scoped}brace
+set v($key) value
+set cmd -flag
+#~ block comment start
+still comment
+# comment box continuation
+# more box
+set h 0x1F
+puts [list $x $name $h]

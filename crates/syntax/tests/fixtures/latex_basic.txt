@@ -1,0 +1,32 @@
+% plain comment
+\documentclass[12pt]{article}
+\usepackage{amsmath}
+\begin{document}
+Text with \emph{emphasis} and \textbf{bold}.
+Inline math $a + b = c$ continues.
+\begin{equation}
+  E = mc^2
+\end{equation}
+$$
+old display math
+$$
+\[
+bracket display
+\]
+Inline paren \(x + y\) ends here.
+\newcommand{\foo}{bar}
+\begin{verbatim}
+raw \text $dollar %pct
+\end{verbatim}
+\verb|raw pipe \backslash|
+\begin{comment}
+a comment env
+\end{comment}
+\begin{math}
+mathenv mode content
+\end{math}
+\begin{align}
+aligned
+\end{align}
+Escaped specials \% \& \_ \# and math \$ end.
+backslash at end \

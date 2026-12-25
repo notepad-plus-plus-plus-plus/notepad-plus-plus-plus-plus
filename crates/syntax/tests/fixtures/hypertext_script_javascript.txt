@@ -1,0 +1,12 @@
+<html><head>
+<script type="text/javascript">
+function hello(name) {
+  // a comment
+  var greeting = "hello " + name;
+  /* block
+     comment */
+  if (x == 42 && y != 3) { return /ab+c/i; }
+  var re = /a[/]b/g;
+}
+</script>
+</head></html>

@@ -1,0 +1,11 @@
+class Foo
+    int x
+    method bar
+        if x
+            print 1
+        end
+
+    after blank
+    ` comment treated as whitespace
+    more code
+end

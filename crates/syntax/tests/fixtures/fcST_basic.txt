@@ -1,0 +1,21 @@
+FUNCTION_BLOCK Timer
+VAR_INPUT
+  PT : TIME := T#3S;
+END_VAR
+VAR
+  count : INT := 16#FF;
+  when : DINT#3S4MS;
+END_VAR
+IF PT > T#0S THEN
+  count := count + 1;
+END_IF;
+(* block
+   comment *)
+// line comment
+{pragma enable}
+x := 'single$'quoted';
+s := "double$"string";
+n := 3.14159e2;
+h := 16#AB_CD;
+c := #12;
+END_FUNCTION_BLOCK

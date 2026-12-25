@@ -1,0 +1,10 @@
+a // line comment
+b /* block */ c
+// TODO fix
+/** doc */
+/// doc line
+//! doc bang
+/* multi
+   line
+   comment */
+int x;

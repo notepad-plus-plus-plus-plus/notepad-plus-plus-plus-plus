@@ -1,0 +1,7 @@
+  comment ~
+  this is a comment directive block
+  spanning multiple lines
+  ~
+  mov eax, 1
+  comment ~~ ends on same line as delimiter pair
+  mov ebx, 2

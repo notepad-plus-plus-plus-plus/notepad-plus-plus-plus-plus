@@ -1,0 +1,18 @@
+| line comment
+|* documentation comment
+long i
+string name(20)
+i = 10
+i = -0x1F
+i = 2.5e3
+if i > 5 then
+    name = "quoted string"
+endif
+select tccom001.*
+from tccom001
+where tccom001._index1 = {:name}
+selectdo
+    name = tccom001.nama
+endselect
+seq.open("file", "r")
+e = chart.add(1)

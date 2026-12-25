@@ -1,0 +1,14 @@
+# a comment
+@SysInclude { doc }
+@Doc @Text @Begin
+@PP
+This is a @B{bold} word.
+@FilterFrom @InitialFont
+def lang @Use
+plainidentifier
+@unknown_id
+num = 3.14 and 42
+s = "a \"q\" str"
+t = "oops
+x && y || z
+@End @Text

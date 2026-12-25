@@ -1,0 +1,8 @@
+// Line comment with "quotes" and /* fake */
+/* outer comment
+   /* nested inner */
+   still outer */
+let mixed = "interp \(limit + 1) and \"escaped\""
+let tricky = "tail \\(not interpolation)"
+let open = "dangling quote
+let r2 = ##"raw # pound"## tail

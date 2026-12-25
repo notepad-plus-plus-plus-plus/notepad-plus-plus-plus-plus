@@ -1,0 +1,3 @@
+self.x
+print(y)
+foo.open()

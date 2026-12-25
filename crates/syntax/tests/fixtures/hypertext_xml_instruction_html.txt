@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<html><body>x</body></html>
+<?php echo 1; ?>
+<? bad ?>

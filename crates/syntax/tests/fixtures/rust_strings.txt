@@ -1,0 +1,12 @@
+let a = "simple";
+let b = "esc \\ \" \n \r \t \0 \x41 \u{1F600} \u1234";
+let c = "unterminated
+let d = "line
+continuation\"
+     still";
+let e = "bad \xZZ escape";
+let f = "bad \u{} escape";
+let g = b"byte";
+let h = b"\xff";
+let i = "multi
+line \n ok";

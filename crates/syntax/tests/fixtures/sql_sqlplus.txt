@@ -1,0 +1,6 @@
+REM a sqlplus comment
+PROMPT hello
+SET pagesize 100
+SHOW user
+SELECT 1;
+REM everything follows

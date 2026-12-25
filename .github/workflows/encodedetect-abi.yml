@@ -1,0 +1,146 @@
+name: EncodeDetect native ABI
+
+# Native-library pipeline for both C libraries of the encoding
+# engine (the subsystem root is crates/encodedetect):
+#   - build the cdylibs/staticlibs (release): libtextdetect (primary)
+#     and libuchardet (uchardet-compatible drop-in)
+#   - verify the exported symbol sets (24 v1 + 7 v2 + 12 compat
+#     symbols) and SONAMEs
+#   - build & run the C and C++ consumers against the real shared
+#     libraries, for both APIs (v1 and the additive v2 textdetect2_*
+#     surface)
+#   - build upstream uchardet at the pinned revision and run the
+#     byte-exact ABI-level differential (synthetic + samples + corpus,
+#     all chunk schedules, weighting and lifecycle scenarios)
+#   - run the 200k-cycle ABI soak (c-tests/soak.c via ci/soak-abi.sh)
+#   - install via CMake into a clean prefix and compile an external
+#     consumer against the installed package
+#   - package the release artifact
+#
+# The workspace-wide Rust tests run in ci.yml; the ci/* scripts honor
+# CARGO_TARGET_DIR so they find the artifacts cargo places in the
+# workspace-root target directory.
+
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - 'crates/encodedetect/**'
+      - 'crates/encodedetect-ffi/**'
+      - 'crates/encodedetect-capi/**'
+      - 'crates/uchardet-compat/**'
+      - 'crates/encodedetect-encoding-rs/**'
+      - '.github/workflows/encodedetect-abi.yml'
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'crates/encodedetect/**'
+      - 'crates/encodedetect-ffi/**'
+      - 'crates/encodedetect-capi/**'
+      - 'crates/uchardet-compat/**'
+      - 'crates/encodedetect-encoding-rs/**'
+      - '.github/workflows/encodedetect-abi.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: encodedetect-abi-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UCHARDET_PIN: 06029ec3340cdf6bf9a6a537dafb3f39eda0560e
+  # The ci/* scripts read this (cargo's own variable) to locate the
+  # release artifacts inside the unified workspace's root target dir.
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+
+jobs:
+  abi:
+    name: ${{ matrix.os }} · native ABI
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show toolchain
+        run: |
+          rustc --version
+          cargo --version
+          cmake --version
+
+      - name: Build the native libraries (release)
+        run: cargo build --release -p encode-detect-capi -p uchardet-compat
+
+      # ----------------------------------------------------------------
+      # Exported symbol verification (Linux)
+      # ----------------------------------------------------------------
+      - name: Verify exported symbols (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # Primary library: textdetect_* (12) + uchardet_* compat (12).
+          nm -D --defined-only target/release/libtextdetect.so | awk '{print $NF}' | sort > /tmp/td_exported.txt
+          grep -v '^#' crates/encodedetect-capi/symbols.txt | sed '/^$/d' | sort > /tmp/td_expected.txt
+          echo "libtextdetect.so exports:"
+          cat /tmp/td_exported.txt
+          diff /tmp/td_expected.txt /tmp/td_exported.txt
+          test "$(wc -l < /tmp/td_exported.txt)" -eq 31
+          readelf -d target/release/libtextdetect.so | grep -q 'SONAME.*libtextdetect.so.0' \
+            && echo "SONAME OK: libtextdetect.so.0"
+          # Compatibility library: exactly upstream's twelve symbols.
+          nm -D --defined-only target/release/libuchardet.so | awk '{print $NF}' | sort > /tmp/uc_exported.txt
+          grep -v '^#' crates/uchardet-compat/symbols.txt | sed '/^$/d' | sort > /tmp/uc_expected.txt
+          echo "libuchardet.so exports:"
+          cat /tmp/uc_exported.txt
+          diff /tmp/uc_expected.txt /tmp/uc_exported.txt
+          test "$(wc -l < /tmp/uc_exported.txt)" -eq 12
+          readelf -d target/release/libuchardet.so | grep -q 'SONAME.*libuchardet.so.0' \
+            && echo "SONAME OK: libuchardet.so.0"
+
+      # ----------------------------------------------------------------
+      # Linux: C/C++ consumers + upstream oracle differential + CMake
+      # ----------------------------------------------------------------
+      - name: C/C++ consumers, oracle differential, CMake install (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash crates/encodedetect/ci/abi-linux.sh
+
+      - name: ABI soak - 200k-cycle stress (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash crates/encodedetect/ci/soak-abi.sh
+
+      # ----------------------------------------------------------------
+      # Windows: same pipeline with MSVC
+      # ----------------------------------------------------------------
+      - name: C/C++ consumers, oracle differential, CMake install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh crates/encodedetect/ci/abi-windows.ps1
+
+      # ----------------------------------------------------------------
+      # Release packaging
+      # ----------------------------------------------------------------
+      - name: Package release artifact
+        shell: bash
+        run: |
+          cmake -S crates/encodedetect -B build-package -DCMAKE_BUILD_TYPE=Release \
+              -DTEXTDETECT_CARGO_TARGET_DIR="${{ github.workspace }}/target" > /dev/null
+          cmake --build build-package --target textdetect_native > /dev/null
+          cmake --install build-package --prefix staging/textdetect > /dev/null
+          mkdir -p staging
+          cp crates/encodedetect/README.md staging/textdetect/README.md
+          echo "packaged $(find staging -type f -o -type l | wc -l) files"
+
+      - name: Upload release artifact
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: textdetect-native-${{ matrix.os }}
+          path: staging/
+          if-no-files-found: error

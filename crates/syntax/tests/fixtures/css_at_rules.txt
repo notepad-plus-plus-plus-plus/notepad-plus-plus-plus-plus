@@ -1,0 +1,6 @@
+@import url("other.css");
+@media screen {
+  body { color: blue; }
+}
+@charset "utf-8";
+@font-face { font-family: X; }

@@ -1,0 +1,15 @@
+var triple = """line1
+line2
+line3"""
+
+proc foo() =
+  if true:
+    echo 1
+  else:
+    echo 2
+
+# comment block
+# continues here
+
+while true:
+  echo "loop"

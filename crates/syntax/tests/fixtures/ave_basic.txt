@@ -1,0 +1,12 @@
+' comment line
+if (x = 5) then
+  msgbox.info("hi", "title")
+end
+self.make
+#123
+num = 3.14
+av.getproject
+s = "unterminated
+next = 2
+[list, of, items]
+{ block, tokens }

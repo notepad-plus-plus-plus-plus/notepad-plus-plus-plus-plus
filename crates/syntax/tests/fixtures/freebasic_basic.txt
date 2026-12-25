@@ -1,0 +1,32 @@
+' FreeBasic demo
+'$Include "header.bi"
+#define MAX 10
+Dim a As Integer = &h2A
+Dim b As Integer = &b1010
+Dim c As Integer = %1101
+Dim d As Integer = $FF
+Print "hello"; a
+Function f(x As Integer) As Integer
+  Return x + 1
+End Function
+Sub s()
+End Sub
+Enum color
+  red
+End Enum
+Type vec
+  x As Integer
+End Type
+/'
+a block
+comment
+more
+'/
+/'* doc block
+  @param x an int
+  \return the answer
+'/
+'* doc line
+  \param y another
+'  @param x an int
+Dim bad$ = "unterminated

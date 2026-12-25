@@ -1,0 +1,2 @@
+int $var = 1;
+int normal = 2;

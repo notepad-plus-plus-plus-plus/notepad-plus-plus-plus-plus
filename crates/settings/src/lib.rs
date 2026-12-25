@@ -92,7 +92,10 @@ pub use prefs::{
     GeneralPreferences, LineEndingPreference, Preferences, SNAPSHOT_INTERVAL_MAX,
     SNAPSHOT_INTERVAL_MIN, SearchMode, SearchPreferences, Theme, ZOOM_LEVEL_MAX, ZOOM_LEVEL_MIN,
 };
-pub use session::{LoadedSession, SessionState, SessionStore, StoredWindowBounds, WindowMode};
+pub use session::{
+    LoadedSession, SessionState, SessionStore, StoredBookmarkRanges, StoredViewState,
+    StoredWindowBounds, WindowMode,
+};
 pub use shortcuts::{SHORTCUT_CHORD_MAX, ShortcutPreferences, validate_chord};
 pub use store::{LoadedPreferences, PreferencesStore};
 pub use updates::{REMEMBERED_VERSIONS_LIMIT, UpdateChannelPreference, UpdatePreferences};

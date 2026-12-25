@@ -140,6 +140,42 @@ jobs:
           path: notepad-x86_64-pc-windows-msvc.zip
           if-no-files-found: error
 
+  linux-workspace:
+    name: Linux x64 workspace build and test
+    needs: changes
+    if: needs.changes.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install GPUI Linux system dependencies
+        # The GPUI stack probes fontconfig through pkg-config on Linux;
+        # the hosted runner image does not ship the development files.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+
+      - name: Cache cargo build state
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        # Every workspace member, application and engines alike:
+        # since the consolidation this one command covers the engine
+        # suites that used to run in the Edit and EncodeDetect
+        # repositories' own CI.
+        run: cargo test --workspace --all-targets
+
   windows-10-client:
     name: Windows 10 x64 client verification
     needs: changes

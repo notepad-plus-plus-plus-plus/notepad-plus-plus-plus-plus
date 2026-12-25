@@ -1,0 +1,38 @@
+// line comment
+/* block
+   comment */
+#ifdef DOC
+this is a doc comment
+#endif
+function Integer add(Integer a, Integer b)
+    return a + b
+end
+String s = 'it''s quoted'
+String t = "doub""le"
+Integer n = 1.23E+4
+Integer m = -5e-3
+Float pi = 3.14
+$globalVar = 1
+$$threadGlobal = 2
+if x eq 1 and y ge 2 or z ne 3
+    echo("hello")
+end
+switch value
+    case 1:
+        break
+    default:
+        break
+end
+repeat
+    n = n + 1
+until n gt 10
+label:
+goto label
+Date d = Capilog.Something
+Object o = noobject.Member
+String u = undefined
+Boolean b = true
+Datatype dt = datatypename(o)
+#ifdef FEATURE
+Integer hidden = 0
+#endif

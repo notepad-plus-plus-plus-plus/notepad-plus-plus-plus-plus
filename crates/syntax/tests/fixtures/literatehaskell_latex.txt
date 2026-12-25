@@ -1,0 +1,14 @@
+LaTeX-style literate Haskell.
+\begin{code}
+module Main where
+main = print 42
+\end{code}
+Back to prose after the block.
+
+  \begin{code}  
+indented = 1
+\end{code}
+A false delimiter with trailing junk:
+\begin{code} junk
+still just a comment
+\end{code}
