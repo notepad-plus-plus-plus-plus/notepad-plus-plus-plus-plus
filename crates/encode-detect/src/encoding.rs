@@ -836,6 +836,31 @@ impl Encoding {
         self.info().canonical_name
     }
 
+    /// The encoding's stable integer identifier: the position of the
+    /// variant in [`ALL`](Self::ALL)'s declaration order — `0` (ASCII)
+    /// through `53` (Georgian-PS) today.
+    ///
+    /// This is the published C ABI v2 `EncodingId` space
+    /// (`textdetect2_id_*`): the mapping is append-only — future
+    /// encodings extend the range, never renumber — and
+    /// [`from_id`](Self::from_id) is its inverse.
+    ///
+    /// ```
+    /// # use encode_detect::Encoding;
+    /// assert_eq!(Encoding::Ascii.id(), 0);
+    /// assert_eq!(Encoding::from_id(Encoding::Big5.id()), Some(Encoding::Big5));
+    /// assert_eq!(Encoding::from_id(9999), None);
+    /// ```
+    pub fn id(&self) -> u32 {
+        *self as u32
+    }
+
+    /// The encoding for an identifier from [`id`](Self::id) — `None`
+    /// outside the registered range.
+    pub fn from_id(id: u32) -> Option<Encoding> {
+        ALL.get(id as usize).copied()
+    }
+
     /// The family this encoding belongs to.
     ///
     /// ```
@@ -1235,6 +1260,10 @@ fn trim_ascii_whitespace(mut bytes: &[u8]) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // The std prelude items these unit tests name (the library itself
+    // is `no_std` without the `std` feature; the test profile links
+    // `std` back in for exactly these paths).
+    use std::{string::String, string::ToString, vec::Vec};
 
     #[test]
     fn table_covers_every_variant() {
@@ -1246,6 +1275,18 @@ mod tests {
             assert_eq!(*e as usize, i, "variant {e:?} is out of table order");
             assert_eq!(e.info().name, ENCODINGS[i].name);
         }
+    }
+
+    #[test]
+    fn ids_are_table_indices_and_round_trip() {
+        // The ABI v2 identifier space: id == declaration index, and
+        // from_id inverts it exactly, with nothing past the end.
+        for (i, e) in ALL.iter().enumerate() {
+            assert_eq!(e.id(), i as u32);
+            assert_eq!(Encoding::from_id(i as u32), Some(*e));
+        }
+        assert_eq!(Encoding::from_id(ALL.len() as u32), None);
+        assert_eq!(Encoding::from_id(u32::MAX), None);
     }
 
     #[test]

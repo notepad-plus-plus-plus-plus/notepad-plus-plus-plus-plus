@@ -44,5 +44,14 @@ jobs:
       - name: Tests (full-breadth feature)
         run: cargo test -p encode-detect --features full-breadth --all-targets
 
+      - name: Tests (no_std configuration)
+        run: cargo test -p encode-detect --no-default-features --all-targets
+
+      - name: wasm32 build (no_std cross-compile proof)
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build -p encode-detect --no-default-features --release --target wasm32-unknown-unknown
+
       - name: Release build
         run: cargo build --workspace --release

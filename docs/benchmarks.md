@@ -295,6 +295,25 @@ recorded in the strategic roadmap; the unstripped `.so` also carries the
 std backtrace machinery that a `panic = "abort"` consumer never pays
 for.
 
+### The Phase-7 `no_std` / WASM footprint (v0.9.0)
+
+The `no_std` engine (`--no-default-features`, `core` + `alloc` only)
+cross-compiled to `wasm32-unknown-unknown` (release, same rustc):
+
+| Artifact | Size | Notes |
+| --- | --- | --- |
+| engine rlib, wasm32 `no_std` | 1,711,066 B | link input; metadata included, not shipped |
+| `examples/wasm` module, `no_std` | 358,403 B | release, `opt-level = "s"`, `panic = "abort"` — the shipped WASM footprint, engine + wrapper + bump allocator included |
+
+The WASM module is the honest embedded number: the whole detection
+engine (compat + Modern, 122 models) at ~350 KiB, with no tooling
+between the `.wasm` and the host runtime. On the host target the
+`no_std` rlib measures 1,757,258 B against the `std` build's
+1,778,068 B — the 20,810 B difference is the `io::Read` streaming
+adapters' contribution at the rlib level; the detection core itself
+is one implementation in both builds (identical object code for the
+shared modules).
+
 ## Reading the numbers honestly
 
 - Throughput figures for encodings that stop early (UTF-8, ISO-2022,

@@ -230,6 +230,23 @@ answer, pinned in `tests/modern.rs`). The honest residuals:
   unchanged within noise (documented honestly in
   `docs/benchmarks.md`); bit-exactness held (differential oracle
   IDENTICAL, bake-off baseline green).
+- ~~Phase 7 of the strategic roadmap (platform and native reach)~~ —
+  **done (2026-12-25, v0.9.0)**: the engine builds `#![no_std]` over
+  `core` + `alloc` (`std` feature carries only the `io::Read`
+  adapters and the CLI; the audit's `stream.rs` gate and the binary
+  `required-features` landed exactly as planned), CI runs the full
+  engine suite in the no-default-features configuration and
+  cross-compiles `wasm32-unknown-unknown` per push; the WASM story is
+  the committed zero-dependency example `examples/wasm` (own bump
+  allocator, host tests, JS side). The native ABI v2 is live and
+  frozen: seven additive `textdetect2_*` symbols — abi-version,
+  id-space lookups both directions, and the one-shot
+  `textdetect2_detect` with Modern-mode flags — over the stable,
+  append-only `EncodingId` space; the SONAME policy decided (stays
+  `.so.0` while purely additive), C and C++ v2 consumers in both
+  native pipelines, and the full contract documented in
+  `docs/compatibility.md` + `docs/integration.md`. Compat untouched:
+  differential oracle IDENTICAL, bake-off baseline green.
 - More language models / encodings as independently generated data
   (the data-table pipeline is generator-driven; new tables must come
   with provenance and licence review) — the Phase-4 set is done; the
@@ -260,7 +277,9 @@ derives are already `core`-compatible (`mem::take` and
 Net assessment: the engine is one Phase-6 swap (`HashMap` → fixed
 array) plus one feature gate (`stream.rs`) away from `#![no_std]` +
 `extern crate alloc`; nothing else in the detection core touches
-`std`.
+`std`. — **Landed (v0.9.0)**: both steps executed as audited; the
+engine crate is `#![no_std]` under `default-features = false`, and
+this audit's table is now history.
 
 ## Non-goals
 

@@ -5,6 +5,95 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 project is pre-1.0, so minor-version bumps may carry breaking Rust API
 changes (the C ABI never breaks additively-see below).
 
+## [0.9.0] — 2026-12-25
+
+Phase 7 of the mastery roadmap
+([`docs/roadmap-strongest.md`](docs/roadmap-strongest.md)): **platform
+and native reach** — the `no_std` engine build with the WASM story,
+and the additive, frozen native ABI v2.
+
+### Added
+
+- **The `no_std` engine build**: the engine crate is
+  `#![cfg_attr(not(feature = "std"), no_std)]` over `core` + `alloc`
+  alone under `default-features = false`. The `std` feature (default
+  on) now carries exactly the conveniences the audit
+  (`docs/roadmap.md`) earmarked: the `io::Read` streaming adapters
+  (`src/stream.rs`, feature-gated) and the CLI binary
+  (`required-features = ["std"]`, as is the timing bench). The
+  detection core — compat and Modern mode, every model — is one
+  implementation in both builds; the full engine test suite runs
+  unchanged in the no-default-features configuration (CI, both
+  OSes), and CI cross-compiles `wasm32-unknown-unknown` (release)
+  on every push.
+- **The WASM story, committed** (`examples/wasm`): a standalone,
+  wasm-pack-free, zero-dependency example module — a five-export
+  C-ABI wrapper (`detect_encoding` → stable id,
+  `detect_encoding_confidence`/`detect_encoding_method`,
+  `encoding_name`, `id_count`), its own 64-KiB bump allocator and
+  panic handler (the entire `no_std`-cdylib substrate), host-side
+  tests of the same target-independent logic, and the JavaScript
+  that instantiates and drives the module (README). The release
+  module, engine included, is ~350 KiB.
+- **The native ABI v2** — seven additive `textdetect2_*` symbols on
+  `libtextdetect`, designed once and frozen like v1
+  (`TEXTDETECT2_ABI_VERSION = 2`; the twenty-four v1 symbols
+  untouched):
+  - `textdetect2_abi_version`, `textdetect2_id_count` — feature
+    detection and the id-space size (54 today);
+  - `textdetect2_id_name` / `textdetect2_id_label` /
+    `textdetect2_name_id` / `textdetect2_label_id` — the stable,
+    append-only `EncodingId` space with both lookup directions
+    (exact-spelling names, WHATWG-folded labels), NULL-safe,
+    process-lifetime static pointers;
+  - `textdetect2_detect` — the one-shot: one buffer and a flag word
+    in, the ranked `textdetect2_result_t` rows out (up to the
+    capacity; the full count returned; `out_cap == 0` sizes the
+    buffer; `-1` on invalid arguments). `flags == 0` is the compat
+    pipeline — bit-exact with the v1 handle API over the same
+    bytes; `TEXTDETECT2_FLAG_MODE_MODERN` (with the Modern-only
+    UTF-8 / ISO-2022-JP policy and BOM-less UTF-16/32 flags) runs
+    Modern mode. Every result row carries the encoding id, the
+    static language pointer, the confidence and the provenance code
+    (`TEXTDETECT2_METHOD_*`).
+  - The engine side: `Encoding::id()` / `Encoding::from_id()` (the
+    id space is the registry's declaration order, round-trip
+    test-pinned) and `LANGUAGE_CODES` as the public static table.
+  - Rust pin suites in `encode-detect-ffi` / `encode-detect-capi`
+    lock the static C-string tables against the engine registry; C
+    and C++ consumer tests (`c-tests/test_abi_v2.c` / `.cpp`) are
+    built by both native CI pipelines (Linux gcc/g++, Windows cl).
+- **Documentation**: `docs/integration.md` gains the "Rust without
+  std", "WebAssembly" and "ABI v2" consumer sections;
+  `docs/compatibility.md` documents the v2 symbol table, the
+  id/flag/method contracts, and the **SONAME policy decided with
+  v2**: `libtextdetect.so.0` stays while the surface stays purely
+  additive (a major bump would gate on re-running the full
+  differential suites). `libtextdetect` now exports 31 symbols
+  (12 v1 + 7 v2 + 12 compat), asserted in both pipelines.
+  `docs/benchmarks.md` records the Phase-7 footprint: the wasm32
+  `no_std` rlib (1,711,066 B) and the shipped example module
+  (358,403 B — engine, wrapper and allocator included, the whole
+  122-model engine at ~350 KiB).
+
+### Compatibility (unchanged)
+
+The compat answer set, the twenty-four v1 symbols and their
+semantics, the SONAMEs, and the uchardet drop-in contract are
+untouched — see Verification.
+
+### Verification
+
+Bit-exactness held: the differential ABI oracle re-run — synthetic
+6,141 / samples 33,957 / corpus 375,931 lines IDENTICAL, all native
+consumers (v1 and v2, C and C++) green; the bake-off baseline check
+green (compat answers identical, no accuracy movement); fmt +
+clippy `-D warnings` clean across the workspace and the example;
+**231 tests** (default workspace) + **181** in the `no_std`
+configuration + **183** with `full-breadth` + 19 doctests + the
+example's 4 green; zero new dependencies (the WASM example is
+dependency-free by design).
+
 ## [0.8.0] — 2026-12-24
 
 Phase 6 of the mastery roadmap

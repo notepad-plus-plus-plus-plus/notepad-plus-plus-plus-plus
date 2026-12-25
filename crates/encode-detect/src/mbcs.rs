@@ -13,6 +13,7 @@ use crate::jpcntx::{ContextKind, JapaneseContextAnalysis};
 use crate::lang_detect::{CjkDetector, LanguageDetector};
 use crate::modern::Method;
 use crate::prober::Candidate;
+use alloc::vec::Vec;
 
 #[cfg(test)]
 const TEST_EMPTY: Candidate = Candidate {
@@ -23,6 +24,7 @@ const TEST_EMPTY: Candidate = Candidate {
 };
 use crate::prober::ProbingState;
 use crate::sm::{CodingStateMachine, E_ITS_ME, E_START};
+use alloc::vec;
 
 const SHORTCUT_THRESHOLD: f32 = 0.95;
 const ENOUGH_CHAR_THRESHOLD: u32 = 256;
@@ -591,7 +593,7 @@ impl MbcsGroupProber {
         if self.utf8_codepoints.is_empty() {
             return;
         }
-        let cps = std::mem::take(&mut self.utf8_codepoints);
+        let cps = core::mem::take(&mut self.utf8_codepoints);
         for d in &mut self.utf8.lang_detectors {
             d.handle_data(&cps);
         }

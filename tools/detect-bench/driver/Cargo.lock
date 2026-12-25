@@ -11,4 +11,4 @@ dependencies = [
 
 [[package]]
 name = "encode-detect"
-version = "0.6.0"
+version = "0.9.0"

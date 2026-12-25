@@ -9,6 +9,8 @@ use crate::modern::Method;
 use crate::prober::Candidate;
 use crate::prober::ProbingState;
 use crate::sm::{CodingStateMachine, E_ITS_ME};
+use alloc::vec;
+use alloc::vec::Vec;
 
 /// Machines in upstream slot order; detection runs them in reverse order
 /// (ISO-2022-KR first), exactly like upstream.

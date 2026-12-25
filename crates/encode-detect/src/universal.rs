@@ -12,6 +12,7 @@ use crate::modern::{Method, ModernState};
 use crate::prober::Candidate;
 use crate::prober::ProbingState;
 use crate::sbcs::SbcsGroupProber;
+use alloc::boxed::Box;
 
 const MINIMUM_THRESHOLD: f32 = 0.20;
 

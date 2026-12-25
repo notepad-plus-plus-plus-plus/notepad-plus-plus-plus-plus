@@ -5,6 +5,7 @@
 use crate::candbuf::FixedBuf;
 use crate::modern::Method;
 use crate::prober::{Candidate, ProbingState, filter_without_english_letters_into};
+use alloc::vec::Vec;
 
 // Special orders in the generated charToOrderMap tables.
 const ILL: u8 = 255;

@@ -38,11 +38,11 @@ function Assert-Exports($dll, $symbolsFile, $namePattern) {
 }
 
 Write-Host "== Verify exported symbols =="
-# The primary DLL exports both symbol families; the compat DLL only
-# upstream's twelve.
-$tdCount = Assert-Exports 'target\release\textdetect.dll' 'crates\encode-detect-capi\symbols.txt' '(?:textdetect|uchardet)_\w+'
+# The primary DLL exports both symbol families plus the v2 surface;
+# the compat DLL only upstream's twelve.
+$tdCount = Assert-Exports 'target\release\textdetect.dll' 'crates\encode-detect-capi\symbols.txt' '(?:textdetect2?|uchardet)_\w+'
 $ucCount = Assert-Exports 'target\release\uchardet.dll' 'crates\uchardet-compat\symbols.txt' 'uchardet_\w+'
-if ($tdCount -ne 24) { throw "textdetect.dll: expected 24 symbols, got $tdCount" }
+if ($tdCount -ne 31) { throw "textdetect.dll: expected 31 symbols (24 v1 + 7 v2), got $tdCount" }
 if ($ucCount -ne 12) { throw "uchardet.dll: expected 12 symbols, got $ucCount" }
 
 # Locate cargo's import libraries for the cdylibs.
@@ -84,6 +84,29 @@ Write-Host "== Primary C++ consumer (cl /EHsc) =="
 if ($LASTEXITCODE) { throw 'primary C++ consumer build failed' }
 & "$TcBin\test_td_cpp.exe"
 if ($LASTEXITCODE) { throw 'primary C++ consumer tests failed' }
+
+# ----------------------------------------------------------------------
+# ABI v2 consumers (textdetect2_*)
+# ----------------------------------------------------------------------
+New-Item -ItemType Directory -Path "$Work\c5", "$Work\c6" -Force | Out-Null
+
+Write-Host "== ABI v2 C consumer (cl, textdetect2_* API) =="
+& cl /nologo /O2 /W3 `
+    /I include /I c-tests `
+    c-tests\test_abi_v2.c c-tests\samples.c c-tests\samples_table.c `
+    /Fe:"$TcBin\test_abi_v2.exe" /Fo:"$Work\c5\" /link /LIBPATH:target\release (Split-Path $tdImport -Leaf)
+if ($LASTEXITCODE) { throw 'ABI v2 C consumer build failed' }
+& "$TcBin\test_abi_v2.exe"
+if ($LASTEXITCODE) { throw 'ABI v2 C consumer tests failed' }
+
+Write-Host "== ABI v2 C++ consumer (cl /EHsc) =="
+& cl /nologo /O2 /W3 /EHsc `
+    /I include /I c-tests `
+    c-tests\test_abi_v2.cpp c-tests\samples.c c-tests\samples_table.c `
+    /Fe:"$TcBin\test_abi_v2_cpp.exe" /Fo:"$Work\c6\" /link /LIBPATH:target\release (Split-Path $tdImport -Leaf)
+if ($LASTEXITCODE) { throw 'ABI v2 C++ consumer build failed' }
+& "$TcBin\test_abi_v2_cpp.exe"
+if ($LASTEXITCODE) { throw 'ABI v2 C++ consumer tests failed' }
 
 # ----------------------------------------------------------------------
 # C and C++ consumers: uchardet_* compatibility API

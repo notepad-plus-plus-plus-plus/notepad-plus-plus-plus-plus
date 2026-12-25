@@ -14,6 +14,16 @@ textdetect_confidence
 textdetect_weigh_language
 textdetect_set_default_weight
 textdetect_version
+# ABI v2 (Phase 7): additive symbols, frozen like v1 from here on.
+# The 24 symbols above never change; the SONAME stays
+# libtextdetect.so.0 while the surface stays purely additive.
+textdetect2_abi_version
+textdetect2_id_count
+textdetect2_id_name
+textdetect2_id_label
+textdetect2_name_id
+textdetect2_label_id
+textdetect2_detect
 uchardet_new
 uchardet_delete
 uchardet_handle_data

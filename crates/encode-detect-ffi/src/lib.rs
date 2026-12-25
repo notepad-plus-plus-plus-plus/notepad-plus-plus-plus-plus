@@ -84,7 +84,7 @@
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_float, c_int};
 
-use encode_detect::Detector;
+use encode_detect::{Detector, Encoding, Hints, Iso2022JpPolicy, Method, Utf8Policy};
 
 /// One cached candidate: pointers into `Handle::interned` (or NULL for
 /// a missing language) plus the confidence value.
@@ -417,9 +417,369 @@ pub fn version() -> *const c_char {
     VERSION_CSTR.as_ptr().cast()
 }
 
+// ------------------------------------------------------------------
+// ABI v2: the textdetect2_* support layer (Phase 7)
+// ------------------------------------------------------------------
+//
+// The v2 surface is designed once and frozen exactly like v1: purely
+// additive symbols, no change to the twenty-four existing ones, and
+// the SONAME policy stays "libtextdetect.so.0 while purely additive".
+// v2 adds what v1 cannot express without breaking it: typed integer
+// EncodingIds (stable, append-only, documented in textdetect.h), a
+// one-shot batch detection entry point with mode/hint flags, and
+// id/name/label lookup helpers. The wrapper crates export these as
+// the seven textdetect2_* symbols.
+
+/// The ABI v2 revision implemented by this layer (`2`).
+pub const V2_ABI_VERSION: u32 = 2;
+
+/// The absent/invalid encoding id (`0xFFFFFFFF`): `textdetect2_*`
+/// lookups return it for unknown names and labels, and C consumers
+/// compare against it.
+pub const V2_ID_NONE: u32 = u32::MAX;
+
+/// v2 detection flags (mirrored as `TEXTDETECT2_FLAG_*` in
+/// `include/textdetect.h`).
+///
+/// The policy flags only take effect together with
+/// [`V2_FLAG_MODE_MODERN`]: compat mode is the frozen reference
+/// pipeline and takes no configuration (the compatibility contract).
+pub const V2_FLAG_MODE_MODERN: u32 = 0x01;
+/// Forbid the UTF-8 answer (Modern mode only): valid UTF-8 falls
+/// through to the legacy statistical ranking — legacy-content
+/// sniffing.
+pub const V2_FLAG_UTF8_DENY: u32 = 0x02;
+/// Never run the ISO-2022-JP escape machine (Modern mode only): the
+/// Web-content posture.
+pub const V2_FLAG_ISO2022JP_DENY: u32 = 0x04;
+/// Enable the BOM-less UTF-16/32 heuristic (Modern mode only).
+pub const V2_FLAG_BOMLESS_UTF16_32: u32 = 0x08;
+
+/// One row of the v2 one-shot result array (the C
+/// `textdetect2_result_t`).
+///
+/// `encoding` is a stable EncodingId (or [`V2_ID_NONE`] cannot occur
+/// for a reported candidate — candidates always carry an encoding);
+/// `language` is a static NUL-terminated ISO code or `NULL`;
+/// `confidence` is in `0.0..=1.0`; `method` is the provenance code
+/// (0 BOM, 1 validated-UTF-8, 2 statistical, 3 heuristic —
+/// `TEXTDETECT2_METHOD_*` in the header).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Textdetect2Result {
+    /// The encoding's stable identifier.
+    pub encoding: u32,
+    /// The language code, or `NULL` when the encoding implies none.
+    pub language: *const c_char,
+    /// The relative confidence in `0.0..=1.0`.
+    pub confidence: c_float,
+    /// The provenance code (see the struct documentation).
+    pub method: u32,
+}
+
+/// NUL-terminated iconv-compatible names, table index == EncodingId;
+/// kept in exact lockstep with the engine's registry by
+/// `v2_id_tables_match_the_engine`.
+static ID_NAMES: [&[u8]; 54] = [
+    b"ASCII\0",
+    b"UTF-8\0",
+    b"UTF-16\0",
+    b"UTF-32\0",
+    b"SHIFT_JIS\0",
+    b"EUC-JP\0",
+    b"GB18030\0",
+    b"UHC\0",
+    b"BIG5\0",
+    b"EUC-TW\0",
+    b"Johab\0",
+    b"ISO-2022-JP\0",
+    b"ISO-2022-KR\0",
+    b"ISO-2022-CN\0",
+    b"HZ-GB-2312\0",
+    b"ISO-8859-1\0",
+    b"ISO-8859-2\0",
+    b"ISO-8859-3\0",
+    b"ISO-8859-4\0",
+    b"ISO-8859-5\0",
+    b"ISO-8859-6\0",
+    b"ISO-8859-7\0",
+    b"ISO-8859-8\0",
+    b"ISO-8859-9\0",
+    b"ISO-8859-10\0",
+    b"ISO-8859-11\0",
+    b"ISO-8859-13\0",
+    b"ISO-8859-14\0",
+    b"ISO-8859-15\0",
+    b"ISO-8859-16\0",
+    b"KOI8-R\0",
+    b"KOI8-U\0",
+    b"WINDOWS-1250\0",
+    b"WINDOWS-1251\0",
+    b"WINDOWS-1252\0",
+    b"WINDOWS-1253\0",
+    b"WINDOWS-1255\0",
+    b"WINDOWS-1256\0",
+    b"WINDOWS-1257\0",
+    b"WINDOWS-1258\0",
+    b"WINDOWS-874\0",
+    b"IBM852\0",
+    b"IBM855\0",
+    b"IBM862\0",
+    b"IBM865\0",
+    b"IBM866\0",
+    b"CP737\0",
+    b"MAC-CENTRALEUROPE\0",
+    b"MAC-CYRILLIC\0",
+    b"MAC-ROMAN\0",
+    b"TIS-620\0",
+    b"VISCII\0",
+    b"GEORGIAN-ACADEMY\0",
+    b"GEORGIAN-PS\0",
+];
+/// NUL-terminated canonical (WHATWG-preferred) labels, index == EncodingId;
+static ID_LABELS: [&[u8]; 54] = [
+    b"US-ASCII\0",
+    b"UTF-8\0",
+    b"UTF-16\0",
+    b"UTF-32\0",
+    b"Shift_JIS\0",
+    b"EUC-JP\0",
+    b"gb18030\0",
+    b"EUC-KR\0",
+    b"Big5\0",
+    b"EUC-TW\0",
+    b"Johab\0",
+    b"ISO-2022-JP\0",
+    b"ISO-2022-KR\0",
+    b"ISO-2022-CN\0",
+    b"HZ-GB-2312\0",
+    b"ISO-8859-1\0",
+    b"ISO-8859-2\0",
+    b"ISO-8859-3\0",
+    b"ISO-8859-4\0",
+    b"ISO-8859-5\0",
+    b"ISO-8859-6\0",
+    b"ISO-8859-7\0",
+    b"ISO-8859-8\0",
+    b"ISO-8859-9\0",
+    b"ISO-8859-10\0",
+    b"ISO-8859-11\0",
+    b"ISO-8859-13\0",
+    b"ISO-8859-14\0",
+    b"ISO-8859-15\0",
+    b"ISO-8859-16\0",
+    b"KOI8-R\0",
+    b"KOI8-U\0",
+    b"windows-1250\0",
+    b"windows-1251\0",
+    b"windows-1252\0",
+    b"windows-1253\0",
+    b"windows-1255\0",
+    b"windows-1256\0",
+    b"windows-1257\0",
+    b"windows-1258\0",
+    b"windows-874\0",
+    b"IBM852\0",
+    b"IBM855\0",
+    b"IBM862\0",
+    b"IBM865\0",
+    b"IBM866\0",
+    b"CP737\0",
+    b"MAC-CENTRALEUROPE\0",
+    b"x-mac-cyrillic\0",
+    b"macintosh\0",
+    b"TIS-620\0",
+    b"VISCII\0",
+    b"GEORGIAN-ACADEMY\0",
+    b"GEORGIAN-PS\0",
+];
+/// NUL-terminated language codes, sorted (== encode_detect::LANGUAGE_CODES);
+static LANGUAGE_CSTRS: [&[u8]; 49] = [
+    b"ar\0", b"az\0", b"be\0", b"bg\0", b"ca\0", b"cs\0", b"cy\0", b"da\0", b"de\0", b"el\0",
+    b"en\0", b"eo\0", b"es\0", b"et\0", b"eu\0", b"fi\0", b"fr\0", b"ga\0", b"gl\0", b"he\0",
+    b"hi\0", b"hr\0", b"hu\0", b"hy\0", b"id\0", b"it\0", b"ja\0", b"ka\0", b"kk\0", b"ko\0",
+    b"lt\0", b"lv\0", b"mk\0", b"mn\0", b"mt\0", b"no\0", b"pl\0", b"pt\0", b"ro\0", b"ru\0",
+    b"sk\0", b"sl\0", b"sr\0", b"sv\0", b"th\0", b"tr\0", b"uk\0", b"vi\0", b"zh\0",
+];
+
+/// The static pointer for a language code, or `NULL` for `None`.
+///
+/// Taking `as_ptr` of a static byte-string is a borrow, not a
+/// dereference: no `unsafe` needed, and the pointer is valid for the
+/// lifetime of the process. A language that misses the table (an
+/// engine/table drift prevented by the sync tests below) yields
+/// `NULL` — the documented "no language" value — rather than a wrong
+/// string.
+fn language_cstr(lang: Option<&'static str>) -> *const c_char {
+    lang.and_then(|l| {
+        LANGUAGE_CSTRS
+            .iter()
+            .find(|c| c[..c.len() - 1].eq(l.as_bytes()))
+            .map(|c| c.as_ptr().cast())
+    })
+    .unwrap_or(std::ptr::null())
+}
+
+/// The provenance code for a [`Method`] (0..3, stable ABI values).
+fn method_id(method: Method) -> u32 {
+    match method {
+        Method::Bom => 0,
+        Method::ValidatedUtf8 => 1,
+        Method::Statistical => 2,
+        Method::Heuristic => 3,
+    }
+}
+
+/// The number of stable encoding ids (`54` today, append-only).
+pub fn v2_id_count() -> u32 {
+    ID_NAMES.len() as u32
+}
+
+/// The iconv-compatible name for an id, or `NULL` when the id is out
+/// of range. The pointer is static for the process lifetime.
+pub fn v2_id_name(id: u32) -> *const c_char {
+    ID_NAMES
+        .get(id as usize)
+        .map_or(std::ptr::null(), |c| c.as_ptr().cast())
+}
+
+/// The canonical (WHATWG-preferred) label for an id, or `NULL` when
+/// the id is out of range. Static for the process lifetime.
+pub fn v2_id_label(id: u32) -> *const c_char {
+    ID_LABELS
+        .get(id as usize)
+        .map_or(std::ptr::null(), |c| c.as_ptr().cast())
+}
+
+/// The id for an iconv-compatible name (the exact, case-sensitive
+/// spelling the engine reports), or [`V2_ID_NONE`] for `NULL`,
+/// invalid UTF-8 or an unknown name.
+///
+/// # Safety
+///
+/// `name` must be `NULL` or a valid NUL-terminated C string.
+pub unsafe fn v2_name_id(name: *const c_char) -> u32 {
+    if name.is_null() {
+        return V2_ID_NONE;
+    }
+    // Safety: forwarded per the function contract above.
+    let name = unsafe { CStr::from_ptr(name) };
+    Encoding::from_name(&name.to_string_lossy()).map_or(V2_ID_NONE, |e| e.id())
+}
+
+/// The id for a WHATWG-style label (case- and whitespace-insensitive,
+/// the same folding `textdetect2_label_id` documents in the header),
+/// or [`V2_ID_NONE`] for `NULL` or an unknown label.
+///
+/// # Safety
+///
+/// `label` must be `NULL` or a valid NUL-terminated C string.
+pub unsafe fn v2_label_id(label: *const c_char) -> u32 {
+    if label.is_null() {
+        return V2_ID_NONE;
+    }
+    // Safety: forwarded per the function contract above.
+    let label = unsafe { CStr::from_ptr(label) };
+    Encoding::for_label(label.to_bytes()).map_or(V2_ID_NONE, |e| e.id())
+}
+
+/// The v2 one-shot detection: one call, one buffer, the ranked
+/// candidates out.
+///
+/// Runs a fresh detector over `data` (the same per-call state a
+/// `textdetect_new` / `textdetect_feed`* / `textdetect_finish`
+/// sequence would build — no cross-call state, no handle to manage)
+/// with the mode selected by `flags`:
+///
+/// * `flags == 0` (or without [`V2_FLAG_MODE_MODERN`]): compat mode,
+///   bit-exact with the v1 API over the same bytes;
+/// * [`V2_FLAG_MODE_MODERN`]: Modern mode, with the UTF-8 and
+///   ISO-2022-JP policy flags and the BOM-less UTF-16/32 heuristic
+///   applied on top (the policy flags only take effect in Modern
+///   mode).
+///
+/// Up to `out_cap` result rows are written to `out` in ranked order;
+/// the return value is the full candidate count (a count larger than
+/// `out_cap` means the buffer was too small — query the size with
+/// `out_cap == 0` and a `NULL`/unused `out`, then call again).
+/// `-1` signals invalid arguments: a `NULL` `out` with a positive
+/// `out_cap`, or a `NULL` `data` with a positive `len`.
+///
+/// The language and name pointers in the results are static for the
+/// process lifetime (unlike the v1 getters, whose strings live on the
+/// handle); the encoding arrives as an id for
+/// [`v2_id_name`](fn@v2_id_name).
+///
+/// # Safety
+///
+/// `data` must be `NULL` or point to at least `len` readable,
+/// initialized bytes; `out` must be `NULL` or point to `out_cap`
+/// writable `textdetect2_result_t` rows.
+pub unsafe fn v2_detect(
+    data: *const u8,
+    len: usize,
+    flags: u32,
+    out: *mut Textdetect2Result,
+    out_cap: usize,
+) -> isize {
+    if out_cap > 0 && out.is_null() {
+        return -1;
+    }
+    if len > 0 && data.is_null() {
+        return -1;
+    }
+    catch_panics(-1, move || {
+        let mut detector = build_v2_detector(flags);
+        if len > 0 {
+            // Safety: `data` is a valid readable buffer of `len` bytes
+            // per the C contract; the slice is not retained.
+            detector.feed(unsafe { core::slice::from_raw_parts(data, len) });
+        }
+        detector.finish();
+        let cands = detector.candidates();
+        let n = cands.len();
+        for (i, c) in cands.iter().enumerate().take(out_cap) {
+            // Safety: `out` is non-null with `out_cap` writable rows;
+            // `i` is below both.
+            unsafe {
+                *out.add(i) = Textdetect2Result {
+                    encoding: c.encoding.id(),
+                    language: language_cstr(c.language),
+                    confidence: c.confidence,
+                    method: method_id(c.method),
+                };
+            }
+        }
+        n as isize
+    })
+}
+
+/// The detector a `textdetect2_detect` flag set maps to.
+fn build_v2_detector(flags: u32) -> Detector {
+    if flags & V2_FLAG_MODE_MODERN == 0 {
+        // Policy flags are documented Modern-only: compat is the
+        // frozen reference pipeline and ignores them.
+        return Detector::new();
+    }
+    let mut hints = Hints::new();
+    if flags & V2_FLAG_UTF8_DENY != 0 {
+        hints.utf8_policy(Utf8Policy::Deny);
+    }
+    if flags & V2_FLAG_ISO2022JP_DENY != 0 {
+        hints.iso_2022_jp(Iso2022JpPolicy::Deny);
+    }
+    let mut d = Detector::modern_with_hints(&hints);
+    if flags & V2_FLAG_BOMLESS_UTF16_32 != 0 {
+        d.set_bomless_utf16_32(true);
+    }
+    d
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---- ABI v2 (textdetect2_*) --------------------------------
 
     fn cstr<'a>(p: *const c_char) -> std::borrow::Cow<'a, str> {
         unsafe { CStr::from_ptr(p) }.to_string_lossy()
@@ -740,5 +1100,245 @@ mod tests {
     fn version_string_is_nul_terminated_semver() {
         let v = cstr(version());
         assert_eq!(v, env!("CARGO_PKG_VERSION"));
+    }
+
+    // ---- ABI v2 (textdetect2_*) ----------------------------------
+
+    use encode_detect::LANGUAGE_CODES;
+
+    fn sans_nul(bytes: &[u8]) -> &[u8] {
+        &bytes[..bytes.len() - 1]
+    }
+
+    #[test]
+    fn v2_id_tables_match_the_engine() {
+        // The static C-string tables are generated from the engine's
+        // registry; this is the sync pin that fails CI on any drift
+        // (new encoding, renamed label, reordered variant).
+        let count = v2_id_count();
+        assert_eq!(count as usize, ID_NAMES.len());
+        for i in 0..count {
+            let e = Encoding::from_id(i).expect("id space is contiguous");
+            let i = i as usize;
+            assert_eq!(sans_nul(ID_NAMES[i]), e.name().as_bytes());
+            assert_eq!(sans_nul(ID_LABELS[i]), e.canonical_name().as_bytes());
+            // The id is the engine's own identifier, and the name
+            // lookup inverts it.
+            assert_eq!(e.id() as usize, i);
+            let name = CString::new(e.name()).unwrap();
+            // Safety: valid NUL-terminated C string.
+            assert_eq!(unsafe { v2_name_id(name.as_ptr()) } as usize, i);
+        }
+        // The id space ends exactly at the table.
+        assert!(Encoding::from_id(count).is_none());
+        // Out of range: no name, no label, no id.
+        assert!(v2_id_name(count).is_null());
+        assert!(v2_id_label(u32::MAX).is_null());
+        assert!(v2_id_name(u32::MAX).is_null());
+    }
+
+    #[test]
+    fn v2_language_table_matches_the_engine() {
+        assert_eq!(LANGUAGE_CSTRS.len(), LANGUAGE_CODES.len());
+        for (c, code) in LANGUAGE_CSTRS.iter().zip(LANGUAGE_CODES) {
+            assert_eq!(sans_nul(c), code.as_bytes());
+        }
+        // Every code the engine can emit has a NUL-terminated static.
+        for code in LANGUAGE_CODES {
+            assert!(
+                LANGUAGE_CSTRS
+                    .iter()
+                    .any(|c| sans_nul(c) == code.as_bytes())
+            );
+        }
+    }
+
+    #[test]
+    fn v2_name_and_label_lookups() {
+        // Safety: valid NUL-terminated C strings.
+        let koi8r = CString::new("KOI8-R").unwrap();
+        assert_eq!(unsafe { v2_name_id(koi8r.as_ptr()) }, Encoding::Koi8R.id());
+        // Names are the exact engine spelling (case-sensitive).
+        let lower = CString::new("koi8-r").unwrap();
+        assert_eq!(unsafe { v2_name_id(lower.as_ptr()) }, V2_ID_NONE);
+        // Labels fold case and surrounding whitespace, like the
+        // WHATWG label algorithm the engine implements.
+        let label = CString::new("  Windows-1252  ").unwrap();
+        assert_eq!(
+            unsafe { v2_label_id(label.as_ptr()) },
+            Encoding::Windows1252.id()
+        );
+        let sjis = CString::new("x-sjis").unwrap();
+        assert_eq!(
+            unsafe { v2_label_id(sjis.as_ptr()) },
+            Encoding::ShiftJis.id()
+        );
+        // Unknown and NULL are the absent id.
+        assert_eq!(unsafe { v2_name_id(std::ptr::null()) }, V2_ID_NONE);
+        assert_eq!(unsafe { v2_label_id(std::ptr::null()) }, V2_ID_NONE);
+        let unknown = CString::new("no such encoding").unwrap();
+        assert_eq!(unsafe { v2_name_id(unknown.as_ptr()) }, V2_ID_NONE);
+        assert_eq!(unsafe { v2_label_id(unknown.as_ptr()) }, V2_ID_NONE);
+    }
+
+    // Safety-free helper: the row a v2 one-shot reports for `data`.
+    fn v2_rows(data: &[u8], flags: u32, cap: usize) -> Vec<(u32, Option<String>, f32, u32)> {
+        let mut out = vec![Textdetect2Result::default(); cap];
+        // Safety: `out` holds `cap` writable rows; `data` is valid.
+        let n = unsafe { v2_detect(data.as_ptr(), data.len(), flags, out.as_mut_ptr(), cap) };
+        assert!(n >= 0, "one-shot rejected valid arguments");
+        // The full count may exceed `cap`; only the first `cap` rows
+        // are written (the truncation test pins that separately).
+        let n = (n as usize).min(cap);
+        out.iter()
+            .take(n)
+            .map(|r| {
+                let lang = if r.language.is_null() {
+                    None
+                } else {
+                    // Safety: static NUL-terminated language code.
+                    Some(
+                        unsafe { CStr::from_ptr(r.language) }
+                            .to_string_lossy()
+                            .into_owned(),
+                    )
+                };
+                (r.encoding, lang, r.confidence, r.method)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn v2_detect_compat_matches_the_handle_api() {
+        // flags == 0 is the compat pipeline: the same answers the v1
+        // handle API reports for the same bytes, row for row.
+        let ud = alloc_handle();
+        assert_eq!(feed_bytes(ud, RUSSIAN), 0);
+        // Safety: live handle throughout.
+        unsafe {
+            finish(ud);
+            let n = n_candidates(ud);
+            let rows = v2_rows(RUSSIAN, 0, n);
+            assert_eq!(rows.len(), n);
+            for (i, row) in rows.iter().enumerate() {
+                assert_eq!(cstr(encoding(ud, i)), cstr(v2_id_name(row.0)));
+                if language(ud, i).is_null() {
+                    assert!(row.1.is_none());
+                } else {
+                    assert_eq!(cstr(language(ud, i)), row.1.as_deref().unwrap());
+                }
+                assert!((confidence(ud, i) - row.2).abs() < 1e-6);
+            }
+            assert_eq!(rows[0].0, Encoding::Utf8.id());
+            assert_eq!(rows[0].1.as_deref(), Some("ru"));
+            free_handle(ud);
+        }
+    }
+
+    #[test]
+    fn v2_detect_koi8r_corpus_parity() {
+        // The labelled corpus sample the differential suites use:
+        // compat one-shot, engine direct, v1 handles all agree.
+        const KOI8_R: &[u8] = include_bytes!("../../encode-detect/tests/corpus/ru/koi8-r.txt");
+        let rows = v2_rows(KOI8_R, 0, 64);
+        assert_eq!(rows[0].0, Encoding::Koi8R.id());
+        assert_eq!(rows[0].1.as_deref(), Some("ru"));
+        let mut d = Detector::new();
+        d.feed(KOI8_R);
+        d.finish();
+        assert_eq!(d.best().unwrap().encoding, Encoding::Koi8R);
+    }
+
+    #[test]
+    fn v2_detect_modern_flags_behave() {
+        // Valid UTF-8 with enough non-ASCII evidence: Modern mode
+        // answers UTF-8 via validation (method 1); with UTF8_DENY the
+        // answer falls through to the legacy ranking.
+        let text = "Café au lait déjà vu, s'il vous plaît.".as_bytes();
+        let rows = v2_rows(text, V2_FLAG_MODE_MODERN, 16);
+        assert_eq!(rows[0].0, Encoding::Utf8.id());
+        assert_eq!(rows[0].3, 1, "validated-UTF-8 provenance");
+        let denied = v2_rows(text, V2_FLAG_MODE_MODERN | V2_FLAG_UTF8_DENY, 16);
+        assert!(denied.iter().all(|r| r.0 != Encoding::Utf8.id()));
+        // Compat ignores the policy flag (frozen reference pipeline).
+        let compat = v2_rows(text, V2_FLAG_UTF8_DENY, 16);
+        assert_eq!(compat[0].0, Encoding::Utf8.id());
+        // The BOM-less UTF-16 heuristic answers method 3 (heuristic).
+        let le: Vec<u8> = b"no BOM here".iter().flat_map(|&c| [c, 0]).collect();
+        let rows = v2_rows(&le, V2_FLAG_MODE_MODERN | V2_FLAG_BOMLESS_UTF16_32, 16);
+        assert_eq!(rows[0].0, Encoding::Utf16.id());
+        assert_eq!(rows[0].3, 3, "heuristic provenance");
+        // Without the flag the same bytes stay unresolved as UTF-16.
+        let off = v2_rows(&le, V2_FLAG_MODE_MODERN, 16);
+        assert!(off.iter().all(|r| r.0 != Encoding::Utf16.id()));
+    }
+
+    #[test]
+    fn v2_detect_bom_and_method_codes() {
+        let bom = b"\xEF\xBB\xBFhello";
+        let rows = v2_rows(bom, 0, 8);
+        assert_eq!(rows[0].0, Encoding::Utf8.id());
+        assert_eq!(rows[0].3, 0, "BOM provenance");
+        assert!((rows[0].2 - 0.99).abs() < 1e-6);
+        assert!(rows[0].1.is_none(), "UTF-8 carries no language");
+        // Pure 7-bit compat: the ISO-8859-1/ASCII quirk answers via
+        // the shortcut (heuristic), 2 = statistical for the rest.
+        let rows = v2_rows(b"plain ascii text", 0, 8);
+        assert_eq!(rows[0].0, Encoding::Ascii.id());
+    }
+
+    #[test]
+    fn v2_detect_rejects_invalid_arguments() {
+        let mut out = [Textdetect2Result::default(); 4];
+        // Safety: deliberate invalid argument combinations.
+        unsafe {
+            // NULL out with a positive capacity.
+            assert_eq!(
+                v2_detect(RUSSIAN.as_ptr(), RUSSIAN.len(), 0, std::ptr::null_mut(), 4),
+                -1
+            );
+            // NULL data with a positive length.
+            assert_eq!(v2_detect(std::ptr::null(), 8, 0, out.as_mut_ptr(), 4), -1);
+            // Valid: empty input reports zero candidates.
+            assert_eq!(v2_detect(std::ptr::null(), 0, 0, out.as_mut_ptr(), 4), 0);
+            // Capacity zero is a size query: nothing is written.
+            let before = out;
+            assert!(v2_detect(RUSSIAN.as_ptr(), RUSSIAN.len(), 0, std::ptr::null_mut(), 0) >= 1);
+            assert_eq!(out, before);
+        }
+    }
+
+    #[test]
+    fn v2_detect_cap_smaller_than_count_truncates() {
+        // The full count is returned; only `cap` rows land.
+        let full = v2_rows(RUSSIAN, 0, 64);
+        let cap = 3;
+        // Safety: `out` has `cap` writable rows.
+        let mut out = vec![Textdetect2Result::default(); cap];
+        let n = unsafe { v2_detect(RUSSIAN.as_ptr(), RUSSIAN.len(), 0, out.as_mut_ptr(), cap) };
+        assert_eq!(n as usize, full.len());
+        for i in 0..cap {
+            assert_eq!(out[i].encoding, full[i].0);
+            assert!((out[i].confidence - full[i].2).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn v2_detect_language_pointers_are_static() {
+        // Repeated one-shots must hand out the same static language
+        // pointers (no per-call interning like the v1 handles).
+        // Safety: valid buffers.
+        let p1 = unsafe {
+            let mut out = [Textdetect2Result::default(); 1];
+            v2_detect(RUSSIAN.as_ptr(), RUSSIAN.len(), 0, out.as_mut_ptr(), 1);
+            out[0].language
+        };
+        let p2 = unsafe {
+            let mut out = [Textdetect2Result::default(); 1];
+            v2_detect(RUSSIAN.as_ptr(), RUSSIAN.len(), 0, out.as_mut_ptr(), 1);
+            out[0].language
+        };
+        assert!(!p1.is_null() && p1 == p2);
+        assert_eq!(cstr(p1), "ru");
     }
 }

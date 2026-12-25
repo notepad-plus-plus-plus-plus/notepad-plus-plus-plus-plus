@@ -635,6 +635,10 @@ pub(crate) fn apply_tie_breaks(candidates: &mut [Candidate], seen: &SeenBytes) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // The std prelude items these unit tests name (the library itself
+    // is `no_std` without the `std` feature; the test profile links
+    // `std` back in for exactly these paths).
+    use std::vec::Vec;
 
     fn valid(bytes: &[u8], sequences: u32) {
         let mut v = Utf8Validator::new();

@@ -35,6 +35,22 @@ g++ -O2 -Wall -Wextra \
     -Wl,-rpath,"$PWD/target/release"
 "$WORK/test_td_cpp"
 
+echo "== ABI v2 C consumer (gcc, textdetect2_* API) =="
+gcc -O2 -Wall -Wextra \
+    -I include -I c-tests \
+    c-tests/test_abi_v2.c c-tests/samples.c c-tests/samples_table.c \
+    -o "$WORK/test_abi_v2" -L target/release -ltextdetect \
+    -Wl,-rpath,"$PWD/target/release"
+"$WORK/test_abi_v2"
+
+echo "== ABI v2 C++ consumer (g++, textdetect2_* API) =="
+g++ -O2 -Wall -Wextra \
+    -I include -I c-tests \
+    c-tests/test_abi_v2.cpp c-tests/samples.c c-tests/samples_table.c \
+    -o "$WORK/test_abi_v2_cpp" -L target/release -ltextdetect \
+    -Wl,-rpath,"$PWD/target/release"
+"$WORK/test_abi_v2_cpp"
+
 echo "== Compat C consumer (gcc, uchardet_* API) =="
 gcc -O2 -Wall -Wextra -Wno-deprecated-declarations \
     -I include -I c-tests \

@@ -2,6 +2,7 @@
 //! the two input filters inherited from the Mozilla detector.
 
 use crate::modern::Method;
+use alloc::vec::Vec;
 
 /// Outcome of a prober after seeing data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

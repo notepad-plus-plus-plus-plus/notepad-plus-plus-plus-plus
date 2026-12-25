@@ -38,6 +38,8 @@ pub(crate) const KNOWN_LANGUAGES: &[&str] = &[
     "zh",
 ];
 
+use alloc::{boxed::Box, vec};
+
 /// A fixed-capacity weight store: one slot per known language
 /// (`f32::NAN` = unset) plus the activation flag.
 pub(crate) struct WeightStore {

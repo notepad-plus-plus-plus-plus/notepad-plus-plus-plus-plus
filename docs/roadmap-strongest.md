@@ -207,7 +207,7 @@ lines, `src/data.rs`, `src/tld.rs`).
 | TLD/region priors | Real-world priors measurably lift top-1 on Web-class data | Not present — Phase 3 |
 | UTF-8 policy (`Allow`/`Deny`) | Lets callers forbid the easy UTF-8 answer for legacy-content sniffing | Not present — Phase 3 |
 | ISO-2022-JP opt-in flag | Email vs Web posture in one constructor argument | All four escape encodings always on (compat parity) — Phase 3 policy |
-| `no_std` core | Embeddable, WASM-friendly | Engine is std today — Phase 7 |
+| `no_std` core | Embeddable, WASM-friendly | Engine is std today — Phase 7 | → landed 0.9.0: `#![no_std]` + `alloc`, wasm32 CI target |
 | Binary size discipline | Gecko constraint; ~hand-rolled tables, no language models | Not a primary constraint for us (122-model breadth is a deliberate trade), but `no_std` + fixed-capacity state shrinks us too — Phase 6/7 |
 | Single-pass, every-byte scoring | Simple cost model; no dead probers, no group lifecycles | 122-prober scan is heavier per byte (1–5 MB/s SBCS) — Modern-mode fast path, Phase 6 |
 
@@ -270,7 +270,7 @@ encodings.
 | Typed `Encoding` as the public result currency | Phase 1: first-party `Encoding` enum — no dependency on encoding_rs in the engine |
 | Labels/aliases table with `for_label` lookup | Phase 1: WHATWG labels + iconv aliases for our broader encoding set |
 | BOM policy as an explicit API dimension | Phase 2: `Method` provenance (BOM vs statistical vs heuristic) rather than a single confidence |
-| `no_std` + `alloc` with feature discipline | Phase 7 |
+| `no_std` + `alloc` with feature discipline | Phase 7 | → landed 0.9.0 (feature-gated `stream.rs`/CLI; wasm32 proof in CI) |
 | Spec-derived test matrix (WHATWG) | Phase 5: our equivalent is the versioned accuracy corpus + differential ABI oracle |
 | Honest performance documentation | Already ours (`docs/benchmarks.md`); extend to size/accuracy |
 
@@ -309,7 +309,7 @@ Legend: ● yes / ◐ partial / ○ no / — not applicable (role).
 | Typed encoding result | ○ (strings; Phase 1) | ○ (strings) | ● (`&'static Encoding`) | ● |
 | Incremental / streaming feed | ● (+ `io::Read` adapters) | ● | ● | — |
 | Chunking-stable results | ● (pinned by suite) | ◐ (bug 101204 fixed late) | ● (single-pass) | — |
-| `no_std` build | ○ (Phase 7) | — | ● | ● |
+| `no_std` build | ○ (Phase 7) | — | ● | ● | → landed 0.9.0 |
 | C ABI | ● (`textdetect_*` + 12 `uchardet_*`) | ● (12 `uchardet_*`) | ○ | ○ |
 | Drop-in uchardet replacement | ● (ABI-verified) | — | ○ | ○ |
 | Differential oracle verification | ● (383,182 lines, zero diff) | — | ○ | — |
@@ -376,6 +376,7 @@ in Modern mode.
    chardetng's single-pass model is faster on Web-class data. → Phase 6
    (modern fast path).
 7. **std-only engine**; no WASM/embedded story. → Phase 7.
+   → landed 0.9.0.
 8. **No encoding_rs interop bridge**. → Phase 8.
 9. ~~**Provenance-limited model pipeline** — tables are ports of upstream
    generated data (MPL-1.1, noticed); we have no first-party generator to
@@ -487,9 +488,14 @@ the existing language weights (which remain reference-exact).
 ```
 crates/encode-detect                engine — zero deps, no_std+alloc,
                                     compat+modern modes, typed registry
+                                    (0.9.0: `std` feature carries only
+                                    the io adapters + CLI; core builds
+                                    `#![no_std]`)
 crates/encode-detect-ffi            unsafe FFI shim (audited, as today)
 crates/encode-detect-capi           libtextdetect: textdetect_* v1 ABI
-                                    + additive v2 symbols (Phase 7)
+                                    + additive v2 symbols (landed 0.9.0:
+                                    seven `textdetect2_*` exports, ids
+                                    + one-shot + lookups)
 crates/uchardet-compat              libuchardet drop-in (frozen, as today)
 crates/encode-detect-encoding-rs    OPTIONAL bridge crate (Phase 8):
                                     Encoding ↔ encoding_rs::Encoding +
@@ -500,14 +506,15 @@ tools/detect-bench                  bake-off harness (Phase 5; dev-only
                                     built by ci/abi-linux.sh)
 ```
 
-### 8.5 Native ABI v2 (additive only; Phase 7 sketch — symbol names finalized in phase)
+### 8.5 Native ABI v2 (additive only; landed in Phase 7, v0.9.0)
 
 The 24 existing symbols (12 `textdetect_*` + 12 `uchardet_*`) never
 change. Additions under a `textdetect2_*` prefix: integer `EncodingId`
 results, mode/hint flags, a one-shot `textdetect2_detect()` returning a
 ranked array, name/label lookup for IDs. SONAME stays `0` while purely
-additive; the policy and any major bump are decided in Phase 7 with the
-ABI suites extended.
+additive — the decided policy (a major bump would gate on re-running
+the full differential suites); the ABI suites extended with C and C++
+v2 consumers on both pipelines.
 
 ### 8.6 Engine invariants preserved throughout
 
@@ -622,7 +629,26 @@ workloads in four modes. Bit-exact through both instalments
 (differential ABI oracle IDENTICAL at 375,931 lines; bake-off
 baseline green); throughput unchanged within noise, the honest
 allocation table re-measured in `docs/benchmarks.md`. Phase 6 is
-complete. Phases 7–9 remain ahead.
+complete. **Phase 7 landed in the 0.9.0 change: platform and native
+reach** — the engine builds `#![no_std]` over `core` + `alloc`
+(`std` feature carries only the `io::Read` adapters and the CLI; the
+detection core is one implementation in both builds), CI runs the
+full engine test suite in the no-default-features configuration and
+cross-compiles `wasm32-unknown-unknown` on every push, and the WASM
+story is documented and committed: a wasm-pack-free,
+zero-dependency example module (`examples/wasm`) with its own bump
+allocator, host-side tests and the JavaScript side (~350 KiB
+release module, engine included). The native ABI v2 is live and
+frozen: seven additive `textdetect2_*` symbols (abi-version,
+id-count/name/label lookups both directions, and the one-shot
+`textdetect2_detect` with Modern-mode flags) over the stable,
+append-only `EncodingId` space (54 today, the engine's `id()`/`from_id`
+round-trip test-pinned), with the C and C++ v2 consumers built by
+both native pipelines, the SONAME policy decided (stays `.so.0` while
+purely additive), and `docs/compatibility.md`/`docs/integration.md`
+documenting the full contract. The compat answer set is untouched —
+the differential ABI oracle re-run IDENTICAL and the bake-off
+baseline green. Phases 8–9 remain ahead.
 
 ### Phase 0 — hygiene and baselines (immediate; landed 2026-12)
 
@@ -692,7 +718,7 @@ complete. Phases 7–9 remain ahead.
 | Baseline/after benchmarks | Extend `docs/benchmarks.md`: engine size, no_std size, modern-vs-compat throughput table, and the same-driver comparison against chardetng on shared workloads |
 | Acceptance | modern mode ≥ compat on every workload; single-byte modern throughput *target* ≥ 2× compat; no compat regression (compat paths untouched where possible, bit-exact-verified where touched) |
 
-### Phase 7 — platform and native reach (closes #7)
+### Phase 7 — platform and native reach (closes #7; landed 2026-12, v0.9.0)
 
 | Task | Detail |
 | --- | --- |

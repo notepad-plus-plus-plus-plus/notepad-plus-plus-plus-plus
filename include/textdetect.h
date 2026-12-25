@@ -197,6 +197,149 @@ TEXTDETECT_INTERFACE void textdetect_set_default_weight(textdetect_t td,
  */
 TEXTDETECT_INTERFACE const char *textdetect_version(void);
 
+/* ------------------------------------------------------------------ */
+/* ABI v2 — the additive textdetect2_* surface (frozen like v1).      */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The v2 symbols coexist with the v1 API above: the twenty-four v1
+ * symbols never change, and the SONAME stays libtextdetect.so.0 for
+ * as long as the exported surface stays purely additive (the policy
+ * this freeze documents). C consumers feature-detect v2 through
+ * textdetect2_abi_version() (or by probing for textdetect2_detect).
+ *
+ * v2 adds what v1 cannot express without breaking it: stable integer
+ * EncodingIds with name/label lookup, and a one-shot batch detection
+ * entry point with mode/hint flags. Ids are append-only: new
+ * encodings extend the range, existing ids are never renumbered, so
+ * an id compiled against one release stays valid on every later one.
+ */
+
+/** The revision of the v2 surface implemented by this library. */
+#define TEXTDETECT2_ABI_VERSION 2
+
+/** The absent/unknown encoding id returned by the lookup functions. */
+#define TEXTDETECT2_ID_NONE 0xFFFFFFFFu
+
+/* Detection flags for textdetect2_detect(). The policy flags only
+ * take effect together with TEXTDETECT2_FLAG_MODE_MODERN: compat mode
+ * (the default) is the frozen reference pipeline and takes no
+ * configuration. */
+#define TEXTDETECT2_FLAG_MODE_MODERN   0x1u
+#define TEXTDETECT2_FLAG_UTF8_DENY     0x2u
+#define TEXTDETECT2_FLAG_ISO2022JP_DENY 0x4u
+#define TEXTDETECT2_FLAG_BOMLESS_UTF16_32 0x8u
+
+/* Provenance codes reported in textdetect2_result_t::method. */
+#define TEXTDETECT2_METHOD_BOM 0u
+#define TEXTDETECT2_METHOD_VALIDATED_UTF8 1u
+#define TEXTDETECT2_METHOD_STATISTICAL 2u
+#define TEXTDETECT2_METHOD_HEURISTIC 3u
+
+/** One ranked detection result row. */
+typedef struct textdetect2_result {
+    /** The encoding's stable id (0..textdetect2_id_count()-1). */
+    unsigned int encoding;
+    /** The ISO language code, or NULL when the encoding implies none.
+     *  Static for the process lifetime. */
+    const char *language;
+    /** The relative confidence in [0.0, 1.0]. */
+    float confidence;
+    /** The provenance code (TEXTDETECT2_METHOD_*). */
+    unsigned int method;
+} textdetect2_result_t;
+
+/**
+ * The v2 revision of this library (currently 2).
+ */
+TEXTDETECT_INTERFACE unsigned int textdetect2_abi_version(void);
+
+/**
+ * The number of stable encoding ids (54 today; append-only).
+ */
+TEXTDETECT_INTERFACE unsigned int textdetect2_id_count(void);
+
+/**
+ * Get the iconv-compatible name of an encoding id — the same string
+ * textdetect_encoding() reports.
+ *
+ * @param id [in] an encoding id
+ * @return the NUL-terminated name (e.g. "UTF-8", "KOI8-R",
+ *         "SHIFT_JIS") or NULL for an out-of-range id. The pointer is
+ *         static and valid for the lifetime of the process.
+ */
+TEXTDETECT_INTERFACE const char *textdetect2_id_name(unsigned int id);
+
+/**
+ * Get the canonical (WHATWG-preferred) label of an encoding id.
+ *
+ * @param id [in] an encoding id
+ * @return the NUL-terminated label (e.g. "windows-1252",
+ *         "x-mac-cyrillic") or NULL for an out-of-range id. The
+ *         pointer is static and valid for the lifetime of the
+ *         process.
+ */
+TEXTDETECT_INTERFACE const char *textdetect2_id_label(unsigned int id);
+
+/**
+ * Get the id of an iconv-compatible encoding name — the exact,
+ * case-sensitive spelling this library reports ("KOI8-R", not
+ * "koi8-r"; use textdetect2_label_id() for folded lookups).
+ *
+ * @param name [in] NUL-terminated encoding name; NULL is a safe
+ *              no-op answer of TEXTDETECT2_ID_NONE
+ * @return the encoding id, or TEXTDETECT2_ID_NONE for NULL, invalid
+ *         UTF-8 or an unknown name.
+ */
+TEXTDETECT_INTERFACE unsigned int textdetect2_name_id(const char *name);
+
+/**
+ * Get the id of an encoding label, folded case- and
+ * whitespace-insensitively like the WHATWG label algorithm ("UTF8",
+ * "  windows-1252 " and "x-sjis" all resolve).
+ *
+ * @param label [in] NUL-terminated label; NULL is a safe no-op
+ *               answer of TEXTDETECT2_ID_NONE
+ * @return the encoding id, or TEXTDETECT2_ID_NONE for NULL or an
+ *         unknown label.
+ */
+TEXTDETECT_INTERFACE unsigned int textdetect2_label_id(const char *label);
+
+/**
+ * One-shot detection: one buffer in, the ranked candidates out — no
+ * handle, no cross-call state.
+ *
+ * Runs a fresh detector over data with the mode selected by flags:
+ * flags without TEXTDETECT2_FLAG_MODE_MODERN is the compat pipeline,
+ * bit-exact with the v1 handle API over the same bytes; the Modern
+ * mode additionally applies the UTF-8 / ISO-2022-JP policy flags and
+ * the opt-in BOM-less UTF-16/32 heuristic.
+ *
+ * Writes up to out_cap result rows into out in ranked order and
+ * returns the full candidate count (which may exceed out_cap — call
+ * with out_cap == 0 and an unused out to size the buffer, then call
+ * again). An empty or undetected input returns 0; -1 signals invalid
+ * arguments (out == NULL with out_cap > 0, or data == NULL with
+ * len > 0).
+ *
+ * The rows' language pointers and the id/name tables are static for
+ * the process lifetime; the encoding arrives as an id to be resolved
+ * through textdetect2_id_name().
+ *
+ * @param data    [in] the bytes to detect (may be freed immediately)
+ * @param len     [in] the number of bytes
+ * @param flags   [in] TEXTDETECT2_FLAG_* combination (0 = compat)
+ * @param out     [out] array of out_cap result rows, or NULL with
+ *                out_cap == 0 for a size query
+ * @param out_cap [in] the capacity of the out array
+ * @return the full candidate count, or -1 on invalid arguments.
+ */
+TEXTDETECT_INTERFACE int textdetect2_detect(const void *data,
+                                             size_t len,
+                                             unsigned int flags,
+                                             textdetect2_result_t *out,
+                                             size_t out_cap);
+
 #ifdef __cplusplus
 }
 #endif

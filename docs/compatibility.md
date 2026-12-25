@@ -63,8 +63,9 @@ Rust engine ([`crates/encode-detect`](../crates/encode-detect)).
 Every public symbol of upstream uchardet's header is implemented; the
 compat library exports **exactly** these twelve — enforced by linker
 version scripts mirroring upstream's `src/symbols.cmake`, and asserted
-in CI with `nm` / `dumpbin` (`libtextdetect`: 24 symbols =
-12 `textdetect_*` + 12 `uchardet_*`; `libuchardet`: 12).
+in CI with `nm` / `dumpbin` (`libtextdetect`: 31 symbols =
+12 `textdetect_*` + 7 `textdetect2_*` + 12 `uchardet_*`;
+`libuchardet`: 12).
 
 | Symbol | Notes |
 | --- | --- |
@@ -86,6 +87,47 @@ Calling conventions are the platform defaults (`extern "C"`, cdecl on
 references or layouts cross the boundary. Both APIs share identical
 semantics; `textdetect_*` additionally uses `const`-correct handles
 for the getters.
+
+### ABI v2 (`textdetect2_*`; 0.9.0 — additive, frozen)
+
+The v2 surface (roadmap Phase 7) adds what v1 cannot express without
+breaking it, under a distinct `textdetect2_` prefix: stable integer
+encoding ids, a one-shot batch entry point with mode/hint flags, and
+name/label lookups. It is **designed once and frozen like v1**: the
+twenty-four v1 symbols never change, `TEXTDETECT2_ABI_VERSION`
+(2 today) is the feature-detection knob, and a future v3 would be
+another purely additive prefix, never a change to these seven.
+
+| Symbol | Semantics |
+| --- | --- |
+| `unsigned textdetect2_abi_version(void)` | the v2 revision (2); `>= 2` is the feature test |
+| `unsigned textdetect2_id_count(void)` | registered ids (54 today; append-only) |
+| `const char *textdetect2_id_name(unsigned id)` | iconv-compatible name ("UTF-8", "KOI8-R"); `NULL` out of range; static for the process |
+| `const char *textdetect2_id_label(unsigned id)` | canonical WHATWG-preferred label ("windows-1252", "x-mac-cyrillic"); `NULL` out of range; static |
+| `unsigned textdetect2_name_id(const char *)` | exact, case-sensitive engine spelling; `TEXTDETECT2_ID_NONE` (`0xFFFFFFFF`) for `NULL`, invalid UTF-8 or unknown |
+| `unsigned textdetect2_label_id(const char *)` | WHATWG folding (case- and whitespace-insensitive, "x-sjis" → Shift_JIS); `ID_NONE` for `NULL`/unknown |
+| `int textdetect2_detect(const void *, size_t, unsigned flags, textdetect2_result_t *, size_t)` | the one-shot: full candidate count, rows written up to capacity, `-1` on invalid arguments |
+
+The **id space** is the engine's `Encoding` declaration order —
+append-only, never renumbered — so an id embedded in data or compiled
+into a consumer keeps naming the same encoding on every later
+release. The one-shot's `flags`: `0` is compat mode, bit-exact with
+the v1 handle API over the same bytes; `TEXTDETECT2_FLAG_MODE_MODERN`
+selects Modern mode (with the UTF-8/ISO-2022-JP policy flags and the
+BOM-less UTF-16/32 heuristic, Modern-only — compat is the frozen
+reference pipeline and ignores them). The result row carries
+`encoding` (id), `language` (static ISO code or `NULL`),
+`confidence` (`0.0..=1.0`) and `method` (`0` BOM, `1` validated
+UTF-8, `2` statistical, `3` heuristic). The return is a fixed-width
+`int` — never `long`, whose width differs between Windows and the
+rest — and counts fit by construction (the engine's fixed capacity
+bounds them). Every row pointer is static for the process lifetime:
+no handle to keep alive, nothing to free, no interning.
+
+Consumer tests: `c-tests/test_abi_v2.c` / `.cpp`, built by both
+native CI pipelines (Linux gcc/g++, Windows cl), alongside the Rust
+pin suites (`encode-detect-ffi` / `encode-detect-capi`) that lock
+the tables against the engine's registry.
 
 ## Ownership, lifetime and errors
 
@@ -209,11 +251,19 @@ synchronization.
 ## Symbol visibility and versioning
 
 * Linux: GNU ld version scripts (anonymous, identical form to
-  upstream's). `libtextdetect`: 24 symbols, soname
+  upstream's). `libtextdetect`: 31 symbols (12 `textdetect_*` +
+  7 `textdetect2_*` + 12 `uchardet_*`), soname
   `libtextdetect.so.0`, real file `libtextdetect.so.0.0.1` with
   `.so.0`/`.so` symlinks in the install tree. `libuchardet`: exactly
   the 12 upstream symbols, soname `libuchardet.so.0`, real file
   `libuchardet.so.0.0.1`.
+* **SONAME policy (decided with v2, roadmap §8.5)**: the SONAME
+  stays `libtextdetect.so.0` while the exported surface stays
+  purely additive — the v2 symbols are exactly that. Renumbering or
+  changing an existing symbol's semantics would be the major bump
+  to `.so.1`, gated by re-running the full differential suites.
+  Consumers that must not observe additions pin their own view with
+  a version script.
 * macOS: `-exported_symbols_list` (upstream's mechanism);
   `install_name libtextdetect.0.dylib` / `libuchardet.0.dylib`.
 * Windows: both DLLs export their symbols directly;

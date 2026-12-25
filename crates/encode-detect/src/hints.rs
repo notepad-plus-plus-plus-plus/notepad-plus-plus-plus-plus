@@ -53,6 +53,7 @@
 //! ```
 
 use crate::encoding::{Encoding, N_ENCODINGS};
+use alloc::{string::String, string::ToString, vec::Vec};
 
 /// A geographic region classification used as a detection prior.
 ///

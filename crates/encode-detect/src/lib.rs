@@ -150,7 +150,23 @@
 //! `THIRD-PARTY-NOTICES.md`). No third-party code is linked or
 //! executed at runtime.
 
+#![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
+
+// The engine's only runtime substrate besides `core`: the lazily
+// boxed fixed-capacity buffers (and the hints API's `Vec`/`String`).
+// Under the default `std` feature these are the prelude's own items;
+// without it they resolve through `alloc` — identical types either
+// way, so the detection core is one implementation in both builds.
+extern crate alloc;
+
+// The test profile links `std` back in: the in-crate unit tests keep
+// their `std::` paths (file fixtures) and macros while the library
+// under test is still the `no_std` configuration whenever the `std`
+// feature is off. Release builds never see this.
+#[cfg(test)]
+#[macro_use]
+extern crate std;
 
 mod calibration;
 mod candbuf;
@@ -170,12 +186,14 @@ mod modern;
 mod prober;
 mod sbcs;
 mod sm;
+#[cfg(feature = "std")]
 mod stream;
 mod universal;
 mod weights;
 
 use crate::candbuf::FixedBuf;
 use crate::weights::WeightStore;
+use alloc::{boxed::Box, vec::Vec};
 use prober::Candidate as InternalCandidate;
 use universal::UniversalDetector;
 
@@ -190,11 +208,19 @@ const EMPTY_CANDIDATE: Candidate = Candidate {
 pub use encoding::{Encoding, Family};
 pub use hints::{Hints, Iso2022JpPolicy, Region, Utf8Policy};
 pub use modern::{Method, Mode};
+#[cfg(feature = "std")]
 pub use stream::{DetectingReader, detect_reader};
 
 /// The EncodeDetect version this crate was built from
 /// (`"0.1.0"`-style semver).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The language codes a detection can ever attach to a
+/// [`Candidate`](crate::Candidate) — the 46 model languages plus the
+/// CJK names the escape/SM probers carry — sorted. The set is static
+/// (a new model extends it; completeness is test-pinned), so ABI v2
+/// consumers build their language-string tables from the same list.
+pub const LANGUAGE_CODES: &[&str] = weights::KNOWN_LANGUAGES;
 
 /// One detection result: an encoding, an optional language, a
 /// confidence in `0.0..=1.0`, and the provenance of how the answer
@@ -289,8 +315,8 @@ impl Default for Detector {
     }
 }
 
-impl std::fmt::Debug for Detector {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Detector {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Detector")
             .field("mode", &self.mode)
             .field(

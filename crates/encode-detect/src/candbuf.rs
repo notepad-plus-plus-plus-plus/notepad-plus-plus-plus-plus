@@ -19,6 +19,8 @@
 //! debug build asserts loudly so CI fails if a future model ever
 //! pushes the bound past the capacity.
 
+use alloc::boxed::Box;
+
 /// The static upper bound on candidates in one detection. See the
 /// module documentation for the arithmetic.
 pub(crate) const MAX_CANDIDATES: usize = 64;

@@ -22,6 +22,16 @@ workspace = true
 [dependencies]
 
 [features]
+# The default configuration: the full library with the std-only
+# conveniences — the `io::Read` streaming adapters (`src/stream.rs`)
+# and the command-line binary. Disabling it (default-features = false)
+# builds the engine as `#![no_std]` over `core` + `alloc` alone: the
+# WASM/embedded configuration (see docs/integration.md). The
+# detection core is identical in both builds; only the conveniences
+# disappear.
+std = []
+default = ["std"]
+
 # Full breadth: the Phase-4 first-party models (the KOI8-U, mac-roman,
 # windows-874 and ISO-8859-14 single-byte models plus the eight new
 # Unicode language models) also join the COMPAT pipeline. Modern mode
@@ -33,6 +43,15 @@ workspace = true
 # every build; only their activation in compat is feature-gated.
 full-breadth = []
 
+# The CLI tool is a std-only convenience: it needs `std::env`, files
+# and stdin, so it is skipped in no-default-features builds.
+[[bin]]
+name = "encode-detect"
+required-features = ["std"]
+
+# The timing harness is std-only like the CLI (std::time,
+# std::env); no-default-features builds skip it.
 [[bench]]
 name = "timings"
 harness = false
+required-features = ["std"]

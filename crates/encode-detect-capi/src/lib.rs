@@ -162,6 +162,110 @@ pub extern "C" fn textdetect_version() -> *const c_char {
 }
 
 // ------------------------------------------------------------------
+// ABI v2: textdetect2_* symbols (additive; see include/textdetect.h)
+// ------------------------------------------------------------------
+
+/// The ABI v2 revision this library implements (`2`).
+///
+/// C consumers feature-detect v2 through this value (or by
+/// `dlsym`-probing `textdetect2_detect`); the twenty-four v1 symbols
+/// are untouched and never change.
+#[unsafe(no_mangle)]
+pub extern "C" fn textdetect2_abi_version() -> u32 {
+    ffi::V2_ABI_VERSION
+}
+
+/// The number of stable encoding ids (`54` today; the space only
+/// ever grows — ids are append-only, never renumbered).
+#[unsafe(no_mangle)]
+pub extern "C" fn textdetect2_id_count() -> u32 {
+    ffi::v2_id_count()
+}
+
+/// The iconv-compatible name of an encoding id (the same string
+/// `textdetect_encoding` reports), or `NULL` for an out-of-range id.
+/// The pointer is static for the lifetime of the process.
+#[unsafe(no_mangle)]
+pub extern "C" fn textdetect2_id_name(id: u32) -> *const c_char {
+    ffi::v2_id_name(id)
+}
+
+/// The canonical (WHATWG-preferred) label of an encoding id, or `NULL`
+/// for an out-of-range id. Static for the lifetime of the process.
+#[unsafe(no_mangle)]
+pub extern "C" fn textdetect2_id_label(id: u32) -> *const c_char {
+    ffi::v2_id_label(id)
+}
+
+/// The id of an iconv-compatible encoding name — the exact,
+/// case-sensitive spelling the engine reports (`"KOI8-R"`, not
+/// `"koi8-r"`) — or `TEXTDETECT2_ID_NONE` for `NULL`, invalid UTF-8
+/// or an unknown name.
+///
+/// # Safety
+///
+/// `name` must be `NULL` or a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn textdetect2_name_id(name: *const c_char) -> u32 {
+    // Safety: forwarded to the FFI layer, which validates the
+    // NUL-terminated string.
+    unsafe { ffi::v2_name_id(name) }
+}
+
+/// The id of a WHATWG-style label, folded case- and
+/// whitespace-insensitively like the WHATWG label algorithm (the same
+/// lookup the engine's `for_label` performs), or
+/// `TEXTDETECT2_ID_NONE` for `NULL` or an unknown label.
+///
+/// # Safety
+///
+/// `label` must be `NULL` or a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn textdetect2_label_id(label: *const c_char) -> u32 {
+    // Safety: forwarded to the FFI layer, which validates the
+    // NUL-terminated string.
+    unsafe { ffi::v2_label_id(label) }
+}
+
+/// The v2 one-shot detection: one buffer in, the ranked candidates
+/// out — no handle, no cross-call state.
+///
+/// Writes up to `out_cap` result rows into `out` in ranked order and
+/// returns the full candidate count (which may exceed `out_cap`;
+/// call with `out_cap == 0` to size the buffer). Returns `-1` for a
+/// `NULL` `out` with a positive `out_cap`, or a `NULL` `data` with a
+/// positive `len`. The result's language pointers and the id tables
+/// are static for the process lifetime; the flags select the mode
+/// and (Modern mode only) the UTF-8 / ISO-2022-JP policies and the
+/// BOM-less UTF-16/32 heuristic — `include/textdetect.h` documents
+/// the full contract.
+///
+/// `flags == 0` is the compat pipeline: bit-exact with the v1
+/// handle API over the same bytes.
+///
+/// # Safety
+///
+/// `data` must be `NULL` or point to at least `len` readable,
+/// initialized bytes; `out` must be `NULL` (with `out_cap == 0`) or
+/// point to `out_cap` writable `textdetect2_result_t` rows.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn textdetect2_detect(
+    data: *const std::ffi::c_void,
+    len: usize,
+    flags: u32,
+    out: *mut ffi::Textdetect2Result,
+    out_cap: usize,
+) -> c_int {
+    // Safety: forwarded to the FFI layer, which validates both
+    // pointers and the length.
+    let n = unsafe { ffi::v2_detect(data.cast(), len, flags, out, out_cap) };
+    // Candidate counts are bounded by the engine's fixed capacity
+    // (64) and -1 is the only negative value, so the C `int` return
+    // — fixed width on every ABI, unlike `long` — always fits.
+    n as c_int
+}
+
+// ------------------------------------------------------------------
 // uchardet_* compatibility symbols (see include/uchardet.h)
 // ------------------------------------------------------------------
 
@@ -363,5 +467,85 @@ mod tests {
     #[test]
     fn version_reports_workspace_version() {
         assert_eq!(cstr(textdetect_version()), env!("CARGO_PKG_VERSION"));
+    }
+
+    // ---- ABI v2 (textdetect2_*) ----------------------------------
+
+    #[test]
+    fn v2_surface_smoke() {
+        assert_eq!(textdetect2_abi_version(), 2);
+        assert_eq!(textdetect2_id_count(), 54);
+        assert_eq!(cstr(textdetect2_id_name(0)), "ASCII");
+        assert_eq!(cstr(textdetect2_id_name(1)), "UTF-8");
+        assert_eq!(cstr(textdetect2_id_label(1)), "UTF-8");
+        assert!(textdetect2_id_name(999).is_null());
+        // Safety: valid NUL-terminated strings.
+        let koi8r = std::ffi::CString::new("KOI8-R").unwrap();
+        assert_eq!(unsafe { textdetect2_name_id(koi8r.as_ptr()) }, 30);
+        assert_eq!(cstr(textdetect2_id_name(30)), "KOI8-R");
+        let label = std::ffi::CString::new("windows-1252").unwrap();
+        assert_eq!(unsafe { textdetect2_label_id(label.as_ptr()) }, 34);
+        assert_eq!(cstr(textdetect2_id_name(34)), "WINDOWS-1252");
+        assert_eq!(cstr(textdetect2_id_label(34)), "windows-1252");
+        assert_eq!(unsafe { textdetect2_name_id(std::ptr::null()) }, u32::MAX);
+    }
+
+    #[test]
+    fn v2_one_shot_matches_the_handle_api() {
+        let russian =
+            "Утро в маленьком портовом городе начиналось тихо. Рыбаки проверяли сети, чинили лодки и спорили."
+                .as_bytes();
+        let td = textdetect_new();
+        // `textdetect_feed` is a safe entry point (it validates its
+        // arguments internally); the buffer is valid for the length.
+        assert_eq!(
+            textdetect_feed(td, russian.as_ptr().cast(), russian.len()),
+            0
+        );
+        textdetect_finish(td);
+        let n = textdetect_num_candidates(td);
+        let mut rows = vec![encode_detect_ffi::Textdetect2Result::default(); n];
+        // Safety: `rows` holds `n` writable result rows.
+        let got = unsafe {
+            textdetect2_detect(
+                russian.as_ptr().cast(),
+                russian.len(),
+                0,
+                rows.as_mut_ptr(),
+                n,
+            )
+        };
+        assert_eq!(got, n as i32, "v2 one-shot count equals the handle API");
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(
+                cstr(textdetect2_id_name(row.encoding)),
+                cstr(textdetect_encoding(td, i))
+            );
+            assert!((row.confidence - textdetect_confidence(td, i)).abs() < 1e-6);
+        }
+        assert_eq!(cstr(textdetect2_id_name(rows[0].encoding)), "UTF-8");
+        // Safety: static NUL-terminated language pointer.
+        assert_eq!(cstr(rows[0].language), "ru");
+        textdetect_free(td);
+    }
+
+    #[test]
+    fn v2_one_shot_invalid_arguments() {
+        // Safety: deliberate invalid argument combinations.
+        unsafe {
+            assert_eq!(
+                textdetect2_detect(std::ptr::null(), 8, 0, std::ptr::null_mut(), 4),
+                -1
+            );
+            let mut rows = [encode_detect_ffi::Textdetect2Result::default(); 2];
+            assert_eq!(
+                textdetect2_detect(b"data".as_ptr().cast(), 4, 0, std::ptr::null_mut(), 2),
+                -1
+            );
+            assert_eq!(
+                textdetect2_detect(std::ptr::null(), 0, 0, rows.as_mut_ptr(), 2),
+                0
+            );
+        }
     }
 }

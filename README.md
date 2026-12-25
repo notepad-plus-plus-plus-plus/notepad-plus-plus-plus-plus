@@ -73,9 +73,22 @@ any input, and the same bytes always produce the same answer.
   about 1.4 KiB, allocates nothing per byte, and after the first
   detection cycles feed/finish/reset at zero heap cost (pinned by the
   counting-allocator suite).
+- **`no_std` and WebAssembly.** The engine builds with
+  `default-features = false` as `#![no_std]` over `core` + `alloc`
+  alone (the streaming adapters and the CLI are the `std` feature's
+  conveniences) — same detection core, both modes, every model — and
+  cross-compiles to `wasm32-unknown-unknown` with no wasm-pack, no
+  wasm-bindgen and zero dependencies; a committed minimal module
+  ([`examples/wasm`](examples/wasm)) shows the whole path, its own
+  bump allocator and the JavaScript side. CI runs the full test suite
+  in the `no_std` configuration and cross-compiles the wasm target
+  on every push.
 - **C and C++ support.** The same engine ships as a native library with
   a clean C API, plus a compatibility interface for existing
-  `uchardet_*` users (see below).
+  `uchardet_*` users (see below) — and an additive, frozen ABI v2
+  (`textdetect2_*`: stable integer encoding ids, one-shot batch
+  detection with Modern-mode flags, name/label lookups) for what v1
+  cannot express without breaking it.
 
 ## Rust
 
