@@ -44,7 +44,10 @@
 !define NotepadCompareVersions "!insertmacro NotepadCompareVersionsMacro"
 
 Function NotepadCompareVersions
-  ; Entry stack (top to bottom): left, right.
+  ; Entry stack (top to bottom): left, right. The leading bare Exch
+  ; makes $R0 take the deeper argument, so left lands in $R0 and
+  ; right in $R1, matching the extraction and the labels below.
+  Exch
   Exch $R0 ; R0 = left
   Exch
   Exch $R1 ; R1 = right
@@ -95,10 +98,12 @@ _notepad_version_fields:
   IntCmp $R6 7 0 _notepad_version_fields _notepad_version_fields
 
 _notepad_version_suffixes:
-  ; The numeric parts are equal: a suffix sorts below no suffix.
-  StrCmp $R4 "" 0 +2
+  ; The numeric parts are equal: a suffix sorts below no suffix, and
+  ; two suffixes compare by their numeric counter.
+  StrCmp $R4 "" 0 +3
     StrCmp $R5 "" _notepad_version_equal _notepad_version_left_newer
-  StrCmp $R5 "" 0 _notepad_version_left_older
+    Goto _notepad_version_done
+  StrCmp $R5 "" _notepad_version_left_older 0
   ; Both carry a suffix: the `-dev.N` counter compares numerically.
   StrCpy $R7 $R4 "" 4 ; strip "dev."
   StrCpy $R8 $R5 "" 4
@@ -116,7 +121,13 @@ _notepad_version_equal:
   StrCpy $R9 "0"
 
 _notepad_version_done:
-  Pop $R9 ; scratch
+  ; Park the result above the register restores: popping the saved
+  ; values first would overwrite it with the caller's old $R9, so it
+  ; is sunk one slot below the top and the restores pop around it,
+  ; leaving the result for the caller's pop.
+  Push $R9
+  Exch 1
+  Pop $R9
   Pop $R8
   Pop $R7
   Pop $R6
@@ -126,7 +137,6 @@ _notepad_version_done:
   Pop $R2
   Pop $R1
   Pop $R0
-  Push $R9 ; the comparison result
 FunctionEnd
 
 ; ---------------------------------------------------------------------------
@@ -172,8 +182,16 @@ Function ${PREFIX}NotepadAppRunning
   Push $R7 ; reboot reasons
   Push $R8 ; result
 
-  StrCpy $R8 0
+  ; Early exits skip whole stages; zeroed scratch keeps the frees and
+  ; the reported count meaningful on every path.
   StrCpy $R1 0
+  StrCpy $R2 0
+  StrCpy $R3 0
+  StrCpy $R4 0
+  StrCpy $R5 0
+  StrCpy $R6 0
+  StrCpy $R7 0
+  StrCpy $R8 0
 
   System::Alloc 128
   Pop $R2
@@ -197,18 +215,24 @@ Function ${PREFIX}NotepadAppRunning
   StrCpy $R7 0
   System::Call "rstrtmgr::RmGetList(i R1, *i .R5, *i .R6, i R2, *i .R7) i .R8"
   IntCmp $R8 0 0 _notepad_rm_session _notepad_rm_session
-  ; Either count being positive means the image is running (an
-  ; over-long list reports what it needed, not what it returned).
-  IntCmp $R6 0 0 +2 0
-  StrCpy $R6 $R5
 
 _notepad_rm_session:
   System::Call "rstrtmgr::RmEndSession(i R1) i ."
 
 _notepad_rm_done:
+  ; Either count being positive means the image is running (an
+  ; over-long list reports what it needed, not what it returned).
+  IntCmp $R6 0 0 +2 0
+  StrCpy $R6 $R5
+  StrCpy $R8 $R6
   System::Free $R2
   System::Free $R3
   System::Free $R4
+  ; Park the count above the register restores (popping first would
+  ; overwrite it with the caller's old $R8); the restores pop around
+  ; the parked value, leaving it for the caller's pop.
+  Push $R8
+  Exch 1
   Pop $R8
   Pop $R7
   Pop $R6
@@ -218,7 +242,7 @@ _notepad_rm_done:
   Pop $R2
   Pop $R1
   Pop $R0
-  Push $R8 ; the running count
+  ; the parked count is on top for the caller's pop
 FunctionEnd
 !macroend
 !insertmacro NotepadAppRunningFunc ""
@@ -257,8 +281,16 @@ Function ${PREFIX}NotepadAppShutdown
   Push $R7 ; reboot reasons
   Push $R8 ; result
 
-  StrCpy $R8 0
+  ; Early exits skip whole stages; zeroed scratch keeps the frees
+  ; meaningful on every path.
   StrCpy $R1 0
+  StrCpy $R2 0
+  StrCpy $R3 0
+  StrCpy $R4 0
+  StrCpy $R5 0
+  StrCpy $R6 0
+  StrCpy $R7 0
+  StrCpy $R8 0
 
   System::Alloc 128
   Pop $R2
@@ -348,9 +380,13 @@ Function ${PREFIX}NotepadShortcutTargets
   StrCpy $R9 0
   StrCpy $R2 0
 
-  System::Call "ole32::CoInitializeEx(i 0, i 2) i .R9" ; APARTMENTTHREADED
-  System::Call "ole32::CoCreateInstance(g '{00021401-0000-0000-C000-000000000046}', i 0, i 1, g '{000214F9-0000-0000-C000-000000000046}', *i .R2) i .R9"
-  IntCmp $R9 0 0 _notepad_lnk_done _notepad_lnk_done
+  ; COM init and object creation report through R8: R9 carries the
+  ; result, and S_FALSE from CoInitializeEx (COM already initialized)
+  ; must read as no-match, not as a match.
+  System::Call "ole32::CoInitializeEx(i 0, i 2) i .R8" ; APARTMENTTHREADED
+  IntCmp $R8 0 0 _notepad_lnk_done _notepad_lnk_done
+  System::Call "ole32::CoCreateInstance(g '{00021401-0000-0000-C000-000000000046}', i 0, i 1, g '{000214F9-0000-0000-C000-000000000046}', *i .R2) i .R8"
+  IntCmp $R8 0 0 _notepad_lnk_done _notepad_lnk_done
   IntCmp $R2 0 _notepad_lnk_done _notepad_lnk_done _notepad_lnk_done
 
   ; IShellLinkW::GetPath lives in vtable slot 3 (after QueryInterface,
@@ -361,14 +397,15 @@ Function ${PREFIX}NotepadShortcutTargets
   System::Call "*$R2(i .R3)"
   System::Call "*$R3(i .R7, i .R8, i .R9, i .R4)"
   System::Call "$R4(i R2, i R5, i 512, i 0, i 4) i .R9"
-  IntCmp $R9 0 _notepad_lnk_read _notepad_lnk_read 0
+  IntCmp $R9 0 _notepad_lnk_read 0 0
   StrCpy $R9 0
   Goto _notepad_lnk_release
 
 _notepad_lnk_read:
   System::Call "*$R5(&t512 .R6)"
-  System::Call "kernel32::lstrcmpiW(t '$R6', t '$R1') i .R9"
-  IntCmp $R9 0 0 +2 0
+  System::Call "kernel32::lstrcmpiW(t '$R6', t '$R1') i .R7"
+  StrCpy $R9 0
+  IntCmp $R7 0 0 +2 +2
     StrCpy $R9 1
 
 _notepad_lnk_release:
@@ -381,6 +418,11 @@ _notepad_lnk_release:
 _notepad_lnk_done:
   System::Free $R2
   System::Call "ole32::CoUninitialize()"
+  ; Park the result above the register restores (popping first would
+  ; overwrite it with the caller's old $R9); the restores pop around
+  ; the parked value, leaving it for the caller's pop.
+  Push $R9
+  Exch 1
   Pop $R9
   Pop $R8
   Pop $R7
@@ -391,7 +433,7 @@ _notepad_lnk_done:
   Pop $R2
   Pop $R1
   Pop $R0
-  Push $R9 ; 1 when the shortcut targets the image
+  ; the parked result is on top for the caller's pop
 FunctionEnd
 !macroend
 !insertmacro NotepadShortcutTargetsFunc ""
