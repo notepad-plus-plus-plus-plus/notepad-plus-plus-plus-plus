@@ -115,7 +115,8 @@ diff "$WORK/corpus_textdetect.txt" "$WORK/corpus_upstream.txt" \
 
 echo "== CMake: install to a clean prefix, build external consumer =="
 rm -rf "$WORK/prefix" "$WORK/build-cmake" "$WORK/build-consumer"
-cmake -S . -B "$WORK/build-cmake" -DCMAKE_BUILD_TYPE=Release > /dev/null
+cmake -S . -B "$WORK/build-cmake" -DCMAKE_BUILD_TYPE=Release \
+    -DTEXTDETECT_CARGO_TARGET_DIR="$TARGET_DIR" > /dev/null
 cmake --build "$WORK/build-cmake" --parallel "$(nproc)" > /dev/null
 ctest --test-dir "$WORK/build-cmake" --output-on-failure
 cmake --install "$WORK/build-cmake" --prefix "$WORK/prefix" > /dev/null

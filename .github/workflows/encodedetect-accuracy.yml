@@ -38,10 +38,10 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
 
       - name: Build the uchardet oracle (pinned revision)
-        run: bash tools/build-oracle.sh
+        run: bash crates/encodedetect/tools/build-oracle.sh
 
       - name: Build the chardetng oracle (pinned version)
-        run: bash tools/build-chardetng-oracle.sh
+        run: bash crates/encodedetect/tools/build-chardetng-oracle.sh
 
       - name: Run the bake-off against the recorded baseline
         working-directory: crates/encodedetect

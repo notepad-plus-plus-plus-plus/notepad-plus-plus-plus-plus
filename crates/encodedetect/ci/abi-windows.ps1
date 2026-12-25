@@ -196,7 +196,7 @@ Assert-DiffIdentical 'corpus' $corT $corU
 # CMake install + external consumer
 # ----------------------------------------------------------------------
 Write-Host "== CMake: install to a clean prefix, build external consumer =="
-& cmake -S . -B "$Work\build-cmake" "-DCMAKE_BUILD_TYPE=Release" | Out-Null
+& cmake -S . -B "$Work\build-cmake" "-DCMAKE_BUILD_TYPE=Release" "-DTEXTDETECT_CARGO_TARGET_DIR=$TargetDir" | Out-Null
 if ($LASTEXITCODE) { throw 'cmake configure failed' }
 # Multi-config (VS) generators need --config; CMAKE_BUILD_TYPE is ignored.
 & cmake --build "$Work\build-cmake" --config Release --parallel 2 | Out-Null
