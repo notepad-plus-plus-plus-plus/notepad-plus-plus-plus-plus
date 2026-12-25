@@ -8,7 +8,13 @@ Language lexers, styling infrastructure, and a Lexilla-compatible C ABI —
 built for byte-exact behavioural parity with the classic lexer-library
 interface conventions.
 
-[![CI](https://github.com/notepadrust/Syntax/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/notepadrust/Syntax/actions/workflows/ci.yml)
+> This component lives inside the unified
+> [NotepadRust repository](https://github.com/notepadrust/notepadrust)
+> (source: [`crates/syntax`](https://github.com/notepadrust/notepadrust/tree/develop/crates/syntax));
+> the standalone Syntax repository is archived for historical reference
+> only.
+
+[![CI](https://github.com/notepadrust/notepadrust/actions/workflows/syntax.yml/badge.svg?branch=develop)](https://github.com/notepadrust/notepadrust/actions/workflows/syntax.yml)
 
 </div>
 

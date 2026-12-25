@@ -34,6 +34,25 @@ cargo test --workspace --all-targets
 cargo build --release -p notepad
 ```
 
+The workspace also contains the Edit, Syntax, and EncodeDetect engines
+(one repository, one workspace). The workspace-wide commands above build
+and test them together with the application; a bare `cargo build` keeps
+building just the application. To work on one component, address it by
+package name:
+
+```powershell
+cargo test -p notepadrust-edit
+cargo test -p notepadrust-syntax
+cargo test -p notepadrust-syntax --features extended
+cargo test -p encode-detect
+cargo test -p encode-detect-encoding-rs --no-default-features
+```
+
+Component-specific native pipelines run from their workflow files
+(`.github/workflows/syntax.yml`, `encodedetect-abi.yml`,
+`encodedetect-accuracy.yml`); the EncodeDetect scripts under
+`crates/encodedetect/ci/` honor `CARGO_TARGET_DIR`.
+
 The first build downloads Rust dependencies and may take longer than incremental builds. Keep `Cargo.lock` committed so local and CI builds resolve the same dependency graph.
 
 ## Windows 10 and Windows 11 CI

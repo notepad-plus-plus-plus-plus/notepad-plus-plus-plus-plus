@@ -185,7 +185,7 @@ fn show_version() {
     println!("Version {}", env!("CARGO_PKG_VERSION"));
     println!();
     println!("Detect the character encoding of files.");
-    println!("Bug Report: https://github.com/notepadrust/EncodeDetect/issues");
+    println!("Bug Report: https://github.com/notepadrust/notepadrust/issues");
     println!();
 }
 

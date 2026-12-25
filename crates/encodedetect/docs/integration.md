@@ -179,7 +179,8 @@ The crate is not published to crates.io; depend on the repository
 with a pinned revision:
 
 ```toml
-encode-detect = { git = "https://github.com/notepadrust/EncodeDetect", rev = "<reviewed commit>" }
+# Inside the NotepadRust workspace (how the application consumes it):
+encode-detect = { path = "../encodedetect/crates/encode-detect" }
 ```
 
 Standalone example project: [`examples/rust`](../examples/rust) —
@@ -198,7 +199,7 @@ encodings and delegates the actual byte-to-text conversion to
 ```toml
 # default workspace builds link no third-party code; the bridge is
 # pulled in only when you name it:
-encode-detect-encoding-rs = { git = "https://github.com/notepadrust/EncodeDetect", rev = "<commit>" }
+encode-detect-encoding-rs = { path = "../encodedetect/crates/encode-detect-encoding-rs" }
 ```
 
 ```rust
@@ -243,7 +244,7 @@ and Modern mode, every model), without the std-only conveniences
 
 ```toml
 [dependencies]
-encode-detect = { git = "https://github.com/notepadrust/EncodeDetect", rev = "<commit>", default-features = false }
+encode-detect = { path = "../encodedetect/crates/encode-detect", default-features = false }
 ```
 
 The `alloc` use is confined to the lazily boxed fixed-capacity

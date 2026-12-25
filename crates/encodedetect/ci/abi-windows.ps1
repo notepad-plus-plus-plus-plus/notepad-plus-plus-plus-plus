@@ -4,6 +4,9 @@
 # developer environment applies to all steps.
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
+# Honor CARGO_TARGET_DIR: in the unified NotepadRust workspace the
+# cargo target directory lives at the repository root, not here.
+$TargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path (Get-Location) 'target' }
 
 $Pin = if ($env:UCHARDET_PIN) { $env:UCHARDET_PIN } else { '06029ec3340cdf6bf9a6a537dafb3f39eda0560e' }
 $Work = Join-Path ([System.IO.Path]::GetTempPath()) ("textdetect-abi-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -40,17 +43,17 @@ function Assert-Exports($dll, $symbolsFile, $namePattern) {
 Write-Host "== Verify exported symbols =="
 # The primary DLL exports both symbol families plus the v2 surface;
 # the compat DLL only upstream's twelve.
-$tdCount = Assert-Exports 'target\release\textdetect.dll' 'crates\encode-detect-capi\symbols.txt' '(?:textdetect2?|uchardet)_\w+'
-$ucCount = Assert-Exports 'target\release\uchardet.dll' 'crates\uchardet-compat\symbols.txt' 'uchardet_\w+'
+$tdCount = Assert-Exports "$TargetDir\release\textdetect.dll" 'crates\encode-detect-capi\symbols.txt' '(?:textdetect2?|uchardet)_\w+'
+$ucCount = Assert-Exports "$TargetDir\release\uchardet.dll" 'crates\uchardet-compat\symbols.txt' 'uchardet_\w+'
 if ($tdCount -ne 31) { throw "textdetect.dll: expected 31 symbols (24 v1 + 7 v2), got $tdCount" }
 if ($ucCount -ne 12) { throw "uchardet.dll: expected 12 symbols, got $ucCount" }
 
 # Locate cargo's import libraries for the cdylibs.
 function Find-ImportLib($libname) {
     $imp = @("$libname.dll.lib", "lib$libname.dll.a", "$libname.lib") |
-        Where-Object { Test-Path (Join-Path 'target\release' $_) } |
-        ForEach-Object { Join-Path 'target\release' $_ } | Select-Object -First 1
-    if (-not $imp) { throw "$libname import library not found in target\release" }
+        Where-Object { Test-Path (Join-Path $TargetDir\release $_) } |
+        ForEach-Object { Join-Path "$TargetDir\release" $_ } | Select-Object -First 1
+    if (-not $imp) { throw "$libname import library not found in $TargetDir\release" }
     return $imp
 }
 $tdImport = Find-ImportLib 'textdetect'
@@ -58,8 +61,8 @@ $ucImport = Find-ImportLib 'uchardet'
 Write-Host "import libraries: $tdImport , $ucImport"
 
 # Our DLLs go next to every binary linked against them.
-Copy-Item target\release\textdetect.dll $TcBin
-Copy-Item target\release\uchardet.dll $UcBin
+Copy-Item $TargetDir\release\textdetect.dll $TcBin
+Copy-Item $TargetDir\release\uchardet.dll $UcBin
 
 # Object-file directories (cl does not create them itself).
 New-Item -ItemType Directory -Path "$Work\c1", "$Work\c2", "$Work\c3", "$Work\c4", "$Work\d1", "$Work\d2" -Force | Out-Null
@@ -71,7 +74,7 @@ Write-Host "== Primary C consumer (cl, textdetect_* API) =="
 & cl /nologo /O2 /W3 `
     /I include /I c-tests `
     c-tests\test_td.c c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$TcBin\test_td.exe" /Fo:"$Work\c1\" /link /LIBPATH:target\release (Split-Path $tdImport -Leaf)
+    /Fe:"$TcBin\test_td.exe" /Fo:"$Work\c1\" /link /LIBPATH:$TargetDir\release (Split-Path $tdImport -Leaf)
 if ($LASTEXITCODE) { throw 'primary C consumer build failed' }
 & "$TcBin\test_td.exe"
 if ($LASTEXITCODE) { throw 'primary C consumer tests failed' }
@@ -80,7 +83,7 @@ Write-Host "== Primary C++ consumer (cl /EHsc) =="
 & cl /nologo /O2 /W3 /EHsc `
     /I include /I c-tests `
     c-tests\test_td.cpp c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$TcBin\test_td_cpp.exe" /Fo:"$Work\c2\" /link /LIBPATH:target\release (Split-Path $tdImport -Leaf)
+    /Fe:"$TcBin\test_td_cpp.exe" /Fo:"$Work\c2\" /link /LIBPATH:$TargetDir\release (Split-Path $tdImport -Leaf)
 if ($LASTEXITCODE) { throw 'primary C++ consumer build failed' }
 & "$TcBin\test_td_cpp.exe"
 if ($LASTEXITCODE) { throw 'primary C++ consumer tests failed' }
@@ -94,7 +97,7 @@ Write-Host "== ABI v2 C consumer (cl, textdetect2_* API) =="
 & cl /nologo /O2 /W3 `
     /I include /I c-tests `
     c-tests\test_abi_v2.c c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$TcBin\test_abi_v2.exe" /Fo:"$Work\c5\" /link /LIBPATH:target\release (Split-Path $tdImport -Leaf)
+    /Fe:"$TcBin\test_abi_v2.exe" /Fo:"$Work\c5\" /link /LIBPATH:$TargetDir\release (Split-Path $tdImport -Leaf)
 if ($LASTEXITCODE) { throw 'ABI v2 C consumer build failed' }
 & "$TcBin\test_abi_v2.exe"
 if ($LASTEXITCODE) { throw 'ABI v2 C consumer tests failed' }
@@ -103,7 +106,7 @@ Write-Host "== ABI v2 C++ consumer (cl /EHsc) =="
 & cl /nologo /O2 /W3 /EHsc `
     /I include /I c-tests `
     c-tests\test_abi_v2.cpp c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$TcBin\test_abi_v2_cpp.exe" /Fo:"$Work\c6\" /link /LIBPATH:target\release (Split-Path $tdImport -Leaf)
+    /Fe:"$TcBin\test_abi_v2_cpp.exe" /Fo:"$Work\c6\" /link /LIBPATH:$TargetDir\release (Split-Path $tdImport -Leaf)
 if ($LASTEXITCODE) { throw 'ABI v2 C++ consumer build failed' }
 & "$TcBin\test_abi_v2_cpp.exe"
 if ($LASTEXITCODE) { throw 'ABI v2 C++ consumer tests failed' }
@@ -115,7 +118,7 @@ Write-Host "== Compat C consumer (cl, uchardet_* API) =="
 & cl /nologo /O2 /W3 /wd4996 `
     /I include /I c-tests `
     c-tests\test_abi.c c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$UcBin\test_abi.exe" /Fo:"$Work\c3\" /link /LIBPATH:target\release (Split-Path $ucImport -Leaf)
+    /Fe:"$UcBin\test_abi.exe" /Fo:"$Work\c3\" /link /LIBPATH:$TargetDir\release (Split-Path $ucImport -Leaf)
 if ($LASTEXITCODE) { throw 'compat C consumer build failed' }
 & "$UcBin\test_abi.exe"
 if ($LASTEXITCODE) { throw 'compat C consumer tests failed' }
@@ -124,7 +127,7 @@ Write-Host "== Compat C++ consumer (cl /EHsc) =="
 & cl /nologo /O2 /W3 /EHsc /wd4996 `
     /I include /I c-tests `
     c-tests\test_abi.cpp c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$UcBin\test_abi_cpp.exe" /Fo:"$Work\c4\" /link /LIBPATH:target\release (Split-Path $ucImport -Leaf)
+    /Fe:"$UcBin\test_abi_cpp.exe" /Fo:"$Work\c4\" /link /LIBPATH:$TargetDir\release (Split-Path $ucImport -Leaf)
 if ($LASTEXITCODE) { throw 'compat C++ consumer build failed' }
 & "$UcBin\test_abi_cpp.exe"
 if ($LASTEXITCODE) { throw 'compat C++ consumer tests failed' }
@@ -153,7 +156,7 @@ Copy-Item (Join-Path $oracleLib 'uchardet.dll') $UpBin
 Write-Host "== Differential: build both drivers =="
 & cl /nologo /O2 /w /I include /I c-tests `
     c-tests\differential_abi.c c-tests\samples.c c-tests\samples_table.c `
-    /Fe:"$UcBin\diff_textdetect.exe" /Fo:"$Work\d1\" /link /LIBPATH:target\release (Split-Path $ucImport -Leaf)
+    /Fe:"$UcBin\diff_textdetect.exe" /Fo:"$Work\d1\" /link /LIBPATH:$TargetDir\release (Split-Path $ucImport -Leaf)
 if ($LASTEXITCODE) { throw 'differential (textdetect) build failed' }
 & cl /nologo /O2 /w /I "$Work\uchardet\src" /I c-tests `
     c-tests\differential_abi.c c-tests\samples.c c-tests\samples_table.c `

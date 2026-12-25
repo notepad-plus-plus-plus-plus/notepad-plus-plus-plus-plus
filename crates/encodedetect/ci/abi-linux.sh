@@ -4,6 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Honor CARGO_TARGET_DIR: in the unified NotepadRust workspace the
+# cargo target directory lives at the repository root, not here.
+TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+
 PIN="${UCHARDET_PIN:-06029ec3340cdf6bf9a6a537dafb3f39eda0560e}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -17,57 +21,57 @@ trap 'rm -rf "$WORK"' EXIT
 # guard skips when the cdylib itself is missing so the failure
 # surfaces at the link step with its clear "cannot find -ltextdetect"
 # (build the release libraries first — the abi.yml workflow does).
-if [ -e target/release/libtextdetect.so ]; then
-    ln -sfn libtextdetect.so target/release/libtextdetect.so.0
+if [ -e "$TARGET_DIR/release/libtextdetect.so" ]; then
+    ln -sfn libtextdetect.so "$TARGET_DIR/release/libtextdetect.so.0"
 fi
-if [ -e target/release/libuchardet.so ]; then
-    ln -sfn libuchardet.so target/release/libuchardet.so.0
+if [ -e "$TARGET_DIR/release/libuchardet.so" ]; then
+    ln -sfn libuchardet.so "$TARGET_DIR/release/libuchardet.so.0"
 fi
 
 echo "== Primary C consumer (gcc, textdetect_* API) =="
 gcc -O2 -Wall -Wextra \
     -I include -I c-tests \
     c-tests/test_td.c c-tests/samples.c c-tests/samples_table.c \
-    -o "$WORK/test_td" -L target/release -ltextdetect \
-    -Wl,-rpath,"$PWD/target/release"
+    -o "$WORK/test_td" -L "$TARGET_DIR/release" -ltextdetect \
+    -Wl,-rpath,"$TARGET_DIR/release"
 "$WORK/test_td"
 
 echo "== Primary C++ consumer (g++, textdetect_* API) =="
 g++ -O2 -Wall -Wextra \
     -I include -I c-tests \
     c-tests/test_td.cpp c-tests/samples.c c-tests/samples_table.c \
-    -o "$WORK/test_td_cpp" -L target/release -ltextdetect \
-    -Wl,-rpath,"$PWD/target/release"
+    -o "$WORK/test_td_cpp" -L "$TARGET_DIR/release" -ltextdetect \
+    -Wl,-rpath,"$TARGET_DIR/release"
 "$WORK/test_td_cpp"
 
 echo "== ABI v2 C consumer (gcc, textdetect2_* API) =="
 gcc -O2 -Wall -Wextra \
     -I include -I c-tests \
     c-tests/test_abi_v2.c c-tests/samples.c c-tests/samples_table.c \
-    -o "$WORK/test_abi_v2" -L target/release -ltextdetect \
-    -Wl,-rpath,"$PWD/target/release"
+    -o "$WORK/test_abi_v2" -L "$TARGET_DIR/release" -ltextdetect \
+    -Wl,-rpath,"$TARGET_DIR/release"
 "$WORK/test_abi_v2"
 
 echo "== ABI v2 C++ consumer (g++, textdetect2_* API) =="
 g++ -O2 -Wall -Wextra \
     -I include -I c-tests \
     c-tests/test_abi_v2.cpp c-tests/samples.c c-tests/samples_table.c \
-    -o "$WORK/test_abi_v2_cpp" -L target/release -ltextdetect \
-    -Wl,-rpath,"$PWD/target/release"
+    -o "$WORK/test_abi_v2_cpp" -L "$TARGET_DIR/release" -ltextdetect \
+    -Wl,-rpath,"$TARGET_DIR/release"
 "$WORK/test_abi_v2_cpp"
 
 echo "== Compat C consumer (gcc, uchardet_* API) =="
 gcc -O2 -Wall -Wextra -Wno-deprecated-declarations \
     -I include -I c-tests \
     c-tests/test_abi.c c-tests/samples.c c-tests/samples_table.c \
-    -o "$WORK/test_abi" -L target/release -luchardet -Wl,-rpath,"$PWD/target/release"
+    -o "$WORK/test_abi" -L "$TARGET_DIR/release" -luchardet -Wl,-rpath,"$TARGET_DIR/release"
 "$WORK/test_abi"
 
 echo "== Compat C++ consumer (g++, uchardet_* API) =="
 g++ -O2 -Wall -Wextra -Wno-deprecated-declarations \
     -I include -I c-tests \
     c-tests/test_abi.cpp c-tests/samples.c c-tests/samples_table.c \
-    -o "$WORK/test_abi_cpp" -L target/release -luchardet -Wl,-rpath,"$PWD/target/release"
+    -o "$WORK/test_abi_cpp" -L "$TARGET_DIR/release" -luchardet -Wl,-rpath,"$TARGET_DIR/release"
 "$WORK/test_abi_cpp"
 
 echo "== Build upstream uchardet oracle at $PIN =="
@@ -83,8 +87,8 @@ echo "oracle: $ORACLE_LIB/libuchardet.so.0.0.8"
 echo "== Differential driver: build against both libraries =="
 gcc -O2 -w -I include -I c-tests \
     c-tests/differential_abi.c c-tests/samples.c c-tests/samples_table.c \
-    -o "$WORK/diff_textdetect" -L target/release -luchardet \
-    -Wl,-rpath,"$PWD/target/release"
+    -o "$WORK/diff_textdetect" -L "$TARGET_DIR/release" -luchardet \
+    -Wl,-rpath,"$TARGET_DIR/release"
 gcc -O2 -w -I "$WORK/uchardet/src" -I c-tests \
     c-tests/differential_abi.c c-tests/samples.c c-tests/samples_table.c \
     -o "$WORK/diff_upstream" -L "$ORACLE_LIB" -luchardet \

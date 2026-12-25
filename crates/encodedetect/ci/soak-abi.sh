@@ -9,6 +9,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Honor CARGO_TARGET_DIR: in the unified NotepadRust workspace the
+# cargo target directory lives at the repository root, not here.
+TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+
 CYCLES="${SOAK_CYCLES:-200000}"
 SEED="${SOAK_SEED:-0x20261225}"
 WORK="$(mktemp -d)"
@@ -21,15 +25,15 @@ cargo build --release -p encode-detect-capi
 
 # Expose the soname next to the cdylib (same idempotent guard as
 # ci/abi-linux.sh) so rpath-linked soak binaries resolve OUR library.
-if [ -e target/release/libtextdetect.so ]; then
-    ln -sfn libtextdetect.so target/release/libtextdetect.so.0
+if [ -e "$TARGET_DIR/release/libtextdetect.so" ]; then
+    ln -sfn libtextdetect.so "$TARGET_DIR/release/libtextdetect.so.0"
 fi
 
 gcc -O2 -Wall -Wextra \
     -I include -I c-tests \
     c-tests/soak.c c-tests/samples.c c-tests/samples_table.c \
-    -o "$WORK/soak" -L target/release -ltextdetect \
-    -Wl,-rpath,"$PWD/target/release"
+    -o "$WORK/soak" -L "$TARGET_DIR/release" -ltextdetect \
+    -Wl,-rpath,"$TARGET_DIR/release"
 
 "$WORK/soak" "$CYCLES" "$SEED"
 echo "ABI SOAK PASSED"

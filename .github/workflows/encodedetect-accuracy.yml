@@ -1,17 +1,28 @@
-name: accuracy
+name: EncodeDetect accuracy
+
+# The accuracy bake-off gate (kept from the standalone EncodeDetect
+# repository): measures detection accuracy against the pinned uchardet
+# and chardetng oracles and gates the result against the committed
+# baseline.
 
 on:
   push:
     branches: [develop, main]
+    paths:
+      - 'crates/encodedetect/**'
+      - '.github/workflows/encodedetect-accuracy.yml'
   pull_request:
     branches: [develop]
+    paths:
+      - 'crates/encodedetect/**'
+      - '.github/workflows/encodedetect-accuracy.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: accuracy-${{ github.ref }}
+  group: encodedetect-accuracy-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -21,10 +32,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install the Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
 
       - name: Build the uchardet oracle (pinned revision)
         run: bash tools/build-oracle.sh
@@ -33,6 +44,7 @@ jobs:
         run: bash tools/build-chardetng-oracle.sh
 
       - name: Run the bake-off against the recorded baseline
+        working-directory: crates/encodedetect
         run: >
           python3 tools/detect-bench/bench.py
           --check tools/detect-bench/baseline-v1.json

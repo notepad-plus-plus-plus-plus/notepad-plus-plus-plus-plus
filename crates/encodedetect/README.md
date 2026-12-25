@@ -4,8 +4,14 @@
 
 **Character encoding detection for byte streams — written in Rust.**
 
-[![CI](https://github.com/notepadrust/EncodeDetect/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/notepadrust/EncodeDetect/actions/workflows/ci.yml)
-[![Native ABI](https://github.com/notepadrust/EncodeDetect/actions/workflows/abi.yml/badge.svg?branch=develop)](https://github.com/notepadrust/EncodeDetect/actions/workflows/abi.yml)
+> This component lives inside the unified
+> [NotepadRust repository](https://github.com/notepadrust/notepadrust)
+> (source: [`crates/encodedetect`](https://github.com/notepadrust/notepadrust/tree/develop/crates/encodedetect));
+> the standalone EncodeDetect repository is archived for historical
+> reference only.
+
+[![CI](https://github.com/notepadrust/notepadrust/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/notepadrust/notepadrust/actions/workflows/ci.yml)
+[![Native ABI](https://github.com/notepadrust/notepadrust/actions/workflows/encodedetect-abi.yml/badge.svg?branch=develop)](https://github.com/notepadrust/notepadrust/actions/workflows/encodedetect-abi.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT_OR_Apache--2.0-blue.svg)](#license)
 
 </div>
@@ -117,11 +123,14 @@ and the same bytes fed the same way always produce the same answer.
 
 ```toml
 [dependencies]
-encode-detect = { git = "https://github.com/notepadrust/EncodeDetect", rev = "<reviewed commit>" }
+# Inside the NotepadRust workspace (how the application consumes it):
+encode-detect = { path = "../encodedetect/crates/encode-detect" }
 ```
 
-The crate is consumed as a Git dependency; pin a reviewed revision for
-reproducible builds (the application project does the same).
+Inside the unified workspace the crate resolves as a local path
+dependency. External consumers may vendor the component directory or
+publish/download a crates.io release when one becomes available; the
+old Git-dependency workflow is retired.
 
 ```rust
 use encode_detect::{Encoding, detect_encoding, Detector};
@@ -190,7 +199,7 @@ Applications that already use uchardet can keep their code unchanged:
 `libtextdetect` also exports the twelve `uchardet_*` symbols, and the
 repository ships a drop-in `libuchardet` with the compatibility
 header. See the
-[wiki](https://github.com/notepadrust/EncodeDetect/wiki)
+[repository documentation](https://github.com/notepadrust/notepadrust)
 for details.
 
 ## Installation and building
@@ -220,7 +229,7 @@ bash ci/soak-abi.sh          # 200k-cycle ABI soak
 
 ## Documentation
 
-- [Wiki](https://github.com/notepadrust/EncodeDetect/wiki) —
+- [NotepadRust repository](https://github.com/notepadrust/notepadrust) —
   getting started, API references, how detection works, integration.
 - `cargo doc --open` for the Rust API.
 - [docs/integration.md](docs/integration.md) — CMake, pkg-config,
@@ -255,5 +264,5 @@ bash ci/abi-linux.sh
 bash ci/soak-abi.sh
 ```
 
-See the [Contributing page](https://github.com/notepadrust/EncodeDetect/wiki/Contributing)
-of the wiki for details.
+See the [contributing notes](https://github.com/notepadrust/notepadrust#contributing)
+of the NotepadRust repository for details.

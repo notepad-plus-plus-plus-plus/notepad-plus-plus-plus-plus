@@ -5,10 +5,16 @@
 **An independent, embeddable Rust text-editing engine.**
 
 The editing engine used by [Notepad](https://github.com/notepadrust/notepadrust),
-designed to work with [Syntax](https://github.com/notepadrust/Syntax), the
+designed to work with [Syntax](https://github.com/notepadrust/notepadrust/tree/develop/crates/syntax), the
 first-party lexical analysis engine.
 
-[![CI](https://github.com/notepadrust/Edit/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/notepadrust/Edit/actions/workflows/ci.yml)
+> This component lives inside the unified
+> [NotepadRust repository](https://github.com/notepadrust/notepadrust)
+> (source: [`crates/edit`](https://github.com/notepadrust/notepadrust/tree/develop/crates/edit));
+> the standalone Edit repository is archived for historical reference
+> only.
+
+[![CI](https://github.com/notepadrust/notepadrust/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/notepadrust/notepadrust/actions/workflows/ci.yml)
 
 </div>
 

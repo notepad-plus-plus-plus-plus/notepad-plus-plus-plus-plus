@@ -27,3 +27,6 @@ cov.profdata
 cov.lcov
 coverage-*.profraw
 *.profraw
+
+# The fuzz satellite crate builds into its own target directory.
+tools/fuzz/target/

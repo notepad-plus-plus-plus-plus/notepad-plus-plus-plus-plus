@@ -63,8 +63,13 @@ set(TEXTDETECT_CARGO_TARGET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/target"
     CACHE PATH "Cargo target directory (must match CARGO_TARGET_DIR if you set that env var)")
 
 # One cargo invocation builds both cdylibs and both staticlibs.
+# CARGO_TARGET_DIR is pinned to TEXTDETECT_CARGO_TARGET_DIR so the build
+# lands where the BYPRODUCTS and install steps expect it: inside the
+# unified NotepadRust workspace cargo would otherwise walk up to the
+# repository-root target directory.
 add_custom_target(textdetect_native
-    COMMAND ${CARGO_EXECUTABLE} build --release
+    COMMAND ${CMAKE_COMMAND} -E env CARGO_TARGET_DIR=${TEXTDETECT_CARGO_TARGET_DIR}
+        ${CARGO_EXECUTABLE} build --release
         -p encode-detect-capi -p uchardet-compat
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMENT "Building EncodeDetect native libraries (cargo, release)"

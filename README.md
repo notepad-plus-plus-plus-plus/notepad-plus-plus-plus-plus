@@ -222,6 +222,36 @@ This roadmap tracks everything mature desktop editors offer, as an honest invent
 
 See [BUILD.md](BUILD.md) for the required Windows toolchain and build commands. The application is written in Rust and uses GPUI Kit for its native interface and editor foundation.
 
+## Components
+
+Notepad is one Cargo workspace built from four cooperating projects. The
+application consumes the three engines as workspace-local path
+dependencies — no separate repository is required to build anything.
+
+| Component | Workspace path | Crate | Responsibility |
+| --- | --- | --- | --- |
+| Notepad application | [`crates/app`](crates/app) | `notepad` | GPUI interface, windows, tabs, menus, configuration, integration of the engines |
+| Core services | [`crates/core`](crates/core) | `npp-core` | Document model, encoding pipeline, lexing bridge, text tools |
+| **Edit** | [`crates/edit`](crates/edit) | `notepadrust-edit` | Independent embeddable text-editing engine: document model, undo, selections, markers, folding, search, message interface |
+| **Syntax** | [`crates/syntax`](crates/syntax) | `notepadrust-syntax` (+ `-cabi`, `-wasm`) | Lexer/syntax-highlighting engine with a Lexilla-compatible C ABI; integrates with Edit through the `edit` feature |
+| **EncodeDetect** | [`crates/encodedetect`](crates/encodedetect) | `encode-detect` (+ `-ffi`, `-capi`, `uchardet-compat`, `-encoding-rs`) | Character-encoding detection library with native C libraries and an optional encoding_rs bridge |
+
+The components remain independently usable (each keeps its own README,
+CHANGELOG, and tests); the application plus supporting crates live under
+`crates/` alongside them. The former standalone repositories
+(`notepadrust/Edit`, `notepadrust/Syntax`, `notepadrust/EncodeDetect`)
+are archived and retained for historical reference only; all development
+happens here.
+
+Work on a single component from the repository root:
+
+```powershell
+cargo test -p notepadrust-edit
+cargo test -p notepadrust-syntax --features extended
+cargo test -p encode-detect
+cargo clippy -p npp-core --all-targets -- -D warnings
+```
+
 ## Contributing
 
 Development takes place on `develop`. Pull requests should target `develop`; `main` is reserved for stable releases and is updated by the project maintainer. Read [AGENTS.md](AGENTS.md) before making changes.

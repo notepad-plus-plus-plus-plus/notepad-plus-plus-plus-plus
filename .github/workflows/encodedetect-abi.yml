@@ -1,6 +1,7 @@
-name: Native ABI
+name: EncodeDetect native ABI
 
-# Native-library pipeline for both C libraries:
+# Native-library pipeline for both C libraries (kept from the standalone
+# EncodeDetect repository; paths adjusted to crates/encodedetect):
 #   - build the cdylibs/staticlibs (release): libtextdetect (primary)
 #     and libuchardet (uchardet-compatible drop-in)
 #   - verify the exported symbol sets (24 v1 + 7 v2 + 12 compat
@@ -11,32 +12,40 @@ name: Native ABI
 #   - build upstream uchardet at the pinned revision and run the
 #     byte-exact ABI-level differential (synthetic + samples + corpus,
 #     all chunk schedules, weighting and lifecycle scenarios)
-#   - run the 200k-cycle ABI soak (c-tests/soak.c via ci/soak-abi.sh):
-#     v1 handles, v2 one-shot and id tables, weighting and the sample
-#     table, deterministic seed, contract assertions throughout
+#   - run the 200k-cycle ABI soak (c-tests/soak.c via ci/soak-abi.sh)
 #   - install via CMake into a clean prefix and compile an external
 #     consumer against the installed package
 #   - package the release artifact
 #
-# The existing ci.yml (fmt/clippy/tests/release on Linux+Windows) is
-# unaffected; this workflow adds the native surface on top.
+# The workspace-wide Rust tests run in ci.yml; the ci/* scripts honor
+# CARGO_TARGET_DIR so they find the artifacts cargo places in the
+# workspace-root target directory.
 
 on:
   push:
     branches: [develop, main]
+    paths:
+      - 'crates/encodedetect/**'
+      - '.github/workflows/encodedetect-abi.yml'
   pull_request:
     branches: [develop]
+    paths:
+      - 'crates/encodedetect/**'
+      - '.github/workflows/encodedetect-abi.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: abi-${{ github.ref }}
+  group: encodedetect-abi-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   UCHARDET_PIN: 06029ec3340cdf6bf9a6a537dafb3f39eda0560e
+  # The ci/* scripts read this (cargo's own variable) to locate the
+  # release artifacts inside the unified workspace's root target dir.
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
 
 jobs:
   abi:
@@ -49,16 +58,13 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Show toolchain
         run: |
           rustc --version
           cargo --version
           cmake --version
-
-      - name: Rust workspace tests (engine + FFI + native wrappers)
-        run: cargo test --workspace --all-targets
 
       - name: Build the native libraries (release)
         run: cargo build --release -p encode-detect-capi -p uchardet-compat
@@ -71,7 +77,7 @@ jobs:
         run: |
           # Primary library: textdetect_* (12) + uchardet_* compat (12).
           nm -D --defined-only target/release/libtextdetect.so | awk '{print $NF}' | sort > /tmp/td_exported.txt
-          grep -v '^#' crates/encode-detect-capi/symbols.txt | sed '/^$/d' | sort > /tmp/td_expected.txt
+          grep -v '^#' crates/encodedetect/crates/encode-detect-capi/symbols.txt | sed '/^$/d' | sort > /tmp/td_expected.txt
           echo "libtextdetect.so exports:"
           cat /tmp/td_exported.txt
           diff /tmp/td_expected.txt /tmp/td_exported.txt
@@ -80,7 +86,7 @@ jobs:
             && echo "SONAME OK: libtextdetect.so.0"
           # Compatibility library: exactly upstream's twelve symbols.
           nm -D --defined-only target/release/libuchardet.so | awk '{print $NF}' | sort > /tmp/uc_exported.txt
-          grep -v '^#' crates/uchardet-compat/symbols.txt | sed '/^$/d' | sort > /tmp/uc_expected.txt
+          grep -v '^#' crates/encodedetect/crates/uchardet-compat/symbols.txt | sed '/^$/d' | sort > /tmp/uc_expected.txt
           echo "libuchardet.so exports:"
           cat /tmp/uc_exported.txt
           diff /tmp/uc_expected.txt /tmp/uc_exported.txt
@@ -94,12 +100,12 @@ jobs:
       - name: C/C++ consumers, oracle differential, CMake install (Linux)
         if: runner.os == 'Linux'
         shell: bash
-        run: bash ci/abi-linux.sh
+        run: bash crates/encodedetect/ci/abi-linux.sh
 
       - name: ABI soak - 200k-cycle stress (Linux)
         if: runner.os == 'Linux'
         shell: bash
-        run: bash ci/soak-abi.sh
+        run: bash crates/encodedetect/ci/soak-abi.sh
 
       # ----------------------------------------------------------------
       # Windows: same pipeline with MSVC
@@ -107,7 +113,7 @@ jobs:
       - name: C/C++ consumers, oracle differential, CMake install (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: pwsh ci/abi-windows.ps1
+        run: pwsh crates/encodedetect/ci/abi-windows.ps1
 
       # ----------------------------------------------------------------
       # Release packaging
@@ -115,16 +121,16 @@ jobs:
       - name: Package release artifact
         shell: bash
         run: |
-          cmake -S . -B build-package -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake -S crates/encodedetect -B build-package -DCMAKE_BUILD_TYPE=Release > /dev/null
           cmake --build build-package --target textdetect_native > /dev/null
           cmake --install build-package --prefix staging/textdetect > /dev/null
           mkdir -p staging
-          cp README.md staging/textdetect/README.md
+          cp crates/encodedetect/README.md staging/textdetect/README.md
           echo "packaged $(find staging -type f -o -type l | wc -l) files"
 
       - name: Upload release artifact
         if: github.event_name == 'push'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: textdetect-native-${{ matrix.os }}
           path: staging/
