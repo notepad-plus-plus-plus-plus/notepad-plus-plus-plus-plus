@@ -44,13 +44,13 @@
 !define NotepadCompareVersions "!insertmacro NotepadCompareVersionsMacro"
 
 Function NotepadCompareVersions
-  ; Entry stack (top to bottom): left, right. The leading bare Exch
-  ; makes $R0 take the deeper argument, so left lands in $R0 and
-  ; right in $R1, matching the extraction and the labels below.
+  ; Entry stack (top to bottom): right, left. Exch $R1 takes right,
+  ; the bare Exch brings left up, Exch $R0 takes it; the saves left
+  ; behind are ordered [R0-old, R1-old], so the exit can park the
+  ; result through the final Exch while restoring.
+  Exch $R1 ; R1 = right
   Exch
   Exch $R0 ; R0 = left
-  Exch
-  Exch $R1 ; R1 = right
   Push $R2 ; left numeric part
   Push $R3 ; right numeric part
   Push $R4 ; left suffix
@@ -123,12 +123,11 @@ _notepad_version_equal:
   StrCpy $R9 "0"
 
 _notepad_version_done:
-  ; Park the result above the register restores: popping the saved
-  ; values first would overwrite it with the caller's old $R9, so it
-  ; is sunk one slot below the top and the restores pop around it,
-  ; leaving the result for the caller's pop.
-  Push $R9
-  Exch 1
+  ; The result rides $R0: after the saves' pops, the entry's leftovers
+  ; are [R0-old, R1-old] with R0-old on top; $R1 restores from its
+  ; leftover first, and the final Exch parks the result on the stack
+  ; while restoring $R0, leaving the result for the caller's pop.
+  StrCpy $R0 $R9
   Pop $R9
   Pop $R8
   Pop $R7
@@ -138,7 +137,7 @@ _notepad_version_done:
   Pop $R3
   Pop $R2
   Pop $R1
-  Pop $R0
+  Exch $R0
 FunctionEnd
 
 ; ---------------------------------------------------------------------------
@@ -226,15 +225,14 @@ _notepad_rm_done:
   ; over-long list reports what it needed, not what it returned).
   IntCmp $R6 0 0 +2 0
   StrCpy $R6 $R5
-  StrCpy $R8 $R6
+  ; The count rides $R0 home: its save (from the entry Exch) is the
+  ; only one left once the pops are done, so the final Exch parks the
+  ; count on the stack while restoring $R0, and the caller's pop
+  ; takes the count.
+  StrCpy $R0 $R6
   System::Free $R2
   System::Free $R3
   System::Free $R4
-  ; Park the count above the register restores (popping first would
-  ; overwrite it with the caller's old $R8); the restores pop around
-  ; the parked value, leaving it for the caller's pop.
-  Push $R8
-  Exch 1
   Pop $R8
   Pop $R7
   Pop $R6
@@ -243,8 +241,7 @@ _notepad_rm_done:
   Pop $R3
   Pop $R2
   Pop $R1
-  Pop $R0
-  ; the parked count is on top for the caller's pop
+  Exch $R0
 FunctionEnd
 !macroend
 !insertmacro NotepadAppRunningFunc ""
@@ -350,14 +347,17 @@ FunctionEnd
 ; ---------------------------------------------------------------------------
 
 !macro NotepadShortcutTargetsMacro LNK IMAGE OUT
-  Push "${LNK}"
+  ; IMAGE first so the lnk path sits on top: the function's entry
+  ; takes the lnk into $R0 and the image into $R1, and the target
+  ; comparison in the body runs against the image.
   Push "${IMAGE}"
+  Push "${LNK}"
   Call NotepadShortcutTargets
   Pop ${OUT}
 !macroend
 !macro NotepadUnShortcutTargetsMacro LNK IMAGE OUT
-  Push "${LNK}"
   Push "${IMAGE}"
+  Push "${LNK}"
   Call un.NotepadShortcutTargets
   Pop ${OUT}
 !macroend
@@ -366,10 +366,14 @@ FunctionEnd
 
 !macro NotepadShortcutTargetsFunc PREFIX
 Function ${PREFIX}NotepadShortcutTargets
-  ; Entry stack (top to bottom): lnk path, image path.
-  Exch $R0 ; R0 = lnk path
+  ; Entry stack (top to bottom): lnk path, image path. Exch $R1 takes
+  ; the lnk, the bare Exch brings the image up, Exch $R0 takes it;
+  ; the saves left behind are ordered [R0-old, R1-old] with R0-old on
+  ; top, so the exit's final Exch can park the result while
+  ; restoring.
+  Exch $R1 ; R1 = lnk path
   Exch
-  Exch $R1 ; R1 = image path
+  Exch $R0 ; R0 = image path
   Push $R2 ; shell link object
   Push $R3 ; vtable pointer
   Push $R4 ; GetPath slot address
@@ -405,7 +409,7 @@ Function ${PREFIX}NotepadShortcutTargets
 
 _notepad_lnk_read:
   System::Call "*$R5(&t512 .R6)"
-  System::Call "kernel32::lstrcmpiW(t '$R6', t '$R1') i .R7"
+  System::Call "kernel32::lstrcmpiW(t '$R6', t '$R0') i .R7"
   StrCpy $R9 0
   IntCmp $R7 0 0 +2 +2
     StrCpy $R9 1
@@ -420,11 +424,12 @@ _notepad_lnk_release:
 _notepad_lnk_done:
   System::Free $R2
   System::Call "ole32::CoUninitialize()"
-  ; Park the result above the register restores (popping first would
-  ; overwrite it with the caller's old $R9); the restores pop around
-  ; the parked value, leaving it for the caller's pop.
-  Push $R9
-  Exch 1
+  ; The result rides $R0: after the saves' pops, the entry's
+  ; leftovers are [R0-old, R1-old] with R0-old on top; $R1 restores
+  ; from its leftover first, and the final Exch parks the result on
+  ; the stack while restoring $R0, leaving the result for the
+  ; caller's pop.
+  StrCpy $R0 $R9
   Pop $R9
   Pop $R8
   Pop $R7
@@ -434,8 +439,7 @@ _notepad_lnk_done:
   Pop $R3
   Pop $R2
   Pop $R1
-  Pop $R0
-  ; the parked result is on top for the caller's pop
+  Exch $R0
 FunctionEnd
 !macroend
 !insertmacro NotepadShortcutTargetsFunc ""

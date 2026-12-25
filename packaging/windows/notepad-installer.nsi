@@ -15,6 +15,7 @@
 ;   HOMEPAGE           the project URL
 
 Unicode true
+Target amd64-unicode
 ManifestDPIAware true
 ManifestDPIAwareness PerMonitorV2
 RequestExecutionLevel admin
