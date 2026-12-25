@@ -1,16 +1,15 @@
 [package]
 name = "uchardet-compat"
-description = "Drop-in uchardet-compatible native library (libuchardet.so.0 / uchardet.dll) exporting exactly upstream uchardet's twelve public symbols, powered by the EncodeDetect engine"
-version = "1.0.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
-authors = ["notepadrust contributors"]
-repository = "https://github.com/notepadrust/notepadrust"
+description = "The uchardet-compatible native library (libuchardet.so.0 / uchardet.dll) of NotepadRust's encoding engine: exactly upstream uchardet's twelve public symbols over the same detection core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 readme = "../../README.md"
-keywords = ["uchardet", "encoding", "ffi", "cdylib", "charsets"]
-categories = ["text-processing", "external-ffi-bindings"]
 # Thin `#[no_mangle]` wrapper layer: all logic lives in
-# `textdetect-ffi` (and ultimately in the safe `textdetect` engine).
+# `encode-detect-ffi` (and ultimately in the safe `encode-detect` engine).
 
 [lib]
 # Not part of `cargo doc`: the lib name collides with the engine
@@ -31,5 +30,5 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 
 [dependencies]
-encode-detect = { path = "../encode-detect", version = "1.0.0" }
-encode-detect-ffi = { path = "../encode-detect-ffi", version = "1.0.0" }
+encode-detect = { path = "../encode-detect" }
+encode-detect-ffi = { path = "../encode-detect-ffi" }

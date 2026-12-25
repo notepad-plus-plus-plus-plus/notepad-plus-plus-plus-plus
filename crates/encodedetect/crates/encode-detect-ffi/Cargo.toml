@@ -1,14 +1,13 @@
 [package]
 name = "encode-detect-ffi"
-description = "Shared C-ABI implementation layer of EncodeDetect (handle management, string interning, panic containment); wrapped by the encode-detect-capi and uchardet-compat cdylib crates"
-version = "1.0.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
-authors = ["notepadrust contributors"]
-repository = "https://github.com/notepadrust/notepadrust"
+description = "The audited unsafe C-ABI layer of NotepadRust's encoding engine (handle management, string interning, panic containment); wrapped by the encode-detect-capi and uchardet-compat cdylib crates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 readme = "../../README.md"
-keywords = ["ffi", "encoding", "charsets", "encodedetect", "uchardet"]
-categories = ["text-processing", "external-ffi-bindings"]
 # This crate intentionally contains the only `unsafe` code in the
 # workspace (besides the thin cdylib wrapper crates): the audited C ABI
 # boundary. The detection engine (`encode-detect`) keeps
@@ -31,4 +30,4 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 
 [dependencies]
-encode-detect = { path = "../encode-detect", version = "1.0.0" }
+encode-detect = { path = "../encode-detect" }

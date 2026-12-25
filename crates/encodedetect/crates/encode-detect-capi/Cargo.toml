@@ -1,14 +1,13 @@
 [package]
 name = "encode-detect-capi"
-description = "Primary native C library of EncodeDetect (libtextdetect.so / textdetect.dll): the textdetect_* C API plus the uchardet_* compatibility symbols over the same engine"
-version = "1.0.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
-authors = ["notepadrust contributors"]
-repository = "https://github.com/notepadrust/notepadrust"
+description = "The native C library of NotepadRust's encoding engine (libtextdetect.so / textdetect.dll): the textdetect_* C API over the same detection core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 readme = "../../README.md"
-keywords = ["ffi", "encoding", "charsets", "encodedetect", "cdylib"]
-categories = ["text-processing", "external-ffi-bindings"]
 # Thin `#[no_mangle]` wrapper layer: all logic lives in `encode-detect-ffi`
 # (and ultimately in the safe `encode-detect` engine). This crate and the
 # FFI layer are the only places in the workspace with `unsafe` code.
@@ -33,5 +32,5 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 
 [dependencies]
-encode-detect = { path = "../encode-detect", version = "1.0.0" }
-encode-detect-ffi = { path = "../encode-detect-ffi", version = "1.0.0" }
+encode-detect = { path = "../encode-detect" }
+encode-detect-ffi = { path = "../encode-detect-ffi" }

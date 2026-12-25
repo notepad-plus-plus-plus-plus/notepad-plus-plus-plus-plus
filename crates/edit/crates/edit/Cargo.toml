@@ -1,12 +1,12 @@
 [package]
 name = "notepadrust-edit"
-version = "0.2.0"
-edition = "2024"
-authors = ["notepadrust contributors"]
-repository = "https://github.com/notepadrust/notepadrust"
-rust-version = "1.85"
-description = "Edit: an independent, embeddable Rust text-editing engine (document model, undo, selections, markers, folding, styling, search, message interface)"
-license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+description = "The text-editing engine of the NotepadRust application: document model, undo, selections, markers, folding, styling, search, and the Scintilla-shaped message interface the editor and plugin bridge drive"
 publish = false
 
 [dependencies]

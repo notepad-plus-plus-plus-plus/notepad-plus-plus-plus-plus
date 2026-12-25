@@ -8,32 +8,36 @@ members = [
     "crates/search",
     "crates/settings",
     "crates/updater",
-    # Edit component (imported from notepadrust/Edit).
+    # The editing engine subsystem.
     "crates/edit/crates/edit",
-    # Syntax component (imported from notepadrust/Syntax).
+    # The lexical-analysis engine subsystem and its compatibility targets.
     "crates/syntax/crates/syntax",
     "crates/syntax/crates/syntax-cabi",
     "crates/syntax/crates/syntax-wasm",
     "crates/syntax/examples/rust-host",
-    # EncodeDetect component (imported from notepadrust/EncodeDetect).
+    # The encoding-detection engine subsystem and its compatibility targets.
     "crates/encodedetect/crates/encode-detect",
     "crates/encodedetect/crates/encode-detect-ffi",
     "crates/encodedetect/crates/encode-detect-capi",
     "crates/encodedetect/crates/uchardet-compat",
     "crates/encodedetect/crates/encode-detect-encoding-rs",
 ]
-# Bare `cargo build`/`cargo test` build the application (the historical
-# default); the component crates above build with `--workspace` or `-p`.
-# Keeping the app as the only default member also keeps the EncodeDetect
+# Bare `cargo build`/`cargo test` build the application; the engine
+# subsystems above build with `--workspace` or `-p`. Keeping the app as
+# the only default member also keeps the encoding engine's
 # zero-runtime-dependency invariant: the encoding_rs bridge is a member
-# but never enters a default build, exactly as in its own repository.
+# but never enters a default build.
 default-members = ["crates/app"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+# The workspace-wide floor: the encoding engine's detection core uses
+# let-chains, so 1.88 is the oldest toolchain that builds every member.
+rust-version = "1.88"
 authors = ["notepadrust contributors"]
 repository = "https://github.com/notepadrust/notepadrust"
+license = "MIT OR Apache-2.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -44,11 +48,10 @@ unsafe_code = "forbid"
 [profile.dev]
 debug = "line-tables-only"
 
-# Thin LTO is the release profile the Syntax and EncodeDetect components
-# shipped with in their own repositories; their committed performance and
-# accuracy gates (head-to-head, bake-off) are calibrated against it.
-# Cargo profiles are workspace-root scoped, so this also applies to the
-# application's release builds.
+# Thin LTO is the release profile the lexical and encoding engines'
+# committed performance and accuracy gates (head-to-head, bake-off) are
+# calibrated against. Cargo profiles are workspace-root scoped, so this
+# also applies to the application's release builds.
 [profile.release]
 lto = "thin"
 

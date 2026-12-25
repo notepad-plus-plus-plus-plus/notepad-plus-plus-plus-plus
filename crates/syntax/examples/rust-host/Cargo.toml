@@ -1,10 +1,11 @@
 [package]
 name = "notepadrust-syntax-example-rust-host"
-version = "0.13.0"
-edition = "2024"
-authors = ["notepadrust contributors"]
-repository = "https://github.com/notepadrust/notepadrust"
-description = "Minimal Rust host example: a Document implementation, a whole-file highlight dump and the incremental re-lex protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Runnable embedding example for NotepadRust's lexical engine: a Document implementation, a whole-file highlight dump and the incremental re-lex protocol"
 publish = false
 
 [dependencies]

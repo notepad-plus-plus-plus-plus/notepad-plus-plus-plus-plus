@@ -424,10 +424,10 @@ impl UndoStack {
                     return RecordOutcome::Coalesced;
                 }
                 _ => {
-                    if let Some(last) = open.last_mut() {
-                        if last.coalesce(&step) {
-                            return RecordOutcome::Coalesced;
-                        }
+                    if let Some(last) = open.last_mut()
+                        && last.coalesce(&step)
+                    {
+                        return RecordOutcome::Coalesced;
                     }
                     let started = open.is_empty();
                     open.push(step);
@@ -448,12 +448,12 @@ impl UndoStack {
         // Coalescing merges into the previous step, which would silently
         // absorb the edit that sits exactly at the save point; keep those
         // edits separate so undoing can always reach the saved state.
-        if self.save_point != Some(self.current) {
-            if let Some(last) = self.steps.last_mut() {
-                if !matches!(last, Step::Group(_)) && last.coalesce(&step) {
-                    return RecordOutcome::Coalesced;
-                }
-            }
+        if self.save_point != Some(self.current)
+            && let Some(last) = self.steps.last_mut()
+            && !matches!(last, Step::Group(_))
+            && last.coalesce(&step)
+        {
+            return RecordOutcome::Coalesced;
         }
         self.steps.push(step);
         self.current += 1;

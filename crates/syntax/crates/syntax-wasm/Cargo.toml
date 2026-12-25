@@ -1,10 +1,11 @@
 [package]
 name = "notepadrust-syntax-wasm"
-version = "0.13.0"
-edition = "2024"
-authors = ["notepadrust contributors"]
-repository = "https://github.com/notepadrust/notepadrust"
-description = "Minimal WASM highlighting example: the no_std engine on wasm32-unknown-unknown, host-parity-verified"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "The no_std wasm32 host-parity target of NotepadRust's lexical engine"
 publish = false
 
 # The one crate besides the C-ABI shim that carries `unsafe`: the bump

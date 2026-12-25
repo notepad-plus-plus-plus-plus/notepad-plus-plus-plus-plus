@@ -1889,20 +1889,20 @@ impl Editor {
         // `RememberSelectionForRedoOntoStack`: the history snapshot
         // replaces the selection after the event-driven moves settle,
         // and an undo records the settled selection for the redo.
-        if let Some(history_undo) = self.pending_history_restore.take() {
-            if self.undo_selection_history {
-                if history_undo {
-                    // Upstream `RememberSelectionForRedoOntoStack`:
-                    // the settled post-undo selection is what the
-                    // matching redo (which returns to the pre-undo
-                    // index) restores.
-                    let index = self.pending_redo_key.take().unwrap_or_default();
-                    self.restore_selection_history(true);
-                    let settled = self.sel.to_serialized();
-                    self.redo_sel_stack.insert(index, settled);
-                } else {
-                    self.restore_selection_history(false);
-                }
+        if let Some(history_undo) = self.pending_history_restore.take()
+            && self.undo_selection_history
+        {
+            if history_undo {
+                // Upstream `RememberSelectionForRedoOntoStack`:
+                // the settled post-undo selection is what the
+                // matching redo (which returns to the pre-undo
+                // index) restores.
+                let index = self.pending_redo_key.take().unwrap_or_default();
+                self.restore_selection_history(true);
+                let settled = self.sel.to_serialized();
+                self.redo_sel_stack.insert(index, settled);
+            } else {
+                self.restore_selection_history(false);
             }
         }
         if edits {
@@ -2878,8 +2878,9 @@ impl Editor {
                 // Alternating character/style bytes: insert the text at
                 // the caret, then style it (upstream AddStyledText).
                 let raw = sized_input(io, wparam);
-                let text: Vec<u8> = raw.chunks_exact(2).map(|c| c[0]).collect();
-                let styles: Vec<u8> = raw.chunks_exact(2).map(|c| c[1]).collect();
+                let (pairs, _) = raw.as_chunks::<2>();
+                let text: Vec<u8> = pairs.iter().map(|c| c[0]).collect();
+                let styles: Vec<u8> = pairs.iter().map(|c| c[1]).collect();
                 if !text.is_empty() {
                     let caret = self.sel_main_range().caret;
                     if self.doc.insert_bytes(caret, &text).is_ok() {

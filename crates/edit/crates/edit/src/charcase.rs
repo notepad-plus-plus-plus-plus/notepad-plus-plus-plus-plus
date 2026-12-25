@@ -90,7 +90,7 @@ fn symmetric_conversion(cp: u32, conversion: CaseConversion) -> Option<u32> {
         let span = length * pitch;
         if cp >= lower && cp < lower + span {
             let j = cp - lower;
-            if j % pitch == 0 {
+            if j.is_multiple_of(pitch) {
                 return Some(if want_lower { lower + j } else { upper + j });
             }
             // Inside a range but off the pitch: no mapping.
@@ -98,7 +98,7 @@ fn symmetric_conversion(cp: u32, conversion: CaseConversion) -> Option<u32> {
         }
         if cp >= upper && cp < upper + span {
             let j = cp - upper;
-            if j % pitch == 0 {
+            if j.is_multiple_of(pitch) {
                 return Some(if want_lower { lower + j } else { upper + j });
             }
             return None;

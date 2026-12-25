@@ -1,11 +1,12 @@
 [package]
 name = "notepadrust-syntax"
-description = "Syntax: a standalone Rust lexical analysis and syntax-highlighting engine designed to work with Edit"
-license = "MIT OR Apache-2.0"
-version = "0.13.0"
-edition = "2024"
-authors = ["notepadrust contributors"]
-repository = "https://github.com/notepadrust/notepadrust"
+description = "The lexical-analysis and syntax-highlighting engine of the NotepadRust application, lexer-library compatible and driven by the editing engine through its edit adapter"
+license.workspace = true
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
 
 [features]
 default = ["std"]

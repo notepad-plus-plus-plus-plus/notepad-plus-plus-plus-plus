@@ -208,12 +208,12 @@ pub fn move_position_outside_char(
         return if move_direction { pos + 1 } else { pos - 1 };
     }
     // UTF-8 branch of the upstream dbcsCodePage check.
-    if is_trail(bytes[pos]) {
-        if let Some((start, end)) = in_good_utf8(bytes, pos) {
-            return if move_direction { end } else { start };
-        }
-        // Isolated trail byte: a valid intercharacter position.
+    if is_trail(bytes[pos])
+        && let Some((start, end)) = in_good_utf8(bytes, pos)
+    {
+        return if move_direction { end } else { start };
     }
+    // Isolated trail byte: a valid intercharacter position.
     pos
 }
 

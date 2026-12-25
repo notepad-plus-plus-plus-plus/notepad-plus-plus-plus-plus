@@ -1,10 +1,11 @@
 [package]
 name = "notepadrust-syntax-cabi"
-description = "C ABI (Lexilla.h compatible) bindings for the Syntax lexer library"
-version = "0.13.0"
-edition = "2024"
-authors = ["notepadrust contributors"]
-repository = "https://github.com/notepadrust/notepadrust"
+description = "The Lexilla-compatible C ABI of NotepadRust's lexical engine: the lexer-library surface external hosts and the ABI freeze tests build against"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
 
 [lib]
 # Produces Lexilla.dll on Windows / liblexilla.so elsewhere, matching the
