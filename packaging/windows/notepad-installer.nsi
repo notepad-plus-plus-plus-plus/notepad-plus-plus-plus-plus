@@ -160,27 +160,24 @@ Function .onInit
     StrCpy $NotepadCompare ""
   ${EndIf}
 
-  ; Downgrades are refused before any UI (and before any file change):
-  ; the message tells the user how to proceed. Passive and silent runs
-  ; (including the in-app updater's) refuse with a matching error level.
-  ${If} $NotepadCompare == "-1"
-    ${If} ${Silent}
-      DetailPrint "$(NotepadDowngradeSilent)"
-      SetErrorLevel 165
-      Abort
-    ${EndIf}
-    ${If} $NotepadPassive == "1"
-      MessageBox MB_ICONSTOP "$(NotepadStatusDowngrade)"
-      SetErrorLevel 165
-      Abort
-    ${EndIf}
-  ${EndIf}
+  ; Downgrade refusal for silent and passive runs lives at the top of
+  ; the install section, not here: an Abort inside .onInit silently
+  ; drops the error level (NSIS honors SetErrorLevel only from
+  ; section scope), and the release smoke suite and the updater's
+  ; /UPDATE flow both depend on the refusal's exit code. Interactive
+  ; runs are stopped by the main page's disabled button and its leave
+  ; guard before any file is touched either way.
 FunctionEnd
 
 ; A failed installation reports what happened and leaves the previous
 ; installation untouched (the registry is only written after the files
 ; land).
 Function .onInstFailed
+  ; The downgrade refusal already told the user (or the log) why this
+  ; run ended.
+  ${If} $NotepadCompare == "-1"
+    Return
+  ${EndIf}
   GetErrorLevel $R9
   MessageBox MB_ICONEXCLAMATION "$(NotepadFailed)"
 FunctionEnd
@@ -202,6 +199,22 @@ FunctionEnd
 ; ---------------------------------------------------------------------------
 
 Section "Install" SecInstall
+  ; Downgrades refuse here before any file change: silent and passive
+  ; runs (including the in-app updater's /UPDATE) exit with the
+  ; matching error level, which an Abort inside .onInit cannot do.
+  ${If} $NotepadCompare == "-1"
+    ${If} ${Silent}
+      DetailPrint "$(NotepadDowngradeSilent)"
+      SetErrorLevel 165
+      Abort
+    ${EndIf}
+    ${If} $NotepadPassive == "1"
+      MessageBox MB_ICONSTOP "$(NotepadStatusDowngrade)"
+      SetErrorLevel 165
+      Abort
+    ${EndIf}
+  ${EndIf}
+
   ; A running Notepad would lock the binaries: close it through the
   ; Restart Manager (it only ever matches the product's own images).
   ${NotepadAppRunning} "${NOTEPAD_MAIN_IMAGE}" $0
