@@ -280,6 +280,14 @@ SectionEnd
 ; ---------------------------------------------------------------------------
 
 Section "Uninstall"
+  ; The silent uninstall never initializes the UI, so the GUI-init
+  ; callback that sets these for interactive runs never runs: the
+  ; uninstall key and the all-users shortcuts live under the shell
+  ; context and registry view the installer wrote them in, so the
+  ; section sets them itself (idempotent for interactive runs).
+  SetShellVarContext all
+  SetRegView 64
+
   ${NotepadUnAppRunning} "${NOTEPAD_MAIN_IMAGE}" $0
   ${If} $0 > 0
     ${If} ${Silent}
