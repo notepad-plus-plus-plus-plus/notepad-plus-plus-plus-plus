@@ -61,7 +61,9 @@ const TYPESCRIPT_KEYWORDS: &str = "abstract any as asserts async await boolean b
 
 /// A language the first-party engine serves: the lexer's catalogue name,
 /// the word lists its slots take, and the lexer properties its
-/// configuration sets.
+/// configuration sets. Every field is static data, so the configuration
+/// copies freely between threads and highlighter instances.
+#[derive(Clone, Copy)]
 pub struct LexLanguage {
     /// The lexer's name in the engine's catalogue.
     pub lexer: &'static str,

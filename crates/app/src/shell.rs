@@ -82,7 +82,7 @@ use crate::plugin_bridge::PluginBridge;
 use crate::update::{self, UpdateHost, indicator_accented, indicator_label, whats_new_due};
 use crate::watch::{
     DirWatchEvent, DirWatchRegistry, FileStamp, FileWatchEvent, SharedDirWatchRegistry,
-    SharedWatchRegistry, WatchRegistry, run_dir_watcher, run_watcher,
+    SharedWatchRegistry, WatchRegistry, coalesce_watch_events, run_dir_watcher, run_watcher,
 };
 use crate::workspace::{RootAdd, WorkspaceRoot, evaluate_new_root, tree_items};
 use npp_plugin_bridge::interop::WidgetEdit;
@@ -163,6 +163,13 @@ actions!(
         CompletionConfirm,
         CompletionTabInsert,
         CompletionCancel,
+        // The Windows… dialog's keys while its query field has focus:
+        // up/down walk the ranked rows, enter opens the selection, escape
+        // cancels back to the tab the reader came from.
+        SwitcherUp,
+        SwitcherDown,
+        SwitcherConfirm,
+        SwitcherCancel,
         // Help menu: the project home page and the About dialog.
         OpenProjectHome,
         OpenAboutDialog,
@@ -1678,6 +1685,61 @@ fn release_completion_keys(cx: &mut App) {
     }
 }
 
+/// The document switcher dialog's keys, installed into the Input context
+/// while the dialog is open: the query field has focus, so these shadow
+/// the input's own movement and the shell's confirm bindings for exactly
+/// as long as the dialog shows.
+const SWITCHER_KEYS: &[(&str, SwitcherActionBuilder)] = &[
+    ("up", || Box::new(SwitcherUp) as Box<dyn Action>),
+    ("down", || Box::new(SwitcherDown) as Box<dyn Action>),
+    ("enter", || Box::new(SwitcherConfirm) as Box<dyn Action>),
+    ("escape", || Box::new(SwitcherCancel) as Box<dyn Action>),
+];
+
+/// Builds one switcher navigation action for [`SWITCHER_KEYS`].
+type SwitcherActionBuilder = fn() -> Box<dyn Action>;
+
+/// Installs the switcher's keys into the editor's Input context, the same
+/// shadowing arrangement the completion popup uses.
+fn install_switcher_keys(cx: &mut App) {
+    let Some(context) = input_context() else {
+        return;
+    };
+    for (chord, make) in SWITCHER_KEYS {
+        if let Ok(binding) = KeyBinding::load(chord, make(), Some(context.clone()), false, None, cx)
+        {
+            cx.bind_keys([binding]);
+        }
+    }
+}
+
+/// Removes the switcher's keys again: an unbind marker per chord
+/// suppresses the switcher action's binding without touching the input's
+/// own bindings, whose action names differ.
+fn release_switcher_keys(cx: &mut App) {
+    let Some(context) = input_context() else {
+        return;
+    };
+    for (chord, _) in SWITCHER_KEYS {
+        let identity: &'static str = match *chord {
+            "up" => "npp::SwitcherUp",
+            "down" => "npp::SwitcherDown",
+            "enter" => "npp::SwitcherConfirm",
+            _ => "npp::SwitcherCancel",
+        };
+        if let Ok(binding) = KeyBinding::load(
+            chord,
+            Box::new(Unbind(SharedString::from(identity))),
+            Some(context.clone()),
+            false,
+            None,
+            cx,
+        ) {
+            cx.bind_keys([binding]);
+        }
+    }
+}
+
 /// The chord an entry runs with: its override when one exists (an empty
 /// override means cleared and installs nothing), the default binding
 /// otherwise.
@@ -2038,6 +2100,13 @@ const FIND_RESULT_FILE_CAP: usize = 200;
 /// Matches retained by the Find in Files run (engine cap and collector cap;
 /// everything beyond is counted and reported).
 const FIND_RESULT_MATCH_CAP: u64 = 2000;
+
+/// The switcher's rows are bounded so a large recent-files history cannot
+/// produce an endless dialog; ranking happens over this many entries.
+const SWITCHER_RECENT_CAP: usize = 64;
+
+/// The most rows the switcher dialog renders at once.
+const SWITCHER_ROW_CAP: usize = 32;
 /// Rewritten/failed files listed in the Replace in Files panel before the
 /// rest is counted instead of stored.
 const REPLACE_RESULT_FILE_CAP: usize = 200;
@@ -2098,9 +2167,15 @@ fn describe_replace_skip(reason: ReplaceSkip) -> &'static str {
 }
 
 /// Recompute the line-ending census on every change only below this size;
-/// bigger documents keep their open-time census until the next save so a
-/// keystroke never costs a full scan.
+/// bigger documents defer the recompute to a debounced background pass
+/// (the revision-guarded stats flush) so a keystroke never costs a full
+/// scan and the totals still converge.
 const CENSUS_INLINE_LIMIT: usize = 200_000;
+
+/// How long the deferred census/stats recompute waits after the last edit
+/// before running on a background thread. Short enough to feel
+/// immediate, long enough that a burst of edits computes once.
+const STATS_FLUSH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// The word-completion popup over the active tab, the reference's
 /// auto-completion list: the candidates collected for the typed prefix,
@@ -2188,6 +2263,10 @@ pub struct StartupDocument {
     /// The reference's `-ro` flag: command-line files open as read-only
     /// buffers for this session.
     pub read_only: bool,
+    /// The session's remembered reading position for this file, when the
+    /// file was open at the last exit. Applied after the content lands so
+    /// a restored session continues where the reader left off.
+    pub view: Option<npp_settings::StoredViewState>,
 }
 
 /// Where the command line asked the caret to start, the reference's
@@ -2211,6 +2290,104 @@ pub struct Startup {
     pub documents: Vec<StartupDocument>,
     /// The `-n`/`-c`/`-p` caret placement, if any.
     pub cursor: Option<LaunchCursor>,
+}
+
+/// What a document switcher row opens: an already-open tab, or a recent
+/// file the session remembers that is not open right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SwitcherTarget {
+    /// The tab at this index.
+    Tab(usize),
+    /// A recent file to open through the ordinary open path.
+    Recent(PathBuf),
+}
+
+/// One ranked row of the document switcher dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SwitcherRow {
+    /// What opening the row does.
+    target: SwitcherTarget,
+    /// The row's primary label: the tab's display name or the file name.
+    label: String,
+    /// The row's secondary text: the file's path.
+    detail: String,
+    /// The query's matched byte offsets inside `label`, in query order,
+    /// for highlighting. Empty when no query is typed.
+    label_hits: Vec<usize>,
+}
+
+/// The switcher rows for `query`, best first.
+///
+/// With an empty query the rows are the open tabs in tab order (the
+/// active tab first, since the caller puts it at index 0) followed by the
+/// recent files that are not open — exactly the reference's Windows list.
+/// With a query, every open tab and every unopened recent file is ranked
+/// through the search engine's fuzzy ranker: a name match weighs more
+/// than a path match, recency breaks ties, and rows that match neither
+/// field drop out. Each row carries the matched offsets so the dialog can
+/// highlight them.
+fn build_switcher_rows(
+    query: &str,
+    open_tabs: &[(usize, String, String)],
+    recent_files: &[PathBuf],
+) -> Vec<SwitcherRow> {
+    let mut items: Vec<npp_search::fuzzy::RankItem> = Vec::new();
+    let mut tab_of: Vec<Option<usize>> = Vec::new();
+    let mut open_paths: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for (index, (tab_index, label, path)) in open_tabs.iter().enumerate() {
+        items.push(npp_search::fuzzy::RankItem {
+            name: label.clone(),
+            description: path.clone(),
+            recency: index,
+        });
+        tab_of.push(Some(*tab_index));
+        if !path.is_empty() {
+            open_paths.insert(path.clone());
+        }
+    }
+    // A recent file that is already open is the open tab: listing it
+    // twice would give one document two rows with two behaviors.
+    for (position, path) in recent_files.iter().enumerate() {
+        let description = path.to_string_lossy().into_owned();
+        if open_paths.contains(&description) {
+            continue;
+        }
+        items.push(npp_search::fuzzy::RankItem {
+            name: file_name_of(path),
+            description,
+            recency: open_tabs.len() + position,
+        });
+        tab_of.push(None);
+    }
+
+    npp_search::fuzzy::rank(&items, query)
+        .into_iter()
+        .map(|ranked| {
+            let item = &items[ranked.index];
+            SwitcherRow {
+                target: tab_of[ranked.index]
+                    .map(SwitcherTarget::Tab)
+                    .unwrap_or_else(|| SwitcherTarget::Recent(PathBuf::from(&item.description))),
+                label: item.name.clone(),
+                detail: item.description.clone(),
+                label_hits: ranked.name_indices,
+            }
+        })
+        .collect()
+}
+
+/// The remembered caret offset a restored session lands on, clamped into
+/// the document and onto a character boundary at or before the offset.
+///
+/// A session's caret can outlive its document: the file changed on disk
+/// between runs, so the remembered offset may sit past the new end or in
+/// the middle of a multi-byte character. Both cases land on the nearest
+/// legal position at or before the offset instead of refusing the restore.
+fn restore_caret_offset(caret: usize, rope: &Rope) -> Option<usize> {
+    if rope.len() == 0 {
+        return None;
+    }
+    Some(rope.clip_offset(caret.min(rope.len()), Bias::Left))
 }
 
 /// The caret offset the launch cursor resolves to, with the reference's
@@ -2475,6 +2652,15 @@ struct DocumentTab {
     census: LineEndingCensus,
     /// Line, word, and character totals shown in the status bar.
     stats: DocumentStats,
+    /// How many content changes this tab has seen, in order. Background
+    /// work (the deferred census and stats recompute for large buffers)
+    /// captures the revision with its snapshot and refuses to apply when
+    /// the tab has moved on — stale results never overwrite newer state.
+    revision: u64,
+    /// Whether the census and stats lag the buffer: documents beyond the
+    /// inline limit defer their recompute to a debounced background pass,
+    /// and this flag marks the work as pending.
+    stats_stale: bool,
     /// Bookmarked lines as byte ranges, one per line, in document order.
     bookmarks: Vec<Range<usize>>,
     /// Highlights from Style All Occurrences, or `None` until first used.
@@ -3030,8 +3216,21 @@ pub struct AppShell {
     document_find_results: Option<DocumentFindResults>,
     /// The active or last Replace in Files run, shown in its results panel.
     fif_replace_results: Option<ReplaceInFilesRun>,
+    /// Whether the deferred-stats flush task is already pending, so a
+    /// burst of edits schedules exactly one background pass.
+    stats_flush_scheduled: bool,
     /// The row highlighted in the document switcher dialog.
     switcher_selection: usize,
+    /// The query field of the document switcher dialog; its text narrows
+    /// and ranks the rows the way a fuzzy launcher does.
+    switcher_query: Entity<InputState>,
+    /// The ranked rows the switcher dialog presents, rebuilt whenever the
+    /// query changes or the dialog opens. Empty when the dialog is closed.
+    switcher_matches: Vec<SwitcherRow>,
+    /// The tab that was active when the switcher opened: escape and the
+    /// backdrop click restore it, so previewing rows never commits the
+    /// reader to a tab they did not choose.
+    switcher_origin: usize,
     /// The macro recording in progress: `Some` from Start Recording until
     /// Stop Recording. Steps accumulate in recording order.
     recording: Option<Vec<MacroStep>>,
@@ -3194,6 +3393,9 @@ impl AppShell {
         let run_command_input = cx.new(|cx| InputState::new(window, cx).placeholder("Command"));
         let run_command_name_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Command name"));
+        let switcher_query = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Filter open documents and recent files")
+        });
         let menu_bar = AppMenuBar::new(cx);
 
         // Watches the open files for changes made outside the editor: the
@@ -3250,9 +3452,14 @@ impl AppShell {
             fif_directory_input,
             fif_filters_input,
             fif_excluded_input,
-            fif_regex_mode: false,
-            fif_case_sensitive: false,
-            fif_whole_word: false,
+            // The Find in Files flags start from the persisted search
+            // preferences — the settings file's search section is what the
+            // dialog remembers across runs; the in-memory copies below
+            // carry the flags while the dialog lives and write back on
+            // every run.
+            fif_regex_mode: matches!(preferences.search.mode, npp_settings::SearchMode::Regex),
+            fif_case_sensitive: !preferences.search.match_case,
+            fif_whole_word: preferences.search.whole_word,
             update: UpdateHost::default(),
             whats_new_notes: None,
             whats_new_expanded: std::collections::BTreeSet::new(),
@@ -3264,7 +3471,11 @@ impl AppShell {
             fif_find_results: None,
             document_find_results: None,
             fif_replace_results: None,
+            stats_flush_scheduled: false,
             switcher_selection: 0,
+            switcher_query,
+            switcher_matches: Vec::new(),
+            switcher_origin: 0,
             recording: None,
             recorded_macro: None,
             playing_back: false,
@@ -3309,6 +3520,18 @@ impl AppShell {
             shell.tabs.iter().map(|tab| tab.editor.clone()).collect();
         for editor in editors {
             shell.watch_editor(editor, window, cx);
+        }
+
+        // The switcher's query field: every keystroke re-ranks the rows
+        // the dialog shows. The previewing side of a selection change
+        // lives in the navigation actions and row clicks, which have the
+        // window the activation path needs.
+        {
+            let query = shell.switcher_query.clone();
+            cx.observe(&query, |this, _, cx| {
+                this.rebuild_switcher_matches(cx);
+            })
+            .detach();
         }
 
         // Restores the Folder as Workspace panel: roots that still exist
@@ -3387,15 +3610,22 @@ impl AppShell {
         // vanished root retires, each reported once like the file watcher.
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                match dir_watch_rx.try_recv() {
-                    Ok(event) => {
-                        this.update_in(cx, |shell, window, cx| {
-                            shell.handle_dir_watch_event(event, window, cx);
-                        })
-                        .ok();
+                // Same batch discipline as the file watcher: one shell
+                // update per drain window, one tree rebuild per changed
+                // root however many events arrived.
+                let mut batch = Vec::new();
+                loop {
+                    match dir_watch_rx.try_recv() {
+                        Ok(event) => batch.push(event),
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => return,
                     }
-                    Err(TryRecvError::Empty) => {}
-                    Err(TryRecvError::Disconnected) => return,
+                }
+                if !batch.is_empty() {
+                    this.update_in(cx, |shell, window, cx| {
+                        shell.handle_dir_watch_events(batch, window, cx);
+                    })
+                    .ok();
                 }
                 cx.background_executor()
                     .timer(WATCH_POLL_INTERVAL / 4)
@@ -3430,21 +3660,31 @@ impl AppShell {
         shell.schedule_update_checks(window, cx);
         shell.present_whats_new_if_due(window, cx);
 
-        // Forwards watcher events into the shell: one real file change
-        // becomes one prompt, drained between short async sleeps like the
-        // search bridge. The receiving end lives in this loop; the watcher
+        // Forwards watcher events into the shell: one drain window's
+        // worth of events becomes one shell update. The watcher's scan
+        // reports a path once per cycle, but the drain window can span
+        // several cycles — the batch coalesces to the latest state per
+        // path, so the reader answers one prompt per file, not per
+        // change. The receiving end lives in this loop; the watcher
         // thread stops when the application exits.
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                match watch_rx.try_recv() {
-                    Ok(event) => {
-                        this.update_in(cx, |shell, window, cx| {
-                            shell.handle_watch_event(event, window, cx);
-                        })
-                        .ok();
+                let mut batch = Vec::new();
+                loop {
+                    match watch_rx.try_recv() {
+                        Ok(event) => batch.push(event),
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => return,
                     }
-                    Err(TryRecvError::Empty) => {}
-                    Err(TryRecvError::Disconnected) => return,
+                }
+                if !batch.is_empty() {
+                    this.update_in(cx, |shell, window, cx| {
+                        let latest = coalesce_watch_events(batch);
+                        for event in latest {
+                            shell.handle_watch_event(event, window, cx);
+                        }
+                    })
+                    .ok();
                 }
                 cx.background_executor()
                     .timer(WATCH_POLL_INTERVAL / 4)
@@ -3590,11 +3830,30 @@ impl AppShell {
                 // The editor's built-in search panel answers the Search and
                 // Replace actions (Ctrl+F / Ctrl+H): find, replace, whole
                 // word, and match case, matching as the query is typed.
-                .searchable(true);
+                .searchable(true)
+                // A comfortable bottom overscroll: the caret can park a
+                // couple of rows past the document end, so the working
+                // line never sticks to the window's bottom edge.
+                .scroll_beyond_last_line(Some(2))
+                // Keep a margin of context rows around the caret when
+                // scrolling reveals it, the vertical-scroll-margin most
+                // modern editors carry.
+                .cursor_surrounding_lines(Some(3));
             if let Some(language) = language {
                 state = state.language(language.highlighter());
             }
             state.set_value(startup.text.clone(), window, cx);
+            // The session's remembered reading position comes back with the
+            // restored content: the caret lands where it sat, clamped into
+            // the text, and the viewport returns to its remembered offset.
+            // The offset is approximate across runs (fonts and zoom can
+            // change); the editor clamps it into the document.
+            if let Some(view) = &startup.view
+                && let Some(caret) = restore_caret_offset(view.caret as usize, state.text())
+            {
+                state.set_selected_range(caret..caret, cx);
+                state.set_scroll_y_f64(view.scroll_y as f64, cx);
+            }
             // The first-party syntax engine serves the highlighting for
             // the languages it covers, installed before the editor's own
             // machinery would take the slot.
@@ -3621,6 +3880,8 @@ impl AppShell {
             modified: false,
             census,
             stats,
+            revision: 0,
+            stats_stale: false,
             bookmarks: Vec::new(),
             style_decorations: None,
             smart_decorations: None,
@@ -3667,10 +3928,24 @@ impl AppShell {
                 {
                     was_clean = !tab.modified;
                     tab.modified = true;
+                    // Every content change advances the tab's revision:
+                    // deferred background work matches its captured
+                    // revision against this one before applying, so a
+                    // slow result never lands on a newer buffer.
+                    tab.revision += 1;
                     let rope = tab.editor.read(cx).text();
                     if rope.len_chars() <= CENSUS_INLINE_LIMIT {
                         tab.census = census_for(rope);
                         tab.stats = document_stats(&engine_view(rope));
+                    } else {
+                        // Large buffers defer: the recompute runs on a
+                        // background thread once typing pauses, and the
+                        // result applies only if the revision still
+                        // holds. Until then the flag marks the work as
+                        // pending instead of the totals going stale until
+                        // the next save.
+                        tab.stats_stale = true;
+                        this.schedule_stats_flush(cx);
                     }
                 }
                 if was_clean {
@@ -3717,6 +3992,79 @@ impl AppShell {
         if let Some(bridge) = self.plugin_bridge.as_mut() {
             bridge.observe_savepoint(ViewId::Main, dirty);
         }
+    }
+
+    /// Schedules the one-shot deferred-stats flush: a short debounce so a
+    /// burst of edits (typing, a paste) computes once instead of once per
+    /// keystroke.
+    fn schedule_stats_flush(&mut self, cx: &mut Context<Self>) {
+        if self.stats_flush_scheduled {
+            return;
+        }
+        self.stats_flush_scheduled = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(STATS_FLUSH_DEBOUNCE).await;
+            this.update(cx, |shell, cx| {
+                shell.stats_flush_scheduled = false;
+                shell.flush_dirty_stats(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Recomputes the census and stats of every tab whose deferred work
+    /// is pending: a background thread builds the engine document and
+    /// walks it, and the result applies only when the tab's revision
+    /// still matches the snapshot's. Tabs that kept editing while the
+    /// computation ran stay stale and the flush reschedules, so the
+    /// totals converge as soon as typing pauses.
+    fn flush_dirty_stats(&mut self, cx: &mut Context<Self>) {
+        let pending: Vec<(usize, u64, Rope)> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, tab)| tab.stats_stale)
+            .map(|(index, tab)| (index, tab.revision, tab.editor.read(cx).text().clone()))
+            .collect();
+        if pending.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            for (index, revision, rope) in pending {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let engine = npp_core::from_chunks(rope.chunks());
+                        (
+                            npp_core::line_ending_census(&engine),
+                            document_stats(&engine),
+                        )
+                    })
+                    .await;
+                this.update(cx, |shell, cx| {
+                    let (is_stale, matches_revision) = shell
+                        .tabs
+                        .get(index)
+                        .map(|tab| (tab.stats_stale, tab.revision == revision))
+                        .unwrap_or((false, false));
+                    // The revision guard: anything the tab did since the
+                    // snapshot makes this result stale, and the flag
+                    // stays set so a fresh capture follows the debounce.
+                    if let Some(tab) = shell.tabs.get_mut(index)
+                        && is_stale
+                        && matches_revision
+                    {
+                        (tab.census, tab.stats) = result;
+                        tab.stats_stale = false;
+                    } else if is_stale {
+                        shell.schedule_stats_flush(cx);
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     /// The visible tab.
@@ -3889,6 +4237,8 @@ impl AppShell {
                         modified: false,
                         census: LineEndingCensus::default(),
                         stats: DocumentStats::default(),
+                        revision: 0,
+                        stats_stale: false,
                         bookmarks: Vec::new(),
                         style_decorations: None,
                         smart_decorations: None,
@@ -3940,6 +4290,7 @@ impl AppShell {
             text: String::new(),
             opened: None,
             read_only: false,
+            view: None,
         };
         let tab = Self::build_tab(&startup, &self.preferences.clone(), window, cx);
         let index = self.push_tab(tab);
@@ -3953,6 +4304,7 @@ impl AppShell {
             text: String::new(),
             opened: None,
             read_only: false,
+            view: None,
         };
         let preferences = self.preferences.clone();
         self.remove_tab_snapshot(index);
@@ -4025,6 +4377,10 @@ impl AppShell {
         }
         tab.census = census_for(tab.editor.read(cx).text());
         tab.stats = document_stats(&engine_view(tab.editor.read(cx).text()));
+        // The content swap is one revision step; the deferred background
+        // work starts from the new baseline.
+        tab.revision += 1;
+        tab.stats_stale = false;
 
         // A file the operating system marks read-only loads as a read-only
         // buffer, the reference's `isSysReadOnly` handling: the in-app
@@ -4076,7 +4432,16 @@ impl AppShell {
                 shell.tabs[index].dispose_decorations(&mut *cx);
                 shell.remove_tab_snapshot(index);
                 shell.tabs.remove(index);
-                shell.active = index.min(shell.tabs.len() - 1);
+                if index == shell.active {
+                    // The active tab's slot now belongs to the tab that
+                    // slid into it — the one under the reader's mouse for
+                    // consecutive closes.
+                    shell.active = index.min(shell.tabs.len() - 1);
+                } else if shell.active > index {
+                    // A background tab closed: the reader's tab slid one
+                    // slot left, and focus stays exactly where it was.
+                    shell.active -= 1;
+                }
                 shell.sync_session(cx);
                 cx.notify();
             },
@@ -4173,6 +4538,27 @@ impl AppShell {
     fn sync_session(&mut self, cx: &mut Context<Self>) {
         let paths = self.open_paths();
         self.session.set_last_open_files(paths);
+        // Every open file's reading position rides along with the session,
+        // so a restored run opens where this one left off — the caret and
+        // the viewport, not just the file list.
+        let views: Vec<(PathBuf, npp_settings::StoredViewState)> = self
+            .tabs
+            .iter()
+            .filter_map(|tab| {
+                let document = tab.document.as_ref()?;
+                let editor = tab.editor.read(cx);
+                Some((
+                    document.path.clone(),
+                    npp_settings::StoredViewState {
+                        caret: editor.selected_range().start as u64,
+                        scroll_y: editor.scroll_y_f64().round() as i64,
+                    },
+                ))
+            })
+            .collect();
+        for (path, view) in views {
+            self.session.set_view_state(path, view);
+        }
         self.session.set_workspace_roots(
             &self
                 .workspace_roots
@@ -4536,6 +4922,31 @@ impl AppShell {
             }
         }
         cx.notify();
+    }
+
+    /// Handles one drain window's worth of directory events: a root that
+    /// changed and then vanished inside one batch counts as gone, and a
+    /// changed root rescans once however many change events arrived for
+    /// it — one tree rebuild per batch, not per event.
+    fn handle_dir_watch_events(
+        &mut self,
+        events: Vec<DirWatchEvent>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Last state per root wins; first-appearance order keeps the
+        // prompts and rebuilds stable.
+        let mut latest: Vec<DirWatchEvent> = Vec::new();
+        for event in events {
+            if let Some(slot) = latest.iter_mut().find(|known| known.root() == event.root()) {
+                *slot = event;
+            } else {
+                latest.push(event);
+            }
+        }
+        for event in latest {
+            self.handle_dir_watch_event(event, window, cx);
+        }
     }
 
     /// The left sidebar: a switchable column with the Explorer, Documents,
@@ -5315,6 +5726,7 @@ impl AppShell {
                 text: snapshot.text,
                 opened,
                 read_only: false,
+                view: None,
             };
             let tab = Self::build_tab(&startup, &self.preferences.clone(), window, cx);
             let index = self.push_tab(tab);
@@ -6309,13 +6721,25 @@ impl AppShell {
         };
         let path = document.path.clone();
         let rope = self.editor().read(cx).text().clone();
+        // Two records of the same bookmarks, each serving a restore case:
+        // the byte ranges (with the content length they were taken
+        // against) restore exactly when the content is unchanged, and the
+        // line numbers degrade gracefully when it changed.
         let lines: Vec<u64> = self
             .tab()
             .bookmarks
             .iter()
             .map(|range| rope.offset_to_point(range.start).row as u64)
             .collect();
-        self.session.set_bookmarks(path, &lines);
+        let ranges: Vec<(u64, u64)> = self
+            .tab()
+            .bookmarks
+            .iter()
+            .map(|range| (range.start as u64, range.end as u64))
+            .collect();
+        self.session.set_bookmarks(path.clone(), &lines);
+        self.session
+            .set_bookmark_ranges(path, rope.len() as u64, &ranges);
         self.sync_session(cx);
     }
 
@@ -6333,23 +6757,42 @@ impl AppShell {
         else {
             return;
         };
-        let remembered: Vec<usize> = self
-            .session
-            .bookmarks_for(&path)
-            .iter()
-            .map(|line| *line as usize)
-            .collect();
-        if remembered.is_empty() {
-            return;
-        }
-
         let rope = self.tabs[index].editor.read(cx).text().clone();
-        let lines = line_count(&engine_view(&rope));
-        let ranges: Vec<Range<usize>> = remembered
-            .into_iter()
-            .filter(|line| *line < lines)
-            .map(|line| rope.line_start_offset(line)..rope.line_end_offset(line))
-            .collect();
+
+        // Byte ranges recorded against the same content length restore
+        // verbatim: they survive the line-remapping lossiness the line
+        // numbers suffer when content moved between runs. Anything else
+        // falls back to the line numbers, which degrade gracefully.
+        let ranges: Vec<Range<usize>> = if let Some(stored) =
+            self.session.bookmark_ranges_for(&path)
+            && stored.content_len == rope.len() as u64
+        {
+            stored
+                .ranges
+                .iter()
+                .filter_map(|(start, end)| {
+                    let start = (*start as usize).min(rope.len());
+                    let end = (*end as usize).min(rope.len());
+                    (start < end).then_some(start..end)
+                })
+                .collect()
+        } else {
+            let remembered: Vec<usize> = self
+                .session
+                .bookmarks_for(&path)
+                .iter()
+                .map(|line| *line as usize)
+                .collect();
+            if remembered.is_empty() {
+                return;
+            }
+            let lines = line_count(&engine_view(&rope));
+            remembered
+                .into_iter()
+                .filter(|line| *line < lines)
+                .map(|line| rope.line_start_offset(line)..rope.line_end_offset(line))
+                .collect()
+        };
         if ranges.is_empty() {
             return;
         }
@@ -6672,9 +7115,133 @@ impl AppShell {
 
     /// Shows the Windows dialog listing the open documents, starting from
     /// the active tab the way the reference pre-selects the current file.
-    fn open_document_switcher(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.switcher_selection = self.active.min(self.tabs.len().saturating_sub(1));
+    fn open_document_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The tab the reader came from: escape and the backdrop restore
+        // it, so walking the rows never commits them to a tab they did
+        // not choose.
+        self.switcher_origin = self.active.min(self.tabs.len().saturating_sub(1));
+        self.switcher_query.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.rebuild_switcher_matches(cx);
         self.dialog = Some(DialogKind::DocumentSwitcher);
+        install_switcher_keys(cx);
+        let query = self.switcher_query.clone();
+        query.update(cx, |state, cx| {
+            state.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Rebuilds the switcher's ranked rows from the current query: the
+    /// open tabs (active first) plus the recent files that are not open,
+    /// fuzzy-ranked by the search engine when a query is typed.
+    fn rebuild_switcher_matches(&mut self, cx: &mut Context<Self>) {
+        if self.dialog != Some(DialogKind::DocumentSwitcher) {
+            return;
+        }
+        let query = self.switcher_query.read(cx).value().trim().to_string();
+        let active = self.active;
+        let mut order: Vec<usize> = (0..self.tabs.len()).collect();
+        order.sort_by_key(|&index| (index == active, index));
+        let open_tabs: Vec<(usize, String, String)> = order
+            .into_iter()
+            .map(|index| {
+                let tab = &self.tabs[index];
+                let path = tab
+                    .document
+                    .as_ref()
+                    .map(|document| document.path.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                (index, tab.display_name(), path)
+            })
+            .collect();
+        // A recent that is already open is the open tab (the ranking
+        // helper drops the duplicate); only files that still exist come
+        // through — the dialog never offers a dead path.
+        let recent_files: Vec<PathBuf> = self
+            .session
+            .recent_files
+            .iter()
+            .filter(|path| path.is_file())
+            .take(SWITCHER_RECENT_CAP)
+            .cloned()
+            .collect();
+        self.switcher_matches = build_switcher_rows(&query, &open_tabs, &recent_files);
+        if self.switcher_selection >= self.switcher_matches.len() {
+            self.switcher_selection = 0;
+        }
+    }
+
+    /// Moves the switcher's highlighted row and previews the target: an
+    /// open tab's content lands in the editor area immediately, a recent
+    /// file stays unopened (opening a file is a real side effect, not a
+    /// preview).
+    fn switcher_move(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.switcher_matches.is_empty() {
+            return;
+        }
+        let count = self.switcher_matches.len();
+        let current = self.switcher_selection as isize;
+        let next = (current + delta).rem_euclid(count as isize) as usize;
+        self.switcher_selection = next;
+        if let SwitcherTarget::Tab(index) = self.switcher_matches[next].target {
+            self.preview_tab(index, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Activates a tab for preview: everything `switch_tab` does except
+    /// focusing the editor — the switcher's query field keeps the focus
+    /// so typing continues uninterrupted.
+    fn preview_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let index = index.min(self.tabs.len().saturating_sub(1));
+        if index != self.active {
+            self.close_word_completion(cx);
+            self.active = index;
+            self.refresh_split_view(window, cx);
+            if let Some(bridge) = self.plugin_bridge.as_mut() {
+                bridge.rebind(ViewId::Main);
+            }
+            self.refresh_plugin_bridge_snapshot(cx);
+            cx.notify();
+        }
+    }
+
+    /// Opens the highlighted switcher row: an open tab activates fully
+    /// (the editor takes the focus back), a recent file goes through the
+    /// ordinary open path.
+    fn switcher_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.switcher_matches.get(self.switcher_selection) else {
+            self.close_document_switcher(window, cx);
+            return;
+        };
+        match row.target.clone() {
+            SwitcherTarget::Tab(index) => {
+                self.close_document_switcher(window, cx);
+                self.switch_tab(index, window, cx);
+            }
+            SwitcherTarget::Recent(path) => {
+                self.close_document_switcher(window, cx);
+                self.open_path(path, window, cx);
+            }
+        }
+    }
+
+    /// Closes the switcher and returns the reader to the tab the dialog
+    /// opened over, unless `commit` says a row was chosen.
+    fn close_document_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        release_switcher_keys(cx);
+        let origin = self.switcher_origin;
+        self.dialog = None;
+        self.switcher_matches.clear();
+        // The preview may have moved the reader to another tab; cancel
+        // walks them back to where the dialog opened.
+        self.preview_tab(origin, window, cx);
+        let editor = self.tab().editor.clone();
+        editor.update(cx, |state, cx| {
+            state.focus(window, cx);
+        });
         cx.notify();
     }
 
@@ -6705,6 +7272,9 @@ impl AppShell {
         let directory = self.fif_directory_value(cx);
         let filters = self.fif_filters_input.read(cx).value().trim().to_string();
         let excluded = self.fif_excluded_input.read(cx).value().trim().to_string();
+        // The dialog's flags persist on every run, so the next start and
+        // the next dialog agree on how the user searches.
+        self.persist_search_preferences(cx);
         let options = SearchOptions {
             pattern,
             mode: self.fif_mode(),
@@ -6715,7 +7285,9 @@ impl AppShell {
             respect_ignore_files: true,
             include_hidden: false,
             context_lines: 0,
-            max_results: Some(FIND_RESULT_MATCH_CAP),
+            max_results: Some(
+                u64::from(self.preferences.search.max_results).min(FIND_RESULT_MATCH_CAP),
+            ),
         };
 
         let (rx, handle) = match spawn_search(directory, options) {
@@ -6758,6 +7330,9 @@ impl AppShell {
         let filters = self.fif_filters_input.read(cx).value().trim().to_string();
         let excluded = self.fif_excluded_input.read(cx).value().trim().to_string();
         let mode = self.fif_mode();
+        // Same persistence contract as Find in Files: the flags survive
+        // the process.
+        self.persist_search_preferences(cx);
         let options = ReplaceInFilesOptions {
             pattern: pattern.clone(),
             replacement,
@@ -7520,8 +8095,9 @@ impl AppShell {
     /// document core's atomic save protocol.
     ///
     /// The buffer lives in the tab editor's rope, so a save rebuilds a
-    /// `Document` from a clone of that rope, carrying the format metadata
-    /// recorded when the file was loaded (`Document::from_rope_with`).
+    /// `Document` from the engine's view of that rope, carrying the format
+    /// metadata recorded when the file was loaded
+    /// (`Document::from_engine_with`).
     /// `save_to` then re-emits the BOM and encoding exactly as loaded, and
     /// the live buffer never holds the invisible BOM character.
     /// Copies the previous on-disk version of `path` aside per the Backup
@@ -9156,6 +9732,67 @@ impl AppShell {
         cx.notify();
     }
 
+    /// Scrolls an editor just enough to bring its caret row into view.
+    ///
+    /// A plugin's caret move (and any future programmatic navigation)
+    /// shares this path: the visible row range comes from the last
+    /// layout, and the scroll moves by the offscreen rows' average
+    /// height — the same estimate the Document Map's targeting uses.
+    /// Before the first layout there is nothing to reveal.
+    fn reveal_caret(&self, editor: &Entity<EditorState>, cx: &mut Context<Self>) {
+        editor.update(cx, |state, cx| {
+            let Some(visible) = state.visible_row_range() else {
+                return;
+            };
+            let map = state.display_map();
+            let total_rows = map.display_row_count().max(1);
+            let caret_row = map.buffer_line_to_display_row(state.cursor_position().line as usize);
+            if visible.start <= caret_row && caret_row < visible.end {
+                return;
+            }
+            let content_height = state.content_height_f64();
+            let viewport_height = f64::from(f32::from(state.input_bounds().size.height));
+            if viewport_height <= 0.0 {
+                return;
+            }
+            let row_height = content_height / total_rows as f64;
+            let scroll = state.scroll_y_f64();
+            let target = if caret_row < visible.start {
+                // The caret sits above the viewport: scroll up by the gap.
+                scroll + (visible.start - caret_row) as f64 * row_height
+            } else {
+                // Below the viewport: scroll down, leaving the caret at
+                // the bottom edge.
+                scroll - ((caret_row + 1) - visible.end) as f64 * row_height
+            };
+            state.set_scroll_y_f64(target.clamp(-content_height, 0.0), cx);
+        });
+    }
+
+    /// Swaps an editor's whole text for new content through one undoable
+    /// transaction, restoring the reader's scroll and selection
+    /// afterwards.
+    ///
+    /// This is the one write-back path for whole-document replacements —
+    /// the split view's merge, the plugin bridge's drain, and the
+    /// whole-scope transforms all go through it — so the swap's shape
+    /// (a single undo step, the reader's position preserved, clamped
+    /// into the new text) cannot drift between callers.
+    fn swap_document_text(
+        &mut self,
+        editor: &Entity<EditorState>,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selection = editor.read(cx).selected_range();
+        let scroll = editor.read(cx).scroll_y_f64();
+        editor.update(cx, |state, cx| {
+            state.replace_all(text, window, cx);
+            restore_reader_position(state, scroll, selection, cx);
+        });
+    }
+
     /// Mirrors the active tab's latest text into the clone pane. The swap
     /// emits no events (no loop back), and the clone's scroll and
     /// selection return after it so the pane stays where the reader left
@@ -9181,14 +9818,15 @@ impl AppShell {
             return;
         }
         let text = rope.to_string();
+        // The clone's mirror is not an undoable edit (the primary's own
+        // transaction already covers the content), but the reader's
+        // position in the pane survives the swap through the same
+        // restore path every whole-buffer swap takes.
+        let scroll = clone.read(cx).scroll_y_f64();
+        let selection = clone.read(cx).selected_range();
         clone.update(cx, |state, cx| {
-            let scroll = state.scroll_y_f64();
-            let selection = state.selected_range();
             state.set_value(text, window, cx);
-            state.set_scroll_y_f64(scroll, cx);
-            if selection.end <= state.text().len() {
-                state.set_selected_range(selection, cx);
-            }
+            restore_reader_position(state, scroll, selection, cx);
         });
         cx.notify();
     }
@@ -9221,15 +9859,7 @@ impl AppShell {
             return;
         }
         let text = rope.to_string();
-        tab_editor.update(cx, |state, cx| {
-            let scroll = state.scroll_y_f64();
-            let selection = state.selected_range();
-            state.replace_all(text, window, cx);
-            state.set_scroll_y_f64(scroll, cx);
-            if selection.end <= state.text().len() {
-                state.set_selected_range(selection, cx);
-            }
-        });
+        self.swap_document_text(&tab_editor, text, window, cx);
         cx.notify();
     }
 
@@ -9373,17 +10003,26 @@ impl AppShell {
         if region_text == rope.slice(start..end) {
             return None;
         }
-
-        let mut next =
-            String::with_capacity(rope.len() + region_text.len().saturating_sub(end - start));
-        next.push_str(&rope.slice(0..start).to_string());
-        next.push_str(&region_text);
-        next.push_str(&rope.slice(end..rope.len()).to_string());
-
         let new_end = start + region_text.len();
-        self.editor().update(cx, |state, cx| {
-            state.replace_all(next, window, cx);
-        });
+
+        match scope {
+            // A whole-document transform goes through the one write-back
+            // path: one undoable swap, the reader's position preserved.
+            Scope::Whole => {
+                let editor = self.editor().clone();
+                self.swap_document_text(&editor, region_text, window, cx);
+            }
+            // A line-scoped transform replaces just the selected range:
+            // one undo step over the transformed lines, O(region) work
+            // instead of an O(document) swap, and the reader's scroll
+            // never moves.
+            Scope::Lines { .. } => {
+                self.editor().update(cx, |state, cx| {
+                    state.set_selected_range(start..end, cx);
+                    state.replace(region_text.clone(), window, cx);
+                });
+            }
+        }
         Some(start..new_end)
     }
 
@@ -10116,6 +10755,30 @@ impl AppShell {
         }
     }
 
+    /// Writes the Find in Files dialog's flags back into the persisted
+    /// search preferences: the settings file's search section is the one
+    /// place the dialog's state lives across runs.
+    fn persist_search_preferences(&mut self, cx: &mut Context<Self>) {
+        let search = &mut self.preferences.search;
+        let next_mode = if self.fif_regex_mode {
+            npp_settings::SearchMode::Regex
+        } else {
+            npp_settings::SearchMode::Literal
+        };
+        let next_match_case = !self.fif_case_sensitive;
+        let next_whole_word = self.fif_whole_word;
+        let changed = search.mode != next_mode
+            || search.match_case != next_match_case
+            || search.whole_word != next_whole_word;
+        search.mode = next_mode;
+        search.match_case = next_match_case;
+        search.whole_word = next_whole_word;
+        if changed {
+            self.persist_preferences();
+            cx.notify();
+        }
+    }
+
     /// Rebuilds the menu bar from the shell's dynamic state: the recent
     /// list, the macro recording state, the saved macros, the saved Run
     /// commands, and the loaded plugin submenus.
@@ -10243,16 +10906,8 @@ impl AppShell {
             // exactly the shape the bridge's pairing ledger expects.
             let text = bridge.engine_text_after_flush(ViewId::Main);
             let text = String::from_utf8_lossy(&text).into_owned();
-            let selection = editor.read(cx).selected_range();
-            let scroll = editor.read(cx).scroll_y_f64();
             self.restoring = true;
-            editor.update(cx, |state, cx| {
-                state.replace_all(text, window, cx);
-                state.set_scroll_y_f64(scroll, cx);
-                if selection.end <= state.text().len() {
-                    state.set_selected_range(selection, cx);
-                }
-            });
+            self.swap_document_text(&editor, text, window, cx);
             self.restoring = false;
             // A plugin edit marks the tab modified, like any edit —
             // the restoring guard suppressed the editor's own flag.
@@ -10276,10 +10931,13 @@ impl AppShell {
                     });
                     applied = true;
                 }
-                // The caret is brought into view by the next
-                // interaction: the editor has no public
-                // scroll-to-offset API.
-                crate::plugin_bridge::HostOp::ScrollCaret => {}
+                // A plugin's caret move brings its position into view
+                // through the same reveal path the editor's own
+                // navigation uses.
+                crate::plugin_bridge::HostOp::ScrollCaret => {
+                    self.reveal_caret(&editor, cx);
+                    applied = true;
+                }
             }
         }
         if applied {
@@ -10783,11 +11441,14 @@ impl AppShell {
         if start == end {
             return;
         }
-        let mut next = String::with_capacity(rope.len() - (end - start));
-        next.push_str(&rope.slice(0..start).to_string());
-        next.push_str(&rope.slice(end..rope.len()).to_string());
+        // One undoable ranged deletion: the range is selected and
+        // replaced with nothing — O(count) work instead of rebuilding the
+        // whole buffer, the undo step covers only the deleted characters,
+        // and the reader's scroll never moves (a whole-buffer swap would
+        // have scrolled to the top).
         self.editor().update(cx, |state, cx| {
-            state.replace_all(next, window, cx);
+            state.set_selected_range(start..end, cx);
+            state.replace("", window, cx);
             state.set_selected_range(start..start, cx);
         });
         cx.notify();
@@ -11099,6 +11760,8 @@ impl AppShell {
             recent_files: self.session.recent_files.clone(),
             last_open_files: files.clone(),
             bookmarks: self.session.bookmarks.clone(),
+            bookmark_ranges: self.session.bookmark_ranges.clone(),
+            view_state: self.session.view_state.clone(),
             workspace_roots: self.session.workspace_roots.clone(),
             workspace_expanded: self.session.workspace_expanded.clone(),
             workspace_selected: self.session.workspace_selected.clone(),
@@ -11308,10 +11971,7 @@ impl AppShell {
             | DialogKind::Update
             | DialogKind::WhatIsNew => {}
             DialogKind::DocumentSwitcher => {
-                let index = self
-                    .switcher_selection
-                    .min(self.tabs.len().saturating_sub(1));
-                self.switch_tab(index, window, cx);
+                self.switcher_confirm(window, cx);
             }
             DialogKind::Open => {
                 let raw = self.path_input.read(cx).value().trim().to_string();
@@ -11871,7 +12531,13 @@ impl AppShell {
     }
 
     /// Closes the path prompt without doing anything.
-    fn cancel_dialog(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn cancel_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog == Some(DialogKind::DocumentSwitcher) {
+            // The switcher's own close path restores the tab the dialog
+            // opened over and releases its keys.
+            self.close_document_switcher(window, cx);
+            return;
+        }
         self.dialog = None;
         cx.notify();
     }
@@ -13344,53 +14010,101 @@ section("Backup"),
                 ]
             }
             Some(DialogKind::DocumentSwitcher) => {
+                // The query field leads: typing narrows the ranked rows
+                // live; up/down walk them with preview, enter opens.
+                let query_field = bordered(
+                    Input::new(&self.switcher_query).into_any_element(),
+                )
+                .into_any_element();
                 let rows: Vec<AnyElement> = self
-                    .tabs
+                    .switcher_matches
                     .iter()
+                    .take(SWITCHER_ROW_CAP)
                     .enumerate()
-                    .map(|(index, tab)| {
-                        let mut label = tab.display_name();
-                        if tab.modified {
-                            label.push_str(" •");
-                        }
+                    .map(|(index, row)| {
                         let selected = index == self.switcher_selection;
-                        let row = div()
+                        // Matched characters carry the accent color so
+                        // the query's footprint is visible in every row.
+                        let label = if row.label_hits.is_empty() {
+                            StyledText::new(row.label.clone())
+                        } else {
+                            let highlights = row.label_hits.iter().filter_map(|&hit| {
+                                let character = row.label[hit..].chars().next()?;
+                                Some((
+                                    hit..(hit + character.len_utf8()),
+                                    HighlightStyle {
+                                        color: Some(cx.theme().accent),
+                                        font_weight: Some(FontWeight::MEDIUM),
+                                        ..HighlightStyle::default()
+                                    },
+                                ))
+                            }).collect::<Vec<_>>();
+                            StyledText::new(row.label.clone()).with_highlights(highlights)
+                        };
+                        let marker = if selected { "▸ " } else { "  " };
+                        let detail = if row.detail.is_empty() || row.detail == row.label {
+                            String::new()
+                        } else {
+                            format!(" — {}", row.detail)
+                        };
+                        let row_element = div()
                             .id(SharedString::from(format!("switcher-{index}")))
                             .px_2()
                             .py_1()
                             .text_size(px(13.))
                             .text_color(cx.theme().foreground)
                             .cursor_pointer()
-                            .child(if selected {
-                                format!("▸ {label}")
-                            } else {
-                                format!("  {label}")
-                            });
-                        let row = if selected {
-                            row.font_weight(FontWeight::MEDIUM)
+                            .child(div().flex().items_baseline().gap_1()
+                                .child(marker)
+                                .child(label)
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(detail),
+                                ));
+                        let row_element = if selected {
+                            row_element.font_weight(FontWeight::MEDIUM)
                         } else {
-                            row
+                            row_element
                         };
-                        row.on_click(cx.listener(move |this, _, _, cx| {
-                            this.switcher_selection = index;
-                            cx.notify();
-                        }))
-                        .into_any_element()
+                        row_element
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.switcher_selection = index;
+                                if let Some(SwitcherTarget::Tab(tab)) =
+                                    this.switcher_matches.get(index).map(|row| row.target.clone())
+                                {
+                                    this.preview_tab(tab, window, cx);
+                                }
+                                cx.notify();
+                            }))
+                            .into_any_element()
                     })
                     .collect();
+                let empty = self.switcher_matches.is_empty();
                 vec![
+                    query_field,
                     div()
                         .flex()
                         .flex_col()
                         .gap_1()
-                        .child(div().text_size(px(12.)).child("Open documents"))
-                        .child(
+                        .child(div().text_size(px(12.)).child("Open documents and recent files"))
+                        .child(if empty {
+                            div()
+                                .px_2()
+                                .py_1()
+                                .text_size(px(13.))
+                                .text_color(cx.theme().muted_foreground)
+                                .child("No matching documents")
+                                .into_any_element()
+                        } else {
                             div()
                                 .id("switcher-list")
                                 .max_h(px(320.))
                                 .overflow_y_scroll()
-                                .children(rows),
-                        )
+                                .children(rows)
+                                .into_any_element()
+                        })
                         .into_any_element(),
                 ]
             }
@@ -14447,6 +15161,29 @@ impl Render for AppShell {
             .on_action(
                 cx.listener(|this, _: &CompletionCancel, _, cx| this.close_word_completion(cx)),
             )
+            // The document switcher's keys, handled while its query field
+            // has focus: up/down walk the ranked rows with live preview,
+            // enter opens the selection, escape returns to the origin tab.
+            .on_action(cx.listener(|this, _: &SwitcherUp, window, cx| {
+                if this.dialog == Some(DialogKind::DocumentSwitcher) {
+                    this.switcher_move(-1, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SwitcherDown, window, cx| {
+                if this.dialog == Some(DialogKind::DocumentSwitcher) {
+                    this.switcher_move(1, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SwitcherConfirm, window, cx| {
+                if this.dialog == Some(DialogKind::DocumentSwitcher) {
+                    this.switcher_confirm(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SwitcherCancel, window, cx| {
+                if this.dialog == Some(DialogKind::DocumentSwitcher) {
+                    this.close_document_switcher(window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &OpenAboutDialog, window, cx| {
                 this.open_about_dialog(window, cx)
             }))
@@ -15204,6 +15941,25 @@ fn preferred_line_ending(preferences: &Preferences) -> LineEnding {
     }
 }
 
+/// Restores a reader's viewport and selection after a programmatic
+/// whole-buffer swap.
+///
+/// The selection is clamped into the new text: a swap that shortened the
+/// document drops a selection that would reach past the end instead of
+/// panicking inside the editor. The scroll goes back verbatim; the
+/// editor clamps it into the content on the next layout.
+fn restore_reader_position(
+    state: &mut EditorState,
+    scroll: f64,
+    selection: std::ops::Range<usize>,
+    cx: &mut gpui_kit::Context<EditorState>,
+) {
+    state.set_scroll_y_f64(scroll, cx);
+    if selection.end <= state.text().len() {
+        state.set_selected_range(selection, cx);
+    }
+}
+
 /// The first-party engine's view of an editor buffer.
 ///
 /// The editor widget owns the live buffer as its own rope; every
@@ -15655,9 +16411,10 @@ mod tests {
 
     use super::{
         BackupOnSave, BackupPreferences, CaseKind, EngineDocument, FunctionListRow, LanguageChoice,
-        LaunchCursor, LineEnding, ParsedFunction, Rope, TextOperation, backup_file_path,
-        document_map_target_scroll, file_is_read_only, function_list_language, function_list_rows,
-        launch_cursor_offset, parse_filter_globs,
+        LaunchCursor, LineEnding, ParsedFunction, Rope, SwitcherTarget, TextOperation,
+        backup_file_path, build_switcher_rows, document_map_target_scroll, file_is_read_only,
+        function_list_language, function_list_rows, launch_cursor_offset, parse_filter_globs,
+        restore_caret_offset,
     };
 
     #[test]
@@ -16806,5 +17563,146 @@ mod tests {
                 "every shipped language with highlighting maps to a rule set"
             );
         }
+    }
+
+    #[test]
+    fn an_empty_switcher_query_lists_tabs_then_unopened_recents() {
+        let tabs = vec![
+            (
+                1usize,
+                "gamma.txt".to_string(),
+                "/tmp/gamma.txt".to_string(),
+            ),
+            (0usize, "alpha.rs".to_string(), "/src/alpha.rs".to_string()),
+        ];
+        let recents = vec![
+            PathBuf::from("/tmp/gamma.txt"),
+            PathBuf::from("/docs/notes.md"),
+        ];
+        let rows = build_switcher_rows("", &tabs, &recents);
+        // The open tabs come first in the caller's order (active first),
+        // the recent file that is not open follows, and the recent file
+        // that IS open does not appear twice.
+        let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(labels, vec!["gamma.txt", "alpha.rs", "notes.md"]);
+        assert_eq!(rows[0].target, SwitcherTarget::Tab(1));
+        assert_eq!(rows[1].target, SwitcherTarget::Tab(0));
+        assert_eq!(
+            rows[2].target,
+            SwitcherTarget::Recent(PathBuf::from("/docs/notes.md"))
+        );
+    }
+
+    #[test]
+    fn a_switcher_query_ranks_matches_and_drops_the_rest() {
+        let tabs = vec![
+            (0usize, "main.rs".to_string(), "/src/main.rs".to_string()),
+            (1usize, "notes.md".to_string(), "/docs/notes.md".to_string()),
+        ];
+        let recents = vec![PathBuf::from("/src/mane_parser.rs")];
+        let rows = build_switcher_rows("main", &tabs, &recents);
+        // All three contain the letters in order; the exact-name prefix
+        // match leads, and every row keeps its target.
+        assert!(!rows.is_empty());
+        assert_eq!(rows[0].label, "main.rs");
+        assert!(rows.iter().all(|row| {
+            matches!(
+                row.target,
+                SwitcherTarget::Tab(_) | SwitcherTarget::Recent(_)
+            )
+        }));
+        // The query's footprint is recorded for highlighting.
+        assert!(!rows[0].label_hits.is_empty());
+        // A query matching nothing keeps only the rows it matches.
+        let rows = build_switcher_rows("zzzz", &tabs, &recents);
+        assert!(rows.is_empty());
+    }
+
+    #[test]
+    fn switcher_row_highlights_sit_on_character_boundaries() {
+        let tabs = vec![(0usize, "café.rs".to_string(), "/tmp/café.rs".to_string())];
+        let rows = build_switcher_rows("cf", &tabs, &[]);
+        let row = &rows[0];
+        // Every highlight offset names a real character boundary.
+        for &hit in &row.label_hits {
+            assert!(
+                row.label.is_char_boundary(hit),
+                "offset {hit} in {} is not a boundary",
+                row.label
+            );
+        }
+    }
+
+    #[test]
+    fn a_restored_caret_clamps_into_the_document() {
+        let rope = Rope::from_str("hello");
+        // A remembered offset past the (possibly shorter) file sits at
+        // the end.
+        assert_eq!(restore_caret_offset(999, &rope), Some(5));
+        assert_eq!(restore_caret_offset(3, &rope), Some(3));
+        assert_eq!(restore_caret_offset(0, &rope), Some(0));
+        // An empty buffer has nowhere to land.
+        assert_eq!(restore_caret_offset(0, &Rope::from_str("")), None);
+        // An offset inside a multi-byte character moves to the boundary
+        // at or before it.
+        let euro = Rope::from_str("a\u{20ac}b");
+        assert_eq!(restore_caret_offset(2, &euro), Some(1));
+    }
+
+    /// The served languages' pair openers, via the config module's pure
+    /// constructors: the registrations are data, so the check needs no
+    /// GPUI application.
+    fn served_pair_names() -> Vec<(&'static str, Vec<String>)> {
+        use crate::language_config as configs;
+        vec![
+            ("rust", configs::test_pair_openers(configs::rust_config())),
+            (
+                "python",
+                configs::test_pair_openers(configs::python_config()),
+            ),
+            (
+                "cpp",
+                configs::test_pair_openers(configs::c_family_config()),
+            ),
+            (
+                "javascript",
+                configs::test_pair_openers(configs::script_config()),
+            ),
+            (
+                "typescript",
+                configs::test_pair_openers(configs::script_config()),
+            ),
+            ("toml", configs::test_pair_openers(configs::data_config())),
+            ("yaml", configs::test_pair_openers(configs::data_config())),
+        ]
+    }
+
+    #[test]
+    fn language_editing_configs_refine_the_stack_defaults() {
+        // The configs are pure data, so the registrations can be checked
+        // without a GPUI application: rust's lifetime apostrophe never
+        // pairs, python's docstring delimiter does.
+        let pairs = served_pair_names();
+        let openers = |name: &str| -> Vec<String> {
+            pairs
+                .iter()
+                .find(|(served, _)| *served == name)
+                .map(|(_, openers)| openers.clone())
+                .expect("the language is served")
+        };
+        let rust = openers("rust");
+        assert!(rust.contains(&"\"".to_string()), "rust pairs double quotes");
+        assert!(
+            !rust.contains(&"'".to_string()),
+            "rust never auto-closes the lifetime apostrophe"
+        );
+        assert!(
+            openers("python").contains(&"\"\"\"".to_string()),
+            "python pairs the docstring delimiter"
+        );
+        assert!(
+            openers("javascript").contains(&"`".to_string()),
+            "the script family pairs template literals"
+        );
     }
 }

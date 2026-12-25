@@ -3,6 +3,7 @@
 
 mod char_panel;
 mod clipboard_history;
+mod language_config;
 mod plugin_bridge;
 mod shell;
 mod syntax_bridge;
@@ -47,6 +48,7 @@ fn load_startup_document(path: &str) -> Option<StartupDocument> {
                     selected: None,
                 }),
                 read_only: false,
+                view: None,
             })
         }
         Err(problem) => {
@@ -62,6 +64,7 @@ fn untitled_document() -> StartupDocument {
         text: String::new(),
         opened: None,
         read_only: false,
+        view: None,
     }
 }
 
@@ -187,7 +190,7 @@ fn number_after_flag(argument: &str, flag: &str) -> Option<u64> {
 /// leaves the normal session in charge.
 fn load_session_override(path: &str) -> Option<SessionState> {
     match SessionStore::at(path).load(u32::MAX) {
-        Ok(LoadedSession::Restored { session }) => Some(session),
+        Ok(LoadedSession::Restored { session }) => Some(*session),
         Ok(LoadedSession::Defaults) => {
             eprintln!("could not open session {path}: the file does not exist");
             None
@@ -211,6 +214,35 @@ fn load_session_override(path: &str) -> Option<SessionState> {
 /// skipped); `-nosession` skips both and starts fresh. Without any of
 /// that, a fresh untitled buffer starts.
 fn resolve_startup_documents(
+    arguments: &[String],
+    read_only: bool,
+    preferences: &Preferences,
+    session: &SessionState,
+    session_override: Option<&SessionState>,
+) -> Vec<StartupDocument> {
+    let documents = resolve_startup_documents_inner(
+        arguments,
+        read_only,
+        preferences,
+        session,
+        session_override,
+    );
+    // A file the session remembers a reading position for comes back with
+    // its caret and viewport, whatever path the document arrived through
+    // (restored session, -openSession, or a command-line re-open of a
+    // file the editor held before). Untitled buffers carry no position.
+    documents
+        .into_iter()
+        .map(|mut document| {
+            if let Some(opened) = &document.opened {
+                document.view = session.view_state_for(&opened.path);
+            }
+            document
+        })
+        .collect()
+}
+
+fn resolve_startup_documents_inner(
     arguments: &[String],
     read_only: bool,
     preferences: &Preferences,
@@ -353,6 +385,11 @@ fn main() {
         .with_assets(AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            // The served languages' editing configurations (auto-closing
+            // pairs, brackets) register once, before the first window
+            // opens: they land on top of the editor stack's defaults and
+            // every editor reads them from its first edit.
+            language_config::install_language_configs(cx);
             // The saved colour scheme applies from the first frame; System
             // follows the operating system's light or dark preference, and
             // the Theme Gallery's named schemes register before it applies.
