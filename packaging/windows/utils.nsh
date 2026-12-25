@@ -65,11 +65,13 @@ Function NotepadCompareVersions
 
   ; Split "1.2.3-dev.9" into the numeric part and the suffix. A
   ; version without a dash keeps its full text as the numeric part
-  ; (WordFind signals the miss through the error flag).
-  ${WordFind} "$R0" "-" "+1" $R2
+  ; (WordFind signals the miss through the error flag, but only when
+  ; the E option leads the option string; without it the failure is
+  ; silent and an error code lands in the output instead).
+  ${WordFind} "$R0" "-" "E+1" $R2
   IfErrors 0 +2
     StrCpy $R2 "$R0"
-  ${WordFind} "$R1" "-" "+1" $R3
+  ${WordFind} "$R1" "-" "E+1" $R3
   IfErrors 0 +2
     StrCpy $R3 "$R1"
   StrLen $R9 $R2
@@ -85,10 +87,10 @@ Function NotepadCompareVersions
   ; ever compare as equal, never as newer.
   StrCpy $R6 1
 _notepad_version_fields:
-  ${WordFind} "$R2" "." "+$R6" $R7
+  ${WordFind} "$R2" "." "E+$R6" $R7
   IfErrors 0 +2
     StrCpy $R7 0
-  ${WordFind} "$R3" "." "+$R6" $R8
+  ${WordFind} "$R3" "." "E+$R6" $R8
   IfErrors 0 +2
     StrCpy $R8 0
   IntOp $R7 "$R7" + 0
