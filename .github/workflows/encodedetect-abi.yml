@@ -121,7 +121,8 @@ jobs:
       - name: Package release artifact
         shell: bash
         run: |
-          cmake -S crates/encodedetect -B build-package -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake -S crates/encodedetect -B build-package -DCMAKE_BUILD_TYPE=Release \
+              -DTEXTDETECT_CARGO_TARGET_DIR=${{ github.workspace }}/target > /dev/null
           cmake --build build-package --target textdetect_native > /dev/null
           cmake --install build-package --prefix staging/textdetect > /dev/null
           mkdir -p staging
