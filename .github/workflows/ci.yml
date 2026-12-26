@@ -552,6 +552,7 @@ jobs:
           packaging\windows\capture-installer-visuals.ps1 -Setup "dist\Notepad_${v}_x64-setup.exe" -OutDir installer-visuals
 
       - name: Upload the installer's visual states
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-visuals
@@ -571,7 +572,7 @@ jobs:
           packaging\windows\capture-app-visuals.ps1 -App "target\release\notepad.exe" -OutDir app-visuals
 
       - name: Upload the application's visual states
-        if: hashFiles('app-visuals/*.png') != ''
+        if: always() && hashFiles('app-visuals/*.png') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-visuals

@@ -280,6 +280,12 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
     Pop $1
 
     ; The frame's delta between the window rect and the client rect.
+    ; The rect's members land in fresh registers: the window rect's
+    ; bottom writes to $6 (its client-rect value is already consumed),
+    ; never to $1, which carries the scaled target height on its way to
+    ; SetWindowPos — a clobbered $1 here is what once sized the window
+    ; from the frame's own bottom coordinate and left hundreds of blank
+    ; pixels under the footer.
     System::Alloc 16
     Pop $2
     System::Call "user32::GetClientRect(i $HWNDPARENT, p r2) i ."
@@ -287,10 +293,10 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
     IntOp $3 $5 - $3 ; current client width
     IntOp $4 $6 - $4 ; current client height
     System::Call "user32::GetWindowRect(i $HWNDPARENT, p r2) i ."
-    System::Call "*$2(i .r7, i .r8, i .r9, i .r1)"
+    System::Call "*$2(i .r7, i .r8, i .r9, i .r6)"
     System::Free $2
     IntOp $7 $9 - $7 ; window width
-    IntOp $8 $1 - $8 ; window height
+    IntOp $8 $6 - $8 ; window height
     IntOp $7 $7 - $3 ; frame x delta
     IntOp $8 $8 - $4 ; frame y delta
     IntOp $0 $0 + $7

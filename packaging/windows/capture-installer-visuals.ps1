@@ -228,6 +228,26 @@ function Wait-ProcessExit {
   }
 }
 
+function Get-ChildDump {
+  # One line of "text | text | ..." for the window's child controls:
+  # what a page actually contains when a button goes missing.
+  param([IntPtr] $Window)
+  $info = Get-ChildInfo -Window $Window
+  return ($info.Texts -join ' | ')
+}
+
+$script:captureFailures = 0
+
+function Note-CaptureFailure {
+  param([string] $Message, [IntPtr] $Window)
+  $script:captureFailures++
+  if ($Window -and $Window -ne [IntPtr]::Zero) {
+    Write-Warning "$Message; child texts: $(Get-ChildDump -Window $Window)"
+  } else {
+    Write-Warning $Message
+  }
+}
+
 function Clean-RegistryState {
   Remove-Item 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad' -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item 'HKLM:\Software\notepadrust' -Recurse -Force -ErrorAction SilentlyContinue
@@ -262,17 +282,17 @@ Set-Theme 1
 Stop-Installer
 $p = Start-Process -PassThru -FilePath $setupFull
 $win = Get-InstallerWindow -Title 'Notepad Setup'
-if ($win -eq [IntPtr]::Zero) { Write-Error "the installer window never appeared"; exit 1 }
+if ($win -eq [IntPtr]::Zero) { Note-CaptureFailure "the installer window never appeared" [IntPtr]::Zero }
 [void][NotepadVis]::SetForegroundWindow($win)
 Start-Sleep -Milliseconds 700
 Save-WindowShot $win '01-main-fresh-light'
 
 # The Change action opens the folder picker.
 $change = Find-ChildButton -Window $win -Texts @('Change...')
-if (-not $change) { Write-Error "the Change button is missing on the main page"; exit 1 }
+if (-not $change) { Note-CaptureFailure "the Change button is missing on the main page" $win }
 Invoke-ChildClick $change
 $dlg = Wait-ModalDialog -TimeoutSeconds 15
-if ($dlg -eq [IntPtr]::Zero) { Write-Error "the folder picker never appeared"; exit 1 }
+if ($dlg -eq [IntPtr]::Zero) { Note-CaptureFailure "the folder picker never appeared" $win }
 Start-Sleep -Milliseconds 500
 Save-WindowShot $dlg '02-change-location-dialog'
 Send-DialogResult $dlg 2   # IDCANCEL
@@ -280,10 +300,10 @@ Send-DialogResult $dlg 2   # IDCANCEL
 # Cancel asks the abort warning; OK quits.
 Start-Sleep -Milliseconds 600
 $cancel = Find-ChildButton -Window $win -Texts @('Cancel')
-if (-not $cancel) { Write-Error "the Cancel button is missing on the main page"; exit 1 }
+if (-not $cancel) { Note-CaptureFailure "the Cancel button is missing on the main page" $win }
 Invoke-ChildClick $cancel
 $dlg = Wait-ModalDialog -TimeoutSeconds 15
-if ($dlg -eq [IntPtr]::Zero) { Write-Error "the cancel confirmation never appeared"; exit 1 }
+if ($dlg -eq [IntPtr]::Zero) { Note-CaptureFailure "the cancel confirmation never appeared" $win }
 Start-Sleep -Milliseconds 400
 Save-WindowShot $dlg '03-cancel-warning'
 Send-DialogResult $dlg 1   # IDOK
@@ -293,11 +313,11 @@ Start-Sleep -Milliseconds 800
 # Install through to the finish page, catching the progress surface.
 $p = Start-Process -PassThru -FilePath $setupFull
 $win = Get-InstallerWindow -Title 'Notepad Setup'
-if ($win -eq [IntPtr]::Zero) { Write-Error "the installer window did not come back"; exit 1 }
+if ($win -eq [IntPtr]::Zero) { Note-CaptureFailure "the installer window did not come back" [IntPtr]::Zero }
 [void][NotepadVis]::SetForegroundWindow($win)
 Start-Sleep -Milliseconds 700
 $primary = Find-ChildButton -Window $win -Texts @('Install', 'Upgrade', 'Reinstall')
-if (-not $primary) { Write-Error "the primary action is missing on the main page"; exit 1 }
+if (-not $primary) { Note-CaptureFailure "the primary action is missing on the main page" $win }
 Invoke-ChildClick $primary
 for ($i = 1; $i -le 4; $i++) {
   Start-Sleep -Milliseconds 350
@@ -307,11 +327,11 @@ for ($i = 1; $i -le 4; $i++) {
   if (Wait-ChildText -Window $still -Pattern '^Notepad is installed$' -TimeoutSeconds 1) { break }
 }
 $win = Get-InstallerWindow -Title 'Notepad Setup' -TimeoutSeconds 20
-if ($win -eq [IntPtr]::Zero) { Write-Error "the installer closed before the finish page"; exit 1 }
+if ($win -eq [IntPtr]::Zero) { Note-CaptureFailure "the installer closed before the finish page" [IntPtr]::Zero }
 Start-Sleep -Milliseconds 700
 Save-WindowShot $win '05-finish-light'
 $close = Find-ChildButton -Window $win -Texts @('Close')
-if (-not $close) { Write-Error "the Close button is missing on the finish page"; exit 1 }
+if (-not $close) { Note-CaptureFailure "the Close button is missing on the finish page" $win }
 Invoke-ChildClick $close
 Wait-ProcessExit $p 20
 Start-Sleep -Milliseconds 800
@@ -320,7 +340,7 @@ Start-Sleep -Milliseconds 800
 Set-RegistryState '0.1.0-dev.70' $defaultDir
 $p = Start-Process -PassThru -FilePath $setupFull
 $win = Get-InstallerWindow -Title 'Notepad Setup'
-if ($win -eq [IntPtr]::Zero) { Write-Error "no installer window (upgrade state)"; exit 1 }
+if ($win -eq [IntPtr]::Zero) { Note-CaptureFailure "no installer window (upgrade state)" [IntPtr]::Zero }
 Start-Sleep -Milliseconds 700
 Save-WindowShot $win '06-main-upgrade-light'
 Stop-Installer
@@ -328,7 +348,7 @@ Stop-Installer
 Set-RegistryState '0.1.0-dev.79' $defaultDir
 $p = Start-Process -PassThru -FilePath $setupFull
 $win = Get-InstallerWindow -Title 'Notepad Setup'
-if ($win -eq [IntPtr]::Zero) { Write-Error "no installer window (reinstall state)"; exit 1 }
+if ($win -eq [IntPtr]::Zero) { Note-CaptureFailure "no installer window (reinstall state)" [IntPtr]::Zero }
 Start-Sleep -Milliseconds 700
 Save-WindowShot $win '07-main-reinstall-light'
 Stop-Installer
@@ -336,7 +356,7 @@ Stop-Installer
 Set-RegistryState '9.9.9' $defaultDir
 $p = Start-Process -PassThru -FilePath $setupFull
 $win = Get-InstallerWindow -Title 'Notepad Setup'
-if ($win -eq [IntPtr]::Zero) { Write-Error "no installer window (downgrade state)"; exit 1 }
+if ($win -eq [IntPtr]::Zero) { Note-CaptureFailure "no installer window (downgrade state)" [IntPtr]::Zero }
 Start-Sleep -Milliseconds 700
 Save-WindowShot $win '08-main-downgrade-light'
 Stop-Installer
@@ -346,15 +366,15 @@ Clean-RegistryState
 Set-Theme 0
 $p = Start-Process -PassThru -FilePath $setupFull
 $win = Get-InstallerWindow -Title 'Notepad Setup'
-if ($win -eq [IntPtr]::Zero) { Write-Error "no installer window (dark)"; exit 1 }
+if ($win -eq [IntPtr]::Zero) { Note-CaptureFailure "no installer window (dark)" [IntPtr]::Zero }
 [void][NotepadVis]::SetForegroundWindow($win)
 Start-Sleep -Milliseconds 900
 Save-WindowShot $win '09-main-fresh-dark'
 $primary = Find-ChildButton -Window $win -Texts @('Install')
-if (-not $primary) { Write-Error "the Install button is missing (dark)"; exit 1 }
+if (-not $primary) { Note-CaptureFailure "the Install button is missing (dark)" $win }
 Invoke-ChildClick $primary
 if (-not (Wait-ChildText -Window $win -Pattern '^Notepad is installed$' -TimeoutSeconds 30)) {
-  Write-Error "the finish page never appeared (dark)"; exit 1
+  Note-CaptureFailure "the finish page never appeared (dark)" $win
 }
 Start-Sleep -Milliseconds 700
 Save-WindowShot $win '10-finish-dark'
@@ -366,14 +386,14 @@ Start-Sleep -Milliseconds 400
 $unDir = Join-Path $env:RUNNER_TEMP 'notepad-visuals-uninstall'
 if (Test-Path $unDir) { Remove-Item -Recurse -Force $unDir }
 $p = Start-Process -Wait -PassThru -FilePath $setupFull -ArgumentList "/S", "/D=$unDir"
-if ($p.ExitCode -ne 0) { Write-Error "the silent pre-install for the uninstaller exited $($p.ExitCode)"; exit 1 }
+if ($p.ExitCode -ne 0) { Note-CaptureFailure "the silent pre-install for the uninstaller exited $($p.ExitCode)" [IntPtr]::Zero }
 $p = Start-Process -PassThru -FilePath (Join-Path $unDir 'uninstall.exe') -ArgumentList "_?=$unDir"
 $win = Get-InstallerWindow -Title 'Notepad Uninstall'
-if ($win -eq [IntPtr]::Zero) { Write-Error "the uninstaller window never appeared"; exit 1 }
+if ($win -eq [IntPtr]::Zero) { Note-CaptureFailure "the uninstaller window never appeared" [IntPtr]::Zero }
 Start-Sleep -Milliseconds 700
 Save-WindowShot $win '11-uninstall-confirm-light'
 $primary = Find-ChildButton -Window $win -Texts @('Uninstall')
-if (-not $primary) { Write-Error "the Uninstall button is missing"; exit 1 }
+if (-not $primary) { Note-CaptureFailure "the Uninstall button is missing" $win }
 Invoke-ChildClick $primary
 for ($i = 1; $i -le 3; $i++) {
   Start-Sleep -Milliseconds 300
@@ -402,13 +422,13 @@ New-Item -Path 'HKLM:\Software\notepadrust\Notepad' -Force | Out-Null
 Set-ItemProperty -Path 'HKLM:\Software\notepadrust\Notepad' -Name '(default)' -Value $failDir
 $p = Start-Process -PassThru -FilePath $setupFull
 $win = Get-InstallerWindow -Title 'Notepad Setup'
-if ($win -eq [IntPtr]::Zero) { Write-Error "no installer window (failure path)"; exit 1 }
+if ($win -eq [IntPtr]::Zero) { Note-CaptureFailure "no installer window (failure path)" [IntPtr]::Zero }
 Start-Sleep -Milliseconds 700
 $primary = Find-ChildButton -Window $win -Texts @('Install')
 if (-not $primary) { Write-Error "the Install button is missing (failure path)"; exit 1 }
 Invoke-ChildClick $primary
 $dlg = Wait-ModalDialog -TimeoutSeconds 25
-if ($dlg -eq [IntPtr]::Zero) { Write-Error "the file-error dialog never appeared"; exit 1 }
+if ($dlg -eq [IntPtr]::Zero) { Note-CaptureFailure "the file-error dialog never appeared" $win }
 Start-Sleep -Milliseconds 500
 Save-WindowShot $dlg '14-error-file-locked'
 # Cancel the retry prompt: the installation aborts into .onInstFailed.
@@ -427,4 +447,8 @@ Wait-ProcessExit $p 20
 Clean-RegistryState
 Stop-Installer
 Start-Sleep -Milliseconds 400
+if ($script:captureFailures -gt 0) {
+  Write-Error "$($script:captureFailures) capture stage(s) failed; the artifact still carries what rendered"
+  exit 1
+}
 Write-Host "capture complete"
