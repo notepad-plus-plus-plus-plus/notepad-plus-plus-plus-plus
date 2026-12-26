@@ -244,6 +244,24 @@ function Get-ChildDump {
   return ($info.Texts -join ' | ')
 }
 
+function Get-ChildGeometry {
+  # One line per top-level child: class, id, and screen rect. The band
+  # hunt needs shapes, not just texts.
+  param([IntPtr] $Window)
+  $lines = New-Object 'System.Collections.Generic.List[string]'
+  $cb = [NotepadVis+EnumProc]{
+    param($h, $lp)
+    $cls = New-Object System.Text.StringBuilder 64
+    [void][NotepadVis]::GetClassName($h, $cls, 64)
+    $r = New-Object NotepadVis+RECT
+    [void][NotepadVis]::GetWindowRect($h, [ref]$r)
+    $lines.Add(("id={0} class={1} rect=({2},{3})-({4},{5})" -f [NotepadVis]::GetDlgCtrlID($h), $cls.ToString(), $r.L, $r.T, $r.R, $r.B))
+    return $true
+  }
+  [void][NotepadVis]::EnumChildWindows($Window, $cb, [IntPtr]::Zero)
+  return ($lines -join '; ')
+}
+
 $script:captureFailures = 0
 
 function Note-CaptureFailure {
@@ -294,6 +312,7 @@ if ($win -eq [IntPtr]::Zero) { Note-CaptureFailure "the installer window never a
 [void][NotepadVis]::SetForegroundWindow($win)
 Start-Sleep -Milliseconds 700
 Save-WindowShot $win '01-main-fresh-light'
+Write-Host "main page children: $(Get-ChildGeometry -Window $win)" 
 
 # The Change action opens the folder picker.
 $change = Find-ChildButton -Window $win -Texts @('Change...')

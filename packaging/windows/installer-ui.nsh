@@ -259,6 +259,18 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
     ShowWindow $0 ${SW_HIDE}
     GetDlgItem $0 $HWNDPARENT 3 ; Back
     ShowWindow $0 ${SW_HIDE}
+    ; The header's white background rect and friends are zero-sized as
+    ; well as hidden: NSIS re-shows them between pages, and a re-shown
+    ; SS_WHITERECT painted a blank band over the rail in the release
+    ; screenshots.
+    GetDlgItem $0 $HWNDPARENT 1037
+    System::Call "user32::SetWindowPos(p $0, i 0, i 0, i 0, i 0, i 0, i 0x34) i ."
+    GetDlgItem $0 $HWNDPARENT 1038
+    System::Call "user32::SetWindowPos(p $0, i 0, i 0, i 0, i 0, i 0, i 0x34) i ."
+    GetDlgItem $0 $HWNDPARENT 1039
+    System::Call "user32::SetWindowPos(p $0, i 0, i 0, i 0, i 0, i 0, i 0x34) i ."
+    GetDlgItem $0 $HWNDPARENT 1256
+    System::Call "user32::SetWindowPos(p $0, i 0, i 0, i 0, i 0, i 0, i 0x34) i ."
     GetDlgItem $0 $HWNDPARENT 1 ; Next (kept for Enter; hidden)
     ShowWindow $0 ${SW_HIDE}
     GetDlgItem $0 $HWNDPARENT 1018
@@ -364,6 +376,10 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
     ${NSD_CreateIcon} $NotepadPX $NotepadPY $NotepadPSize $NotepadPSize ""
     Pop $NotepadLogo
     System::Call "kernel32::GetModuleHandleW(i 0) p .r2"
+    ; The icon group's best frame, scaled down by the system: LoadImage
+    ; alone hands back the 32-pixel frame stretched to the rail's size.
+    System::Call "comctl32::LoadIconWithScaleDown(p r2, i 1, i $NotepadPSize, i $NotepadPSize, *p .r3) i ."
+    IntCmp $3 0 0 _notepad_logo_ready _notepad_logo_ready
     System::Call "user32::LoadImageW(p r2, i 1, i 1, i $NotepadPSize, i $NotepadPSize, i 0) p .r3" ; IMAGE_ICON, resource 1
     IntCmp $3 0 0 _notepad_logo_ready _notepad_logo_ready
     System::Alloc 352 ; SHFILEINFOW
@@ -415,19 +431,17 @@ _notepad_logo_ready:
   FunctionEnd
 
   ; $NotepadPX/PY/PW/PH/PText in, the BUTTON handle out on the stack.
-  ; The button drops its comctl theme so the palette drives the face;
-  ; it keeps native click, focus and keyboard behavior. The accent
-  ; face carries the page's primary action.
+  ; The page's primary action keeps the system's own push button - the
+  ; themed face is the one surface every Windows version draws well -
+  ; and carries BS_DEFPUSHBUTTON, so the platform gives it the
+  ; default-button treatment (accent border, Enter) for free. Custom
+  ; face fills are not used: a recolored classic button renders as a
+  ; Windows 95 bevel on some desktops, which the release screenshots
+  ; caught.
   Function ${PREFIX}NotepadCreateActionButton
     Push $0
-    nsDialogs::CreateControl BUTTON ${BS_PUSHBUTTON}|${WS_TABSTOP}|${WS_CHILD}|${WS_VISIBLE} 0 $NotepadPX $NotepadPY $NotepadPW $NotepadPH "$NotepadPText"
+    nsDialogs::CreateControl BUTTON ${BS_PUSHBUTTON}|${BS_DEFPUSHBUTTON}|${WS_TABSTOP}|${WS_CHILD}|${WS_VISIBLE} 0 $NotepadPX $NotepadPY $NotepadPW $NotepadPH "$NotepadPText"
     Pop $NotepadAction
-    System::Call "uxtheme::SetWindowTheme(p $NotepadAction, w '', w '') i ."
-    ${If} $NotepadDark == "1"
-      SetCtlColors $NotepadAction 0x00001B2B 0x004CC2FF
-    ${Else}
-      SetCtlColors $NotepadAction 0x00FFFFFF 0x002F6FED
-    ${EndIf}
     SendMessage $NotepadAction ${WM_SETFONT} $NotepadHFontBody 1
     Pop $0
     Push $NotepadAction
@@ -436,18 +450,12 @@ _notepad_logo_ready:
   FunctionEnd
 
   ; $NotepadPX/PY/PW/PH/PText in, the BUTTON handle out on the stack.
-  ; The secondary action: the same unthemed push button in the muted
-  ; track palette with ink text.
+  ; The secondary action: the system's own push button next to the
+  ; default-styled primary, our body font on the label.
   Function ${PREFIX}NotepadCreateSecondaryButton
     Push $0
     nsDialogs::CreateControl BUTTON ${BS_PUSHBUTTON}|${WS_TABSTOP}|${WS_CHILD}|${WS_VISIBLE} 0 $NotepadPX $NotepadPY $NotepadPW $NotepadPH "$NotepadPText"
     Pop $NotepadAction
-    System::Call "uxtheme::SetWindowTheme(p $NotepadAction, w '', w '') i ."
-    ${If} $NotepadDark == "1"
-      SetCtlColors $NotepadAction 0x00F1F2F6 0x0033353F
-    ${Else}
-      SetCtlColors $NotepadAction 0x001B1C22 0x00D5D9E2
-    ${EndIf}
     SendMessage $NotepadAction ${WM_SETFONT} $NotepadHFontBody 1
     Pop $0
     Push $NotepadAction
@@ -578,6 +586,8 @@ _notepad_logo_ready:
     Call ${PREFIX}NotepadScale
     Pop $1             ; the icon's pixel size at this DPI
     System::Call "kernel32::GetModuleHandleW(i 0) p .r2"
+    System::Call "comctl32::LoadIconWithScaleDown(p r2, i 1, i $1, i $1, *p .r3) i ."
+    IntCmp $3 0 0 _notepad_native_icon_ready _notepad_native_icon_ready
     System::Call "user32::LoadImageW(p r2, i 1, i 1, i $1, i $1, i 0) p .r3" ; IMAGE_ICON, resource 1
     IntCmp $3 0 0 _notepad_native_icon_ready _notepad_native_icon_ready
     System::Alloc 352  ; SHFILEINFOW
