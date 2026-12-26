@@ -846,8 +846,11 @@ Function NotepadPageMain
 FunctionEnd
 
 Function NotepadActionClick
-  ; The Next message runs the page's Leave validation first.
-  SendMessage $HWNDPARENT 0x408 1 0
+  ; The hidden Next button is the dialog's command id 1: a WM_COMMAND
+  ; for it runs the page's Leave validation first, exactly like Enter
+  ; does. NSIS has no dedicated "advance" message; the dead 0x408 this
+  ; used to send never advanced a page.
+  SendMessage $HWNDPARENT ${WM_COMMAND} 1 0
 FunctionEnd
 
 Function NotepadCancelClick
@@ -1002,12 +1005,12 @@ FunctionEnd
 
 Function NotepadLaunchClick
   StrCpy $NotepadLaunchApp 1
-  SendMessage $HWNDPARENT 0x408 1 0
+  SendMessage $HWNDPARENT ${WM_COMMAND} 1 0
 FunctionEnd
 
 Function NotepadCloseClick
   StrCpy $NotepadLaunchApp 0
-  SendMessage $HWNDPARENT 0x408 1 0
+  SendMessage $HWNDPARENT ${WM_COMMAND} 1 0
 FunctionEnd
 
 Function NotepadPageFinishLeave
@@ -1079,7 +1082,7 @@ FunctionEnd
 
 Function un.NotepadUninstallClick
   ${NSD_GetState} $NotepadCheckbox $NotepadDeleteData
-  SendMessage $HWNDPARENT 0x408 1 0
+  SendMessage $HWNDPARENT ${WM_COMMAND} 1 0
 FunctionEnd
 
 Function un.NotepadCancelClick
@@ -1173,7 +1176,7 @@ Function un.NotepadPageDone
 FunctionEnd
 
 Function un.NotepadCloseClick
-  SendMessage $HWNDPARENT 0x408 1 0
+  SendMessage $HWNDPARENT ${WM_COMMAND} 1 0
 FunctionEnd
 
 !endif ; NOTEPAD_INSTALLER_UI_NSH

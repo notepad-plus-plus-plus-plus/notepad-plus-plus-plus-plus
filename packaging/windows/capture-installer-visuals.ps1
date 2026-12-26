@@ -122,8 +122,14 @@ function Find-ChildButton {
 }
 
 function Invoke-ChildClick {
-  # Posts BN_CLICKED for the button to its parent dialog.
+  # Posts BN_CLICKED for the button to its parent dialog. A miss (the
+  # caller did not find the button) is a no-op, so one missing control
+  # cannot crash the remaining stages.
   param([pscustomobject] $Button)
+  if ($null -eq $Button -or -not $Button.Handle -or $Button.Handle -eq [IntPtr]::Zero) {
+    Write-Warning "no button to click"
+    return
+  }
   $parent = [NotepadVis]::GetAncestor($Button.Handle, [NotepadVis]::GA_ROOT)
   $wp = [IntPtr]((($Button.Id -shl 16) -bor 0) -band 0xFFFFFFFF)
   [void][NotepadVis]::PostMessageW($parent, $WM_COMMAND, $wp, $Button.Handle)
@@ -185,20 +191,22 @@ function Wait-ChildText {
 }
 
 function Wait-ModalDialog {
-  # A visible #32770 owned by our thread (file errors, the abort
-  # warning, the folder picker).
-  param([int] $TimeoutSeconds = 15)
+  # A visible #32770 other than the installer's own window (NSIS's
+  # wizard window is itself class #32770, so it is excluded by handle):
+  # the abort warning, the folder picker, the file-error prompt.
+  param([int] $TimeoutSeconds = 15, [IntPtr] $Exclude = [IntPtr]::Zero)
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
   while ((Get-Date) -lt $deadline) {
-    $found = [IntPtr]::Zero
     $cb = [NotepadVis+EnumProc]{
       param($h, $lp)
       if (-not [NotepadVis]::IsWindowVisible($h)) { return $true }
+      if ($h -eq $script:excludeWindow) { return $true }
       $cls = New-Object System.Text.StringBuilder 64
       [void][NotepadVis]::GetClassName($h, $cls, 64)
       if ($cls.ToString() -eq '#32770') { $script:found = $h; return $false }
       return $true
     }
+    $script:excludeWindow = $Exclude
     $script:found = [IntPtr]::Zero
     [void][NotepadVis]::EnumWindows($cb, [IntPtr]::Zero)
     if ($script:found -ne [IntPtr]::Zero) { return $script:found }
@@ -291,7 +299,7 @@ Save-WindowShot $win '01-main-fresh-light'
 $change = Find-ChildButton -Window $win -Texts @('Change...')
 if (-not $change) { Note-CaptureFailure "the Change button is missing on the main page" $win }
 Invoke-ChildClick $change
-$dlg = Wait-ModalDialog -TimeoutSeconds 15
+$dlg = Wait-ModalDialog -TimeoutSeconds 15 -Exclude $win
 if ($dlg -eq [IntPtr]::Zero) { Note-CaptureFailure "the folder picker never appeared" $win }
 Start-Sleep -Milliseconds 500
 Save-WindowShot $dlg '02-change-location-dialog'
@@ -302,7 +310,7 @@ Start-Sleep -Milliseconds 600
 $cancel = Find-ChildButton -Window $win -Texts @('Cancel')
 if (-not $cancel) { Note-CaptureFailure "the Cancel button is missing on the main page" $win }
 Invoke-ChildClick $cancel
-$dlg = Wait-ModalDialog -TimeoutSeconds 15
+$dlg = Wait-ModalDialog -TimeoutSeconds 15 -Exclude $win
 if ($dlg -eq [IntPtr]::Zero) { Note-CaptureFailure "the cancel confirmation never appeared" $win }
 Start-Sleep -Milliseconds 400
 Save-WindowShot $dlg '03-cancel-warning'
@@ -427,7 +435,7 @@ Start-Sleep -Milliseconds 700
 $primary = Find-ChildButton -Window $win -Texts @('Install')
 if (-not $primary) { Write-Error "the Install button is missing (failure path)"; exit 1 }
 Invoke-ChildClick $primary
-$dlg = Wait-ModalDialog -TimeoutSeconds 25
+$dlg = Wait-ModalDialog -TimeoutSeconds 25 -Exclude $win
 if ($dlg -eq [IntPtr]::Zero) { Note-CaptureFailure "the file-error dialog never appeared" $win }
 Start-Sleep -Milliseconds 500
 Save-WindowShot $dlg '14-error-file-locked'
