@@ -55,6 +55,12 @@ pub struct HeadInfo {
 pub struct GitRepo {
     inner: git2::Repository,
     root: PathBuf,
+    /// The worktree's canonical spelling, when it resolves on disk.
+    /// Windows hands the same directory to libgit2 and to the standard
+    /// library in different forms (an 8.3 alias such as `RUNNER~1`
+    /// against the full `runneradmin`), so this second spelling lets
+    /// [`GitRepo::relative_path`] compare both sides.
+    canonical_root: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for GitRepo {
@@ -75,9 +81,11 @@ impl GitRepo {
             .workdir()
             .ok_or_else(|| GitError::NotARepository(root.to_path_buf()))?
             .to_path_buf();
+        let canonical_root = std::fs::canonicalize(&workdir).ok();
         Ok(Self {
             inner,
             root: workdir,
+            canonical_root,
         })
     }
 
@@ -157,6 +165,14 @@ impl GitRepo {
     /// a relative path is already treated as worktree-relative (the
     /// application always passes absolute tab paths, the tests pass
     /// bare names). Absolute paths outside the worktree return `None`.
+    ///
+    /// One physical worktree reaches the codebase under several
+    /// spellings: Windows reports its temp directory to libgit2 in full
+    /// while the standard library receives an 8.3 alias, and
+    /// `canonicalize` adds a `\\?\` verbatim prefix. A failed textual
+    /// strip therefore falls back to normalized comparison, and then
+    /// to the input's resolved spelling, before declaring the path
+    /// outside the worktree.
     pub fn relative_path(&self, path: &Path) -> Option<PathBuf> {
         if let Ok(relative) = path.strip_prefix(&self.root) {
             return Some(relative.to_path_buf());
@@ -164,7 +180,87 @@ impl GitRepo {
         if path.is_relative() {
             return Some(path.to_path_buf());
         }
+        let roots = [Some(self.root.as_path()), self.canonical_root.as_deref()];
+        for root in roots.iter().flatten() {
+            if let Some(relative) = strip_normalized(path, root) {
+                return Some(relative);
+            }
+        }
+        let resolved = resolve_existing(path)?;
+        for root in roots.iter().flatten() {
+            if let Some(relative) = strip_normalized(&resolved, root) {
+                return Some(relative);
+            }
+        }
         None
+    }
+}
+
+/// Strips `root` from `path` after normalizing both spellings.
+///
+/// Windows accepts several spellings of one physical path: `\` and `/`
+/// separators, `\\?\`-verbatim prefixes from `canonicalize`, and —
+/// with `fold`, which the caller enables on Windows only, where the
+/// default filesystem matches case-insensitively — different ASCII
+/// case.
+fn strip_normalized(path: &Path, root: &Path) -> Option<PathBuf> {
+    strip_normalized_with(path, root, cfg!(windows))
+}
+
+fn strip_normalized_with(path: &Path, root: &Path, fold: bool) -> Option<PathBuf> {
+    let path_text = comparable(path, fold);
+    let root_text = comparable(root, fold);
+    let rest = path_text.strip_prefix(&root_text)?;
+    if rest.is_empty() {
+        return Some(PathBuf::new());
+    }
+    // `C:\foo` is not inside `C:\fo`: without a trailing separator on
+    // the root, the remainder must open with one.
+    if !root_text.ends_with('\\') && !rest.starts_with('\\') {
+        return None;
+    }
+    Some(PathBuf::from(rest.trim_start_matches('\\')))
+}
+
+/// One spelling of `path` that separator, verbatim-prefix, and (when
+/// `fold`) case differences cannot tell apart.
+fn comparable(path: &Path, fold: bool) -> String {
+    let mut text = path.to_string_lossy().replace('/', "\\");
+    if let Some(stripped) = text.strip_prefix(r"\\?\UNC\") {
+        text = format!(r"\\{stripped}");
+    } else if let Some(stripped) = text.strip_prefix(r"\\?\") {
+        text = stripped.to_string();
+    }
+    while text.len() > 3 && text.ends_with('\\') {
+        text.truncate(text.len() - 1);
+    }
+    if fold { text.to_lowercase() } else { text }
+}
+
+/// Resolves the real spelling of `path` as far as it exists on disk.
+///
+/// `canonicalize` needs every component to exist, and a buffer's file
+/// may be deleted or never written. The alias information lives in
+/// the directory part — the temp directory, not the file — so
+/// resolving the deepest existing ancestor and appending the rest
+/// restores a spelling that compares equal to the worktree's.
+fn resolve_existing(path: &Path) -> Option<PathBuf> {
+    let mut existing = path;
+    let mut suffix = PathBuf::new();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(existing) {
+            if suffix.as_os_str().is_empty() {
+                return Some(real);
+            }
+            return Some(real.join(&suffix));
+        }
+        match existing.parent().zip(existing.file_name()) {
+            Some((parent, name)) => {
+                suffix = PathBuf::from(name).join(&suffix);
+                existing = parent;
+            }
+            None => return None,
+        }
     }
 }
 
@@ -278,5 +374,99 @@ mod tests {
         );
         let outside = TempDir::new().expect("tempdir");
         assert!(handle.relative_path(outside.path()).is_none());
+    }
+
+    #[test]
+    fn normalized_stripping_accepts_aliased_spellings() {
+        let root = Path::new(r"C:\repo");
+        let portable = |relative: Option<PathBuf>| {
+            relative.map(|path| path.to_string_lossy().replace('\\', "/"))
+        };
+        // The same directory under different spellings — separators,
+        // case, a canonicalize verbatim prefix — strips to the same
+        // relative path.
+        assert_eq!(
+            portable(strip_normalized_with(
+                Path::new(r"C:\repo\src\main.rs"),
+                root,
+                true
+            )),
+            Some("src/main.rs".to_string())
+        );
+        assert_eq!(
+            portable(strip_normalized_with(
+                Path::new(r"c:\REPO\src\main.rs"),
+                root,
+                true
+            )),
+            Some("src/main.rs".to_string())
+        );
+        assert_eq!(
+            portable(strip_normalized_with(
+                Path::new(r"\\?\C:\repo\src\main.rs"),
+                root,
+                true
+            )),
+            Some("src/main.rs".to_string())
+        );
+        assert_eq!(
+            portable(strip_normalized_with(
+                Path::new("C:/repo/src/main.rs"),
+                root,
+                true
+            )),
+            Some("src/main.rs".to_string())
+        );
+        // `C:\repo2` is a different directory, not a substring.
+        assert_eq!(
+            strip_normalized_with(Path::new(r"C:\repo2\main.rs"), root, true),
+            None
+        );
+        // Outside Windows the filesystem matches case-sensitively, so
+        // an aliased case must not strip there.
+        assert_eq!(
+            strip_normalized_with(Path::new(r"c:\REPO\src\main.rs"), root, false),
+            None
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn relative_paths_resolve_aliased_inputs() {
+        use std::os::unix::fs::symlink;
+        let repo = TempDir::new().expect("tempdir");
+        git2::Repository::init(repo.path()).expect("init");
+        let handle = GitRepo::open(repo.path()).expect("open");
+
+        // One worktree, two spellings: the input arrives through a
+        // symlink while the handle was opened on the real directory,
+        // and the target file does not even exist. This is the Windows
+        // runner's situation (`RUNNER~1` beside `runneradmin`) made
+        // portable.
+        let alias_home = TempDir::new().expect("tempdir");
+        let alias = alias_home.path().join("alias");
+        symlink(repo.path(), &alias).expect("symlink");
+        // The comparison goes through a portable form: `relative_path`
+        // keeps the input's separators, and a Windows-spelled input on
+        // another platform would carry them into the relative path.
+        let portable = |relative: Option<PathBuf>| {
+            relative.map(|path| path.to_string_lossy().replace('\\', "/"))
+        };
+        let through_alias = alias.join("src/main.rs");
+        assert_eq!(
+            portable(handle.relative_path(&through_alias)),
+            Some("src/main.rs".to_string()),
+            "an aliased input resolves against the real worktree"
+        );
+
+        // The mirror image: the handle opened through the alias, the
+        // input in the real spelling.
+        let aliased = GitRepo::open(&alias).expect("open");
+        let real = repo.path().join("src/main.rs");
+        assert_eq!(
+            portable(aliased.relative_path(&real)),
+            Some("src/main.rs".to_string()),
+            "a real input resolves against an aliased worktree"
+        );
     }
 }
