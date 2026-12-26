@@ -68,11 +68,22 @@ Add-Type -AssemblyName System.Drawing
 $WM_COMMAND = 0x111
 
 function Get-InstallerWindow {
+  # The caption matches by prefix: NSIS renders the title with a
+  # trailing space, which an exact FindWindow would miss.
   param([string] $Title, [int] $TimeoutSeconds = 30)
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
   while ((Get-Date) -lt $deadline) {
-    $h = [NotepadVis]::FindWindowW($null, $Title)
-    if ($h -ne [IntPtr]::Zero -and [NotepadVis]::IsWindowVisible($h)) { return $h }
+    $cb = [NotepadVis+EnumProc]{
+      param($h, $lp)
+      if (-not [NotepadVis]::IsWindowVisible($h)) { return $true }
+      $t = [NotepadVis]::Text($h)
+      if ($t.TrimEnd().StartsWith($script:wantTitle)) { $script:found = $h; return $false }
+      return $true
+    }
+    $script:wantTitle = $Title
+    $script:found = [IntPtr]::Zero
+    [void][NotepadVis]::EnumWindows($cb, [IntPtr]::Zero)
+    if ($script:found -ne [IntPtr]::Zero) { return $script:found }
     Start-Sleep -Milliseconds 200
   }
   return [IntPtr]::Zero

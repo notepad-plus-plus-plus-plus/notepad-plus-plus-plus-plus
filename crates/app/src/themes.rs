@@ -171,6 +171,19 @@ pub fn install_builtin_themes(cx: &mut App) {
     });
 }
 
+/// Applies the editor's font preferences to the toolkit's global theme:
+/// every editor renders with the theme's monospace family and size, so
+/// the preference lands there. The logical name `monospace` (and an
+/// empty string) keeps the platform's resolved default family untouched.
+pub fn apply_editor_font(family: &str, size: f64, cx: &mut App) {
+    UiTheme::update(cx, |ui| {
+        if !family.is_empty() && family != "monospace" {
+            ui.mono_font_family = family.to_string().into();
+        }
+        ui.mono_font_size = gpui_kit::px(size as f32);
+    });
+}
+
 /// Applies the persisted colour scheme: the built-in light and dark
 /// schemes through the toolkit's mode switch, the named schemes from
 /// the registry, and System follows the operating system.

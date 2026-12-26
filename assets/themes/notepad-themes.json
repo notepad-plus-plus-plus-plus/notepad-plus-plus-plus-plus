@@ -144,7 +144,7 @@
         "scrollbar.background": "#f3f3f3",
         "scrollbar.thumb.background": "#c8c8c8",
         "scrollbar.thumb.hover.background": "#b5b5b5",
-        "overlay": "#ffffffcc",
+        "overlay": "#1b1b1b4d",
         "drop_target.background": "#e5f1fb"
       },
       "highlight": {
@@ -243,7 +243,7 @@
         "scrollbar.background": "#f0f1f8",
         "scrollbar.thumb.background": "#c3c8dd",
         "scrollbar.thumb.hover.background": "#adb4d2",
-        "overlay": "#ffffffcc",
+        "overlay": "#2327414d",
         "drop_target.background": "#e4e6fc"
       },
       "highlight": {
@@ -342,7 +342,7 @@
         "scrollbar.background": "#f3f3f3",
         "scrollbar.thumb.background": "#c8c8c8",
         "scrollbar.thumb.hover.background": "#b5b5b5",
-        "overlay": "#ffffffcc",
+        "overlay": "#1b1b1b4d",
         "drop_target.background": "#e5f1fb"
       },
       "highlight": {

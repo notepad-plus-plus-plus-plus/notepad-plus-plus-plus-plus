@@ -34,7 +34,9 @@ use gpui_kit::{
     component::status_bar::StatusBar,
     component::tab::{Tab, TabBar},
     component::tree::{TreeEntry, TreeEvent, TreeState, tree},
-    component::{ActiveTheme, Disableable, GlobalState, Selectable, TitleBar, WindowExt},
+    component::{
+        ActiveTheme, Disableable, GlobalState, Selectable, Sizable, Size, TitleBar, WindowExt,
+    },
     *,
 };
 
@@ -709,6 +711,21 @@ const DOCUMENT_MAP_VIEWPORT_ALPHA: f32 = 0.18;
 
 /// Smallest Document Map viewport rectangle height in logical pixels.
 const DOCUMENT_MAP_VIEWPORT_MIN: f32 = 6.0;
+
+/// The widest a document tab grows before its label truncates with an
+/// ellipsis; a long name narrows instead of pushing its neighbors' close
+/// buttons out of reach.
+const TAB_MAX_WIDTH: f32 = 200.0;
+
+/// The gap between a tab's modified dot and its close button.
+const TAB_SUFFIX_GAP: f32 = 3.0;
+
+/// The modified-document dot's diameter, in logical pixels.
+const TAB_MODIFIED_DOT: f32 = 6.0;
+
+/// The status bar's one text size: every segment reads at the same
+/// optical weight, the way the reference's bar does.
+const STATUS_BAR_TEXT: f32 = 12.0;
 
 /// Everything the dynamic parts of the menu bar show.
 ///
@@ -3302,6 +3319,11 @@ pub struct AppShell {
     prefs_recent_input: Entity<InputState>,
     prefs_interval_input: Entity<InputState>,
     prefs_backup_dir_input: Entity<InputState>,
+    /// The Editor section's font fields: the family renders the document
+    /// text (the logical name `monospace` keeps the platform default),
+    /// and the size scales it.
+    prefs_font_family_input: Entity<InputState>,
+    prefs_font_size_input: Entity<InputState>,
     /// The active or last Find in Files run, shown in the results panel.
     fif_find_results: Option<FindInFilesRun>,
     /// The Find All in Current Document results, while the panel shows
@@ -3499,6 +3521,10 @@ impl AppShell {
             cx.new(|cx| InputState::new(window, cx).placeholder("Snapshot interval (seconds)"));
         let prefs_backup_dir_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Backup directory"));
+        let prefs_font_family_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Font family"));
+        let prefs_font_size_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Font size"));
         let function_list_filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter symbols"));
         // Filter keystrokes re-render the panel's rows; the input owns
@@ -3589,6 +3615,8 @@ impl AppShell {
             prefs_recent_input,
             prefs_interval_input,
             prefs_backup_dir_input,
+            prefs_font_family_input,
+            prefs_font_size_input,
             fif_find_results: None,
             document_find_results: None,
             fif_replace_results: None,
@@ -4635,6 +4663,51 @@ impl AppShell {
         );
     }
 
+    /// Closes every tab to the right of `index`, asking once when any of
+    /// them has unsaved changes; the tab at `index` (and everything left
+    /// of it) stays untouched whether it is active or not.
+    fn close_to_right(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_discard_any_beyond(
+            index,
+            move |shell, _window, cx| {
+                let count = shell.tabs.len();
+                for victim in ((index + 1)..count).rev() {
+                    shell.tabs[victim].dispose_decorations(&mut *cx);
+                    shell.remove_tab_snapshot(victim);
+                }
+                shell.tabs.truncate(index + 1);
+                if shell.active > index {
+                    shell.active = index;
+                }
+                shell.sync_session(cx);
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Applies a drag reorder from the tab strip: `to` is the slot the
+    /// dragged tab occupies once the move has taken it out of `from`
+    /// (the bar computes the side of the drop). The dragged document
+    /// stays active and follows its tab, the way browser tabs behave.
+    fn reorder_tab(
+        &mut self,
+        from: usize,
+        to: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if from >= self.tabs.len() || to >= self.tabs.len() || from == to {
+            return;
+        }
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.active = active_after_reorder(self.active, from, to);
+        self.sync_session(cx);
+        cx.notify();
+    }
+
     /// Saves every modified tab that has a path; untitled ones are
     /// reported because each needs its own Save As prompt.
     fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -5155,8 +5228,8 @@ impl AppShell {
                 .flex()
                 .flex_col()
                 .border_r_1()
-                .border_color(theme.border)
-                .bg(theme.background)
+                .border_color(theme.sidebar_border)
+                .bg(theme.sidebar)
                 .child(
                     div()
                         .id("sidebar-header")
@@ -6125,6 +6198,40 @@ impl AppShell {
         let receiver = window.prompt(
             PromptLevel::Warning,
             "Other documents have unsaved changes. Continuing discards them.",
+            None,
+            &["Cancel", "Continue"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if receiver.await == Ok(1) {
+                this.update_in(cx, |shell, window, cx| proceed(shell, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Asks once when any tab beyond `index` has unsaved changes, then
+    /// runs `proceed` (Close to the Right semantics).
+    fn confirm_discard_any_beyond(
+        &mut self,
+        index: usize,
+        proceed: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self
+            .tabs
+            .iter()
+            .enumerate()
+            .any(|(position, tab)| position > index && tab.modified)
+        {
+            proceed(self, window, cx);
+            return;
+        }
+        let receiver = window.prompt(
+            PromptLevel::Warning,
+            "Documents to the right have unsaved changes. Continuing discards them.",
             None,
             &["Cancel", "Continue"],
             cx,
@@ -8475,6 +8582,8 @@ impl AppShell {
             .to_string();
         let backup_directory = self.preferences.backup.custom_directory.clone();
         let autoc_from = self.preferences.completion.from_char.to_string();
+        let font_family = self.preferences.editor.font_family.clone();
+        let font_size = self.preferences.editor.font_size.to_string();
         self.prefs_tab_input
             .update(cx, |state, cx| state.set_value(tab_size, window, cx));
         self.prefs_recent_input
@@ -8486,6 +8595,10 @@ impl AppShell {
         });
         self.prefs_autoc_from_input
             .update(cx, |state, cx| state.set_value(autoc_from, window, cx));
+        self.prefs_font_family_input
+            .update(cx, |state, cx| state.set_value(font_family, window, cx));
+        self.prefs_font_size_input
+            .update(cx, |state, cx| state.set_value(font_size, window, cx));
         self.dialog = Some(DialogKind::Preferences);
         cx.notify();
     }
@@ -8593,11 +8706,53 @@ impl AppShell {
             );
             return;
         }
+        // The Editor section's font: the family may be any installed name
+        // (or the logical `monospace`), the size must parse into the
+        // settings' validated range.
+        let font_family = self
+            .prefs_font_family_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        let font_size = match self
+            .prefs_font_size_input
+            .read(cx)
+            .value()
+            .trim()
+            .parse::<f64>()
+        {
+            Ok(size) if (5.0..=72.0).contains(&size) => size,
+            _ => {
+                self.pending_preferences = Some(pending);
+                self.dialog = Some(DialogKind::Preferences);
+                report_problem(
+                    "Preferences",
+                    "the font size must be a number between 5 and 72",
+                    window,
+                    cx,
+                );
+                return;
+            }
+        };
+        if font_family.is_empty() {
+            self.pending_preferences = Some(pending);
+            self.dialog = Some(DialogKind::Preferences);
+            report_problem(
+                "Preferences",
+                "the font family cannot be empty; use monospace for the platform default",
+                window,
+                cx,
+            );
+            return;
+        }
         pending.editor.tab_size = tab_size;
         pending.general.recent_files_limit = recent_limit;
         pending.general.snapshot_interval_seconds = interval;
         pending.backup.custom_directory = backup_directory;
         pending.completion.from_char = autoc_from;
+        pending.editor.font_family = font_family.clone();
+        pending.editor.font_size = font_size;
         let show_line_numbers = pending.editor.show_line_numbers;
         let word_wrap = pending.editor.word_wrap;
         let show_whitespace = pending.editor.show_whitespace;
@@ -8613,7 +8768,9 @@ impl AppShell {
         // The editor-visible settings reach every open tab, not just the
         // active one; the snapshot loop picks up its interval on the next
         // pass by reading the preferences each tick. A split pane over the
-        // active tab picks them up too.
+        // active tab picks them up too. The font lands on the toolkit's
+        // global theme, which every editor renders with.
+        crate::themes::apply_editor_font(&font_family, font_size, cx);
         for tab in &self.tabs {
             tab.editor.update(cx, |state, cx| {
                 state.set_line_number(show_line_numbers, window, cx);
@@ -12699,6 +12856,10 @@ impl AppShell {
     }
 
     /// The status bar row: position on the left, document facts on the right.
+    ///
+    /// Every segment is one size, and the document-state segments carry
+    /// their own color so "Modified" reads as a state rather than as
+    /// another quiet fact.
     fn status_bar(&self, cx: &Context<Self>) -> impl IntoElement {
         let cursor = self.editor().read(cx).cursor_position();
         let position = format!("Ln {}, Col {}", cursor.line + 1, cursor.character + 1);
@@ -12706,18 +12867,20 @@ impl AppShell {
         let selection = self.editor().read(cx).selected_range();
         let sel = format!("Sel {}", selection.end - selection.start);
         let tab = self.tab();
+        let theme = cx.theme().clone();
 
         let mut left = div()
             .flex()
+            .items_center()
             .gap_4()
-            .text_size(px(12.))
+            .text_size(px(STATUS_BAR_TEXT))
             .child(position)
             .child(sel);
         if tab.modified {
-            left = left.child("Modified");
+            left = left.child(div().text_color(theme.warning).child("Modified"));
         }
         if tab.read_only {
-            left = left.child("Read-Only");
+            left = left.child(div().text_color(theme.muted_foreground).child("Read-Only"));
         }
         left = left.child(format!(
             "{} lines · {} words · {} chars",
@@ -12726,8 +12889,9 @@ impl AppShell {
 
         let mut right = div()
             .flex()
+            .items_center()
             .gap_4()
-            .text_size(px(12.))
+            .text_size(px(STATUS_BAR_TEXT))
             .child(format!("{}%", self.zoom_percent()))
             .child(describe_endings(&tab.census))
             .child(describe_encoding(tab.document.as_ref()));
@@ -13081,7 +13245,7 @@ impl AppShell {
             div()
                 .absolute()
                 .inset_0()
-                .bg(rgba(0x00000059))
+                .bg(cx.theme().overlay)
                 .flex()
                 .items_center()
                 .justify_center()
@@ -13871,6 +14035,25 @@ impl AppShell {
                         .child(bordered(
                             Input::new(&self.prefs_tab_input).into_any_element(),
                         ))
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().text_size(px(12.)).child("Font family"))
+                        .child(bordered(
+                            Input::new(&self.prefs_font_family_input).into_any_element(),
+                        ))
+                        .child(div().text_size(px(12.)).child("Font size"))
+                        .child(bordered(
+                            Input::new(&self.prefs_font_size_input).into_any_element(),
+                        ))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(cx.theme().muted_foreground)
+                                .child("monospace = the platform default"),
+                        )
                         .into_any_element(),
                     section("General"),
                     div()
@@ -15768,19 +15951,52 @@ impl AppShell {
     /// Every tab owns one editor state, so switching tabs only swaps which
     /// editor entity the editor area renders; buffers, undo stacks, marks,
     /// and scroll positions survive the switch untouched.
+    ///
+    /// Each tab carries its own close action (with the same unsaved-changes
+    /// confirmation the File menu's Close runs), a colored dot when the
+    /// document has unsaved changes, a right-click menu acting on the tab
+    /// under the pointer, drag reordering, and an overflow menu once the
+    /// documents stop fitting; long names truncate instead of pushing their
+    /// neighbors out of reach.
     fn tab_strip(&self, cx: &Context<Self>) -> impl IntoElement {
+        let shell = cx.entity();
+        let shell_reorder = cx.entity();
         let tabs = self
             .tabs
             .iter()
             .enumerate()
             .map(|(index, tab)| {
-                let mut label = tab.display_name();
-                if tab.modified {
-                    label.push_str(" •");
+                let modified = tab.modified;
+                let mut suffix = div()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .gap(px(TAB_SUFFIX_GAP));
+                if modified {
+                    suffix = suffix.child(
+                        div()
+                            .id(SharedString::from(format!("tab-modified-{index}")))
+                            .size(px(TAB_MODIFIED_DOT))
+                            .rounded_full()
+                            .bg(cx.theme().warning),
+                    );
                 }
+                suffix = suffix.child(
+                    Button::new(SharedString::from(format!("tab-close-{index}")))
+                        .ghost()
+                        .compact()
+                        .with_size(Size::XSmall)
+                        .icon(IconName::Close)
+                        .tooltip("Close")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.close_tab(index, window, cx);
+                        })),
+                );
                 Tab::new()
-                    .label(label)
+                    .label(tab.display_name())
                     .selected(index == self.active)
+                    .suffix(suffix)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.switch_tab(index, window, cx);
                     }))
@@ -15789,8 +16005,112 @@ impl AppShell {
 
         TabBar::new("document-tabs")
             .selected_index(self.active)
+            .menu(true)
+            .max_width(px(TAB_MAX_WIDTH))
+            .context_menu(move |index, menu, window, cx| {
+                tab_context_menu(shell.clone(), index, menu, window, cx)
+            })
+            .on_reorder(move |from, to, window, app| {
+                shell_reorder.update(app, |this, cx| this.reorder_tab(from, to, window, cx));
+            })
             .children(tabs)
     }
+}
+
+/// The document tab strip's right-click menu, acting on the tab the
+/// pointer is on rather than on whichever tab is active: the close
+/// entries all work on `index`, and the path entries only appear for
+/// documents that have one.
+fn tab_context_menu(
+    shell: Entity<AppShell>,
+    index: usize,
+    menu: PopupMenu,
+    _window: &mut Window,
+    _cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let weak = shell.downgrade();
+    let mut menu = menu.item(PopupMenuItem::new("Close").on_click(move |_, window, app| {
+        weak.update(app, |this, cx| this.close_tab(index, window, cx))
+            .ok();
+    }));
+    let weak = shell.downgrade();
+    menu = menu.item(
+        PopupMenuItem::new("Close All But This").on_click(move |_, window, app| {
+            weak.update(app, |this, cx| {
+                this.switch_tab(index, window, cx);
+                this.close_all_but_this(window, cx);
+            })
+            .ok();
+        }),
+    );
+    let weak = shell.downgrade();
+    menu = menu.item(
+        PopupMenuItem::new("Close to the Right").on_click(move |_, window, app| {
+            weak.update(app, |this, cx| this.close_to_right(index, window, cx))
+                .ok();
+        }),
+    );
+    let weak = shell.downgrade();
+    menu = menu.item(
+        PopupMenuItem::new("Close All").on_click(move |_, window, app| {
+            weak.update(app, |this, cx| this.close_all(window, cx)).ok();
+        }),
+    );
+    menu = menu.separator();
+
+    // The path entries read the tab's document at click time, so they
+    // describe the file the tab holds now, not the one it held when the
+    // menu was built.
+    let weak = shell.downgrade();
+    menu = menu.item(
+        PopupMenuItem::new("Copy Full Path").on_click(move |_, _window, app| {
+            weak.update(app, |this, cx| {
+                if let Some(path) = this
+                    .tabs
+                    .get(index)
+                    .and_then(|tab| tab.document.as_ref().map(|document| document.path.clone()))
+                {
+                    cx.write_to_clipboard(ClipboardItem::new_string(
+                        path.to_string_lossy().into_owned(),
+                    ));
+                }
+            })
+            .ok();
+        }),
+    );
+    let weak = shell.downgrade();
+    menu = menu.item(PopupMenuItem::new("Open Containing Folder").on_click(
+        move |_, window, app| {
+            weak.update(app, |this, cx| {
+                if let Some(path) = this
+                    .tabs
+                    .get(index)
+                    .and_then(|tab| tab.document.as_ref().map(|document| document.path.clone()))
+                {
+                    this.reveal_path_in_file_manager(&path, window, cx);
+                }
+            })
+            .ok();
+        },
+    ));
+    menu
+}
+
+/// The active-tab index after a drag reorder: the moved tab carries the
+/// selection with it, and every other tab's slot shifts once for the
+/// removal and once for the insertion.
+fn active_after_reorder(active: usize, from: usize, to: usize) -> usize {
+    if active == from {
+        return to;
+    }
+    let mut shifted = active;
+    if shifted > from {
+        shifted -= 1;
+    }
+    if shifted >= to {
+        shifted += 1;
+    }
+    shifted
 }
 
 /// Which part of the current document's path the Copy to Clipboard menu
@@ -17893,5 +18213,22 @@ mod tests {
             openers("javascript").contains(&"`".to_string()),
             "the script family pairs template literals"
         );
+    }
+
+    #[test]
+    fn the_reorder_keeps_the_dragged_tab_active() {
+        // [A,B,C]: dragging A onto the last slot carries the selection.
+        assert_eq!(active_after_reorder(0, 0, 2), 2);
+        // Dragging the last tab before the middle one shifts the middle
+        // tab one slot right, where the drop inserted.
+        assert_eq!(active_after_reorder(1, 2, 0), 2);
+        // A background tab between the endpoints slides one slot left.
+        assert_eq!(active_after_reorder(1, 0, 2), 0);
+        assert_eq!(active_after_reorder(1, 0, 1), 0);
+        // The dragged tab is active: it follows itself to the front.
+        assert_eq!(active_after_reorder(2, 2, 0), 0);
+        // A same-slot move changes nothing.
+        assert_eq!(active_after_reorder(1, 1, 1), 1);
+        assert_eq!(active_after_reorder(2, 1, 1), 2);
     }
 }

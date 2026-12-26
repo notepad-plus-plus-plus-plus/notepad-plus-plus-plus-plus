@@ -395,6 +395,15 @@ fn main() {
             // the Theme Gallery's named schemes register before it applies.
             themes::install_builtin_themes(cx);
             themes::apply_theme(preferences.editor.theme, cx);
+            // The saved editor font applies from the first frame too:
+            // every editor renders with the theme's monospace settings,
+            // so the preference lands there (Preferences applies the
+            // same helper when its edits are confirmed).
+            themes::apply_editor_font(
+                &preferences.editor.font_family,
+                preferences.editor.font_size,
+                cx,
+            );
             cx.activate(true);
             shell::register_keybindings(
                 cx,
