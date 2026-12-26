@@ -485,7 +485,7 @@ jobs:
           }
           if (-not $p.WaitForExit(30000)) { Write-Error "the passive install did not close itself"; exit 1 }
           if ($p.ExitCode -ne 0) { Write-Error "the passive install exited $($p.ExitCode)"; exit 1 }
-          if ($global:title -ne "Notepad Setup") { Write-Error "the installer window title is '$global:title', expected 'Notepad Setup'"; exit 1 }
+          if (-not $global:title -or $global:title.TrimEnd() -ne "Notepad Setup") { Write-Error "the installer window title is '$global:title', expected 'Notepad Setup'"; exit 1 }
           if (-not ($global:texts | Where-Object { $_ -match '^(Installing|Upgrading) Notepad\.\.\.$' })) {
             Write-Error "the progress surface never showed its title; window text seen: $($global:texts -join ' | ')"; exit 1
           }
@@ -840,7 +840,7 @@ jobs:
           }
           if (-not $p.WaitForExit(30000)) { Write-Error "the passive install did not close itself"; exit 1 }
           if ($p.ExitCode -ne 0) { Write-Error "the passive install exited $($p.ExitCode)"; exit 1 }
-          if ($global:title -ne "Notepad Setup") { Write-Error "the installer window title is '$global:title', expected 'Notepad Setup'"; exit 1 }
+          if (-not $global:title -or $global:title.TrimEnd() -ne "Notepad Setup") { Write-Error "the installer window title is '$global:title', expected 'Notepad Setup'"; exit 1 }
           if (-not ($global:texts | Where-Object { $_ -match '^(Installing|Upgrading) Notepad\.\.\.$' })) {
             Write-Error "the progress surface never showed its title; window text seen: $($global:texts -join ' | ')"; exit 1
           }

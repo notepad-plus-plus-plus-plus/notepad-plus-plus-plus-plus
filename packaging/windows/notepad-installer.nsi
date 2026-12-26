@@ -32,10 +32,17 @@ RequestExecutionLevel admin
 !define UNINSTKEY         "Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad"
 !define DATADIR           "notepadrust"
 
-; The wizard's title bar is "$(^Name) Setup": without a Name directive
-; NSIS falls back to its literal default "Name" and the installer
-; introduces itself as "Name Setup".
+; The product's identity for every "$(^Name)" reference (captions,
+; language strings): without a Name directive NSIS falls back to its
+; literal default "Name" and the installer introduces itself as
+; "Name Setup".
 Name "${PRODUCTNAME}"
+
+; Exact titlebar text for both wizard surfaces: the defaults
+; ('$(^Name) Setup' / '$(^Name) Uninstall') render with a trailing
+; space, and the release smoke compares the passive run's title.
+Caption "${PRODUCTNAME} Setup"
+UninstallCaption "${PRODUCTNAME} Uninstall"
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
