@@ -781,7 +781,7 @@ Function NotepadPageMain
   ${Else}
     StrCpy $0 "$(NotepadStatusFresh)"
   ${EndIf}
-  !insertmacro NotepadTextAt 204 84 332 36 "$0" $NotepadHFontSmall 2
+  !insertmacro NotepadTextAt 204 84 332 56 "$0" $NotepadHFontSmall 2
   Call NotepadCreateText
   Pop $NotepadBody
 
@@ -806,7 +806,7 @@ Function NotepadPageMain
   ; A note when the location sits outside Program Files.
   ${WordFind} "$INSTDIR" "$PROGRAMFILES64" "E+1" $0
   ${If} ${Errors}
-    !insertmacro NotepadTextAt 204 214 332 32 "$(NotepadProgramFilesNote)" $NotepadHFontSmall 2
+    !insertmacro NotepadTextAt 204 214 332 44 "$(NotepadProgramFilesNote)" $NotepadHFontSmall 2
     Call NotepadCreateText
     Pop $NotepadNote
   ${EndIf}

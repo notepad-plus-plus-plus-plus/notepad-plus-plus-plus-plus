@@ -103,6 +103,19 @@ Function un.NotepadGuiInit
 FunctionEnd
 
 ; ---------------------------------------------------------------------------
+; Uninstaller initialization: the shell context and registry view must
+; match the installer's writes before anything reads them, and the
+; confirm page names the version it is about to remove.
+; ---------------------------------------------------------------------------
+
+Function un.onInit
+  SetShellVarContext all
+  SetRegView 64
+  StrCpy $NotepadOldVersion ""
+  ReadRegStr $NotepadOldVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+FunctionEnd
+
+; ---------------------------------------------------------------------------
 ; Installer initialization: the arch guard, the command-line switches,
 ; the install directory, and the existing-installation detection.
 ; ---------------------------------------------------------------------------

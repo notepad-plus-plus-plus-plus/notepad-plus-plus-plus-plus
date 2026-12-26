@@ -538,6 +538,26 @@ jobs:
           if (-not $gone) { Write-Error "the uninstaller did not remove the installation"; exit 1 }
           if (-not (Test-Path (Join-Path $appdata "settings.toml"))) { Write-Error "the uninstaller destroyed the user's settings"; exit 1 }
 
+      - name: Capture the installer's visual states
+        # The interactive pages the smokes only assert by text, rendered
+        # and screenshotted on the real Windows desktop: the fresh,
+        # upgrade, reinstall and downgrade main pages, the location
+        # dialog, the cancel confirmation, the progress surface, the
+        # finish page, the dark theme, the uninstaller's pages, and the
+        # file-conflict failure path. The artifact is reviewed by hand;
+        # a rendered defect here never reaches the release silently.
+        shell: pwsh
+        run: |
+          $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
+          packaging\windows\capture-installer-visuals.ps1 -Setup "dist\Notepad_${v}_x64-setup.exe" -OutDir installer-visuals
+
+      - name: Upload the installer's visual states
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-visuals
+          path: installer-visuals/
+          if-no-files-found: error
+
       - name: Package the release binaries
         shell: pwsh
         run: |
