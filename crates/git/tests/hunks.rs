@@ -160,6 +160,68 @@ fn reverting_one_hunk_discards_exactly_that_edit() {
 }
 
 #[test]
+fn reverting_a_hunk_is_byte_precise_under_autocrlf() {
+    let repo = TempRepo::new();
+    repo.commit_file("data.txt", &layered(), "initial");
+    // A worktree the way `core.autocrlf = true` machines spell it:
+    // CRLF on disk, LF in the index, one edited line. The Windows
+    // runner's global configuration produces exactly this repository.
+    repo.repo
+        .config()
+        .expect("config")
+        .set_str("core.autocrlf", "true")
+        .expect("autocrlf");
+    let crlf = layered().replace('\n', "\r\n");
+    let edited = crlf.replace("line 27\r", "line 27 edited\r");
+    repo.modify_file("data.txt", &edited);
+
+    let handle = repo.handle();
+    let diff = npp_git::worktree_diff(&handle, Path::new("data.txt"))
+        .expect("diff")
+        .expect("differs");
+    let id = npp_git::HunkId::of(&diff, 0).expect("id");
+    npp_git::discard_worktree_hunk(&handle, Path::new("data.txt"), &id).expect("revert");
+
+    let bytes = std::fs::read(repo.root().join("data.txt")).expect("read");
+    assert_eq!(
+        String::from_utf8(bytes).expect("utf8"),
+        crlf,
+        "only the edited line reverted; no line's ending rewritten"
+    );
+}
+
+#[test]
+fn reverting_a_hunk_never_rewrites_untouched_lines() {
+    let repo = TempRepo::new();
+    repo.commit_file("data.txt", "one\ntwo\nthree\nfour\nfive\n", "initial");
+    repo.repo
+        .config()
+        .expect("config")
+        .set_str("core.autocrlf", "true")
+        .expect("autocrlf");
+    // Mixed endings in the worktree: lines one and four carry CRLF.
+    // The diff compares cleaned text, but the revert must preserve the
+    // raw bytes of every line outside the hunk and give the restored
+    // line the region's own ending.
+    repo.modify_file("data.txt", "one\r\ntwo\nthree edited\nfour\r\nfive\n");
+
+    let handle = repo.handle();
+    let diff = npp_git::worktree_diff(&handle, Path::new("data.txt"))
+        .expect("diff")
+        .expect("differs");
+    assert_eq!(diff.hunks.len(), 1);
+    let id = npp_git::HunkId::of(&diff, 0).expect("id");
+    npp_git::discard_worktree_hunk(&handle, Path::new("data.txt"), &id).expect("revert");
+
+    let bytes = std::fs::read(repo.root().join("data.txt")).expect("read");
+    assert_eq!(
+        bytes,
+        b"one\r\ntwo\nthree\nfour\r\nfive\n".as_slice(),
+        "untouched lines keep their exact bytes; the restored line takes the local style"
+    );
+}
+
+#[test]
 fn restaging_an_already_staged_hunk_is_refused() {
     let (repo, ids) = two_files_and_three_hunks();
     let handle = repo.handle();

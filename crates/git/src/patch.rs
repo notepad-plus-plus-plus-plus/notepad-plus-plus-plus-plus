@@ -7,7 +7,7 @@
 //! and refuses to run when the named hunk no longer matches, so a stale
 //! panel can never stage modifications the user did not select.
 
-use crate::diff::{FileDiff, Hunk, LineOrigin};
+use crate::diff::{FileDiff, Hunk, LineOrigin, UnifiedLine};
 use crate::error::{GitError, Result};
 
 /// Identifies one hunk inside one file's diff.
@@ -150,6 +150,150 @@ pub fn file_patch_text(diff: &FileDiff, reverse: bool) -> Result<String> {
         patch.push_str(&hunk_patch_text(diff, index, reverse)?);
     }
     Ok(patch)
+}
+
+/// Splices one hunk's reverse into raw worktree bytes.
+///
+/// libgit2 applies a worktree patch through its checkout path, and
+/// checkout runs the CRLF filter: on a machine with
+/// `core.autocrlf = true` (Git for Windows' default, and the Windows
+/// CI runner's configuration) reverting one hunk rewrote every line's
+/// ending in the file. The editor's contract is byte precision — the
+/// revert touches exactly the hunk's lines — so the engine performs
+/// the splice itself. The hunk's new side (context and additions)
+/// names the lines the live diff saw in the worktree; those lines are
+/// replaced by the old side (context and deletions), with untouched
+/// context lines keeping their raw bytes verbatim.
+pub(crate) fn revert_hunk_in_bytes(bytes: &[u8], hunk: &Hunk) -> Result<Vec<u8>> {
+    let lines = split_raw_lines(bytes);
+    // The new side is the worktree spelling: context plus additions.
+    let new_side: Vec<&UnifiedLine> = hunk
+        .lines
+        .iter()
+        .filter(|line| line.origin != LineOrigin::Deletion)
+        .collect();
+    let region_start = hunk.new_start.saturating_sub(1) as usize;
+    let region_end = region_start + new_side.len();
+    if region_end > lines.len() {
+        // The live diff described more worktree lines than the file
+        // holds; something moved between the diff and the splice.
+        return Err(GitError::HunkChanged);
+    }
+    for (offset, line) in new_side.iter().enumerate() {
+        if !same_text(
+            lines[region_start + offset].content,
+            line.content.as_bytes(),
+        ) {
+            return Err(GitError::HunkChanged);
+        }
+    }
+    if let Some(last) = new_side.last()
+        && last.no_newline
+        && (region_end != lines.len() || !lines[region_end - 1].ending.is_empty())
+    {
+        // The diff saw the file end mid-hunk, but the file continues
+        // past it; splicing would silently drop the rest.
+        return Err(GitError::HunkChanged);
+    }
+
+    // Restored lines take the ending the region itself uses, so a
+    // CRLF file regains CRLF lines and an LF file stays LF.
+    let local_ending = lines[region_start..region_end]
+        .iter()
+        .rev()
+        .find(|line| !line.ending.is_empty())
+        .map(|line| line.ending)
+        .unwrap_or(b"\n");
+
+    let mut out = Vec::with_capacity(bytes.len());
+    for line in &lines[..region_start] {
+        out.extend_from_slice(line.content);
+        out.extend_from_slice(line.ending);
+    }
+    let mut cursor = region_start;
+    for line in &hunk.lines {
+        match line.origin {
+            LineOrigin::Context => {
+                out.extend_from_slice(lines[cursor].content);
+                out.extend_from_slice(lines[cursor].ending);
+                cursor += 1;
+            }
+            LineOrigin::Addition => cursor += 1,
+            LineOrigin::Deletion => {
+                out.extend_from_slice(line.content.as_bytes());
+                if !line.no_newline {
+                    if local_ending == b"\r\n" && !line.content.ends_with('\r') {
+                        out.extend_from_slice(b"\r\n");
+                    } else {
+                        out.extend_from_slice(b"\n");
+                    }
+                }
+            }
+        }
+    }
+    for line in &lines[region_end..] {
+        out.extend_from_slice(line.content);
+        out.extend_from_slice(line.ending);
+    }
+    Ok(out)
+}
+
+/// The old side of one hunk as file bytes: context and deletions with
+/// plain newlines. Used when the worktree lost the file entirely and
+/// the revert restores the committed form.
+pub(crate) fn hunk_old_side_bytes(hunk: &Hunk) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in &hunk.lines {
+        if line.origin == LineOrigin::Addition {
+            continue;
+        }
+        out.extend_from_slice(line.content.as_bytes());
+        if !line.no_newline {
+            out.extend_from_slice(b"\n");
+        }
+    }
+    out
+}
+
+/// One worktree line: its bytes and the exact ending that followed
+/// them, so splicing can keep untouched bytes verbatim.
+struct RawLine<'a> {
+    content: &'a [u8],
+    ending: &'a [u8],
+}
+
+fn split_raw_lines(bytes: &[u8]) -> Vec<RawLine<'_>> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    for (index, byte) in bytes.iter().enumerate() {
+        if *byte == b'\n' {
+            let content_end = if index > start && bytes[index - 1] == b'\r' {
+                index - 1
+            } else {
+                index
+            };
+            lines.push(RawLine {
+                content: &bytes[start..content_end],
+                ending: &bytes[content_end..=index],
+            });
+            start = index + 1;
+        }
+    }
+    if start < bytes.len() {
+        lines.push(RawLine {
+            content: &bytes[start..],
+            ending: b"",
+        });
+    }
+    lines
+}
+
+/// Compares a raw line's bytes with the diff's spelling of the same
+/// line. The diff reports cleaned text (no trailing carriage return)
+/// while the raw worktree line may carry CRLF, and a committed line
+/// may itself store the carriage return; both spell one line.
+fn same_text(raw: &[u8], diff: &[u8]) -> bool {
+    raw == diff || raw.strip_suffix(b"\r") == Some(diff) || diff.strip_suffix(b"\r") == Some(raw)
 }
 
 fn push_file_header(patch: &mut String, diff: &FileDiff, reverse: bool) {

@@ -99,17 +99,29 @@ pub fn unstage_hunk(repo: &GitRepo, path: &Path, id: &HunkId) -> Result<()> {
 
 /// Reverts exactly one hunk in the worktree (worktree → index state).
 ///
-/// The hunk names an unstaged change; applying its reverse patch to the
-/// worktree discards exactly that hunk's edits and leaves every other
-/// unstaged hunk untouched.
+/// The hunk names an unstaged change; discarding it removes exactly
+/// that hunk's edits and leaves every other unstaged hunk — and every
+/// other byte of the file — untouched. The engine splices the hunk
+/// itself instead of applying the patch through libgit2's worktree
+/// path, whose writes run the checkout CRLF filter and re-encode the
+/// whole file's line endings on `core.autocrlf` machines (Git for
+/// Windows' default).
 pub fn discard_worktree_hunk(repo: &GitRepo, path: &Path, id: &HunkId) -> Result<()> {
     repo.refresh_index()?;
     let diff = live_worktree_diff(repo, path)?;
     let index = find_hunk(&diff, id)?;
-    let patch = hunk_patch_text(&diff, index, true)?;
-    let parsed = git2::Diff::from_buffer(patch.as_bytes())?;
-    repo.inner()
-        .apply(&parsed, git2::ApplyLocation::WorkDir, None)?;
+    let hunk = &diff.hunks[index];
+    let file = repo.root().join(&diff.path);
+    let reverted = match std::fs::read(&file) {
+        Ok(bytes) => crate::patch::revert_hunk_in_bytes(&bytes, hunk)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // The worktree lost the file entirely; the revert restores
+            // the hunk's old side, which is the committed form.
+            crate::patch::hunk_old_side_bytes(hunk)
+        }
+        Err(error) => return Err(error.into()),
+    };
+    std::fs::write(&file, reverted)?;
     Ok(())
 }
 
