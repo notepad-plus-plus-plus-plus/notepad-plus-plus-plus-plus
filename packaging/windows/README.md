@@ -99,7 +99,11 @@ release binaries, and run the smoke suite before publishing:
 3. passive install (`/P /NS /D=`): the styled GUI surface (theme,
    fonts, pages) that the silent run never touches, plus the
    auto-close contract — the wait only returns when the installer
-   closed itself,
+   closed itself. While the window lives, the smoke polls it and
+   asserts the title bar reads "Notepad Setup" and the progress
+   surface carries its "Installing Notepad..." control (a broken
+   surface here once blanked the page and poisoned the interactive
+   flow),
 4. uninstall through the installed `uninstall.exe /S _?=` with polling
    until the key and files are gone,
 5. a same-version reinstall over a seeded settings file to prove the

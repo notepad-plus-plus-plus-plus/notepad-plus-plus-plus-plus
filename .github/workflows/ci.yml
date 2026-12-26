@@ -440,7 +440,11 @@ jobs:
       - name: Smoke the passive installation
         # /P exercises the styled GUI surface (theme, fonts, pages) that
         # the silent smoke never touches, and its auto-close contract:
-        # -Wait only returns when the installer closed itself.
+        # the wait only returns when the installer closed itself. While
+        # the window lives, the smoke polls it and asserts the title bar
+        # reads "Notepad Setup" and the progress surface carries its
+        # "Installing Notepad..." control — a broken surface here once
+        # blanked the whole page behind a poisoned interpreter stack.
         shell: pwsh
         run: |
           $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
@@ -448,8 +452,43 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke-passive"
           if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
           New-Item -ItemType Directory -Path $dir | Out-Null
-          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList "/P", "/NS", "/D=$dir"
+          Add-Type -TypeDefinition @'
+            using System;
+            using System.Runtime.InteropServices;
+            using System.Text;
+            public static class NotepadSmoke {
+              public delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+              [DllImport("user32.dll")]
+              public static extern bool EnumChildWindows(IntPtr hwnd, EnumProc callback, IntPtr lParam);
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+              public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+            }
+          '@
+          $global:texts = New-Object 'System.Collections.Generic.List[string]'
+          $global:title = $null
+          $callback = [NotepadSmoke+EnumProc]{
+            param($hwnd, $lParam)
+            $sb = New-Object System.Text.StringBuilder 512
+            [void][NotepadSmoke]::GetWindowText($hwnd, $sb, 512)
+            if ($sb.Length -gt 0) { $global:texts.Add($sb.ToString()) }
+            return $true
+          }
+          $p = Start-Process -PassThru -FilePath $setup -ArgumentList "/P", "/NS", "/D=$dir"
+          $deadline = (Get-Date).AddSeconds(30)
+          while (-not $p.HasExited -and (Get-Date) -lt $deadline) {
+            $p.Refresh()
+            if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+              if (-not $global:title) { $global:title = $p.MainWindowTitle }
+              [void][NotepadSmoke]::EnumChildWindows($p.MainWindowHandle, $callback, [IntPtr]::Zero)
+            }
+            Start-Sleep -Milliseconds 200
+          }
+          if (-not $p.WaitForExit(30000)) { Write-Error "the passive install did not close itself"; exit 1 }
           if ($p.ExitCode -ne 0) { Write-Error "the passive install exited $($p.ExitCode)"; exit 1 }
+          if ($global:title -ne "Notepad Setup") { Write-Error "the installer window title is '$global:title', expected 'Notepad Setup'"; exit 1 }
+          if (-not ($global:texts | Where-Object { $_ -match '^(Installing|Upgrading) Notepad\.\.\.$' })) {
+            Write-Error "the progress surface never showed its title; window text seen: $($global:texts -join ' | ')"; exit 1
+          }
           foreach ($f in "notepad.exe", "notepad-updater.exe", "uninstall.exe") {
             if (-not (Test-Path (Join-Path $dir $f))) { Write-Error "$f is missing after the passive install"; exit 1 }
           }
@@ -756,7 +795,11 @@ jobs:
       - name: Smoke the passive installation
         # /P exercises the styled GUI surface (theme, fonts, pages) that
         # the silent smoke never touches, and its auto-close contract:
-        # -Wait only returns when the installer closed itself.
+        # the wait only returns when the installer closed itself. While
+        # the window lives, the smoke polls it and asserts the title bar
+        # reads "Notepad Setup" and the progress surface carries its
+        # "Installing Notepad..." control — a broken surface here once
+        # blanked the whole page behind a poisoned interpreter stack.
         shell: pwsh
         run: |
           $v = "${{ steps.tag.outputs.tag }}".TrimStart('v')
@@ -764,8 +807,43 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP "notepad-smoke-passive"
           if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
           New-Item -ItemType Directory -Path $dir | Out-Null
-          $p = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList "/P", "/NS", "/D=$dir"
+          Add-Type -TypeDefinition @'
+            using System;
+            using System.Runtime.InteropServices;
+            using System.Text;
+            public static class NotepadSmoke {
+              public delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+              [DllImport("user32.dll")]
+              public static extern bool EnumChildWindows(IntPtr hwnd, EnumProc callback, IntPtr lParam);
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+              public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+            }
+          '@
+          $global:texts = New-Object 'System.Collections.Generic.List[string]'
+          $global:title = $null
+          $callback = [NotepadSmoke+EnumProc]{
+            param($hwnd, $lParam)
+            $sb = New-Object System.Text.StringBuilder 512
+            [void][NotepadSmoke]::GetWindowText($hwnd, $sb, 512)
+            if ($sb.Length -gt 0) { $global:texts.Add($sb.ToString()) }
+            return $true
+          }
+          $p = Start-Process -PassThru -FilePath $setup -ArgumentList "/P", "/NS", "/D=$dir"
+          $deadline = (Get-Date).AddSeconds(30)
+          while (-not $p.HasExited -and (Get-Date) -lt $deadline) {
+            $p.Refresh()
+            if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+              if (-not $global:title) { $global:title = $p.MainWindowTitle }
+              [void][NotepadSmoke]::EnumChildWindows($p.MainWindowHandle, $callback, [IntPtr]::Zero)
+            }
+            Start-Sleep -Milliseconds 200
+          }
+          if (-not $p.WaitForExit(30000)) { Write-Error "the passive install did not close itself"; exit 1 }
           if ($p.ExitCode -ne 0) { Write-Error "the passive install exited $($p.ExitCode)"; exit 1 }
+          if ($global:title -ne "Notepad Setup") { Write-Error "the installer window title is '$global:title', expected 'Notepad Setup'"; exit 1 }
+          if (-not ($global:texts | Where-Object { $_ -match '^(Installing|Upgrading) Notepad\.\.\.$' })) {
+            Write-Error "the progress surface never showed its title; window text seen: $($global:texts -join ' | ')"; exit 1
+          }
           foreach ($f in "notepad.exe", "notepad-updater.exe", "uninstall.exe") {
             if (-not (Test-Path (Join-Path $dir $f))) { Write-Error "$f is missing after the passive install"; exit 1 }
           }
