@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "crates/app",
     "crates/core",
+    # The Git engine subsystem: repository operations for the app.
+    "crates/git",
     "crates/function-list",
     "crates/plugin-bridge",
     "crates/search",

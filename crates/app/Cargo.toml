@@ -20,6 +20,8 @@ gpui-kit = { version = "1.0.0", features = [
     "tree-sitter-toml",
     "tree-sitter-yaml",
 ] }
+# The Git engine: repository operations for the Git panel.
+npp-git = { path = "../git" }
 npp-core = { path = "../core" }
 npp-function-list = { path = "../function-list" }
 npp-search = { path = "../search" }
