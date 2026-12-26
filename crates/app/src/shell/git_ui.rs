@@ -13,10 +13,7 @@ use gpui_kit::*;
 use npp_git::{ChangeKind, LineOrigin};
 
 use super::git::GitDiffSide;
-use super::{
-    AppShell, DialogKind, GIT_DIFF_ADD_TEXT, GIT_DIFF_DEL_TEXT, GIT_INDICATOR_DELAY,
-    RESULTS_PANEL_HEIGHT,
-};
+use super::{AppShell, DialogKind, GIT_DIFF_ADD_TEXT, GIT_DIFF_DEL_TEXT, GIT_INDICATOR_DELAY};
 
 /// One file status's change letter, the reference's status-column
 /// glyph: A/M/D/R/T for the kind, U for a conflict.
@@ -445,55 +442,24 @@ impl AppShell {
         }
 
         Some(
-            div()
-                .border_t_1()
-                .border_color(theme.border)
-                .flex()
-                .flex_col()
-                .h(px(RESULTS_PANEL_HEIGHT))
-                .bg(theme.background)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px_3()
-                        .py_1()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child("Git diff"),
-                                )
-                                .child(div().text_size(px(12.)).child(status)),
-                        )
-                        .child(
-                            Button::new("git-diff-close")
-                                .label("Close")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.git.diff_view = None;
-                                    this.git_diff_selected = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("git-diff-body")
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .overflow_y_scroll()
-                        .px_3()
-                        .py_1()
-                        .children(blocks),
-                )
-                .into_any_element(),
+            self.dock_panel(
+                "git-diff-body",
+                "Git diff",
+                status,
+                vec![
+                    Button::new("git-diff-close")
+                        .label("Close")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.git.diff_view = None;
+                            this.git_diff_selected = None;
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ],
+                blocks,
+                cx,
+            )
+            .into(),
         )
     }
 

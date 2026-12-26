@@ -7829,6 +7829,69 @@ impl AppShell {
         cx.notify();
     }
 
+    /// The shared bottom-dock scaffold: a top rule, a header row carrying
+    /// the dock's title (medium weight) beside its quieter status line and
+    /// the header actions, then the scrollable body. Every results dock
+    /// wears the same frame so the bottom edge of the window reads as one
+    /// surface rather than four unrelated panels.
+    fn dock_panel(
+        &self,
+        id: &'static str,
+        title: &'static str,
+        status: String,
+        actions: Vec<AnyElement>,
+        body: Vec<AnyElement>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        div()
+            .border_t_1()
+            .border_color(theme.border)
+            .flex()
+            .flex_col()
+            .h(px(RESULTS_PANEL_HEIGHT))
+            .bg(theme.background)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_3()
+                    .py_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme.muted_foreground)
+                                    .child(status),
+                            ),
+                    )
+                    .children(actions),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(id))
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .overflow_y_scroll()
+                    .px_3()
+                    .py_1()
+                    .children(body),
+            )
+            .into_any_element()
+    }
+
     /// The bottom-docked Find in Files results panel, present while a run is
     /// streaming or its results are being inspected. Rows are grouped per
     /// file; clicking a match opens that file at that line.
@@ -7923,45 +7986,16 @@ impl AppShell {
         );
 
         Some(
-            div()
-                .border_t_1()
-                .border_color(theme.border)
-                .flex()
-                .flex_col()
-                .h(px(RESULTS_PANEL_HEIGHT))
-                .bg(theme.background)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px_3()
-                        .py_1()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child("Find in Files"),
-                                )
-                                .child(div().text_size(px(12.)).child(status)),
-                        )
-                        .children(buttons),
-                )
-                .child(
-                    div()
-                        .id("fif-results-body")
-                        .flex_1()
-                        .overflow_y_scroll()
-                        .px_3()
-                        .py_1()
-                        .children(rows),
-                )
-                .into_any_element(),
+            self.dock_panel(
+                "fif-results-body",
+                "Find in Files",
+                status,
+                buttons,
+                rows,
+                cx,
+            )
+            .into_any_element()
+            .into(),
         )
     }
 
@@ -7997,52 +8031,22 @@ impl AppShell {
             .collect();
 
         Some(
-            div()
-                .border_t_1()
-                .border_color(theme.border)
-                .flex()
-                .flex_col()
-                .h(px(RESULTS_PANEL_HEIGHT))
-                .bg(theme.background)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px_3()
-                        .py_1()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child("Find Result"),
-                                )
-                                .child(div().text_size(px(12.)).child(status)),
+            self.dock_panel(
+                "doc-find-results-body",
+                "Find Result",
+                status,
+                vec![
+                    Button::new("doc-find-close")
+                        .label("Close")
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.close_document_find_results(cx)),
                         )
-                        .child(
-                            Button::new("doc-find-close")
-                                .label("Close")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.close_document_find_results(cx)
-                                }))
-                                .into_any_element(),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("doc-find-results-body")
-                        .flex_1()
-                        .overflow_y_scroll()
-                        .px_3()
-                        .py_1()
-                        .children(rows),
-                )
-                .into_any_element(),
+                        .into_any_element(),
+                ],
+                rows,
+                cx,
+            )
+            .into(),
         )
     }
 
@@ -8136,45 +8140,15 @@ impl AppShell {
         );
 
         Some(
-            div()
-                .border_t_1()
-                .border_color(theme.border)
-                .flex()
-                .flex_col()
-                .h(px(RESULTS_PANEL_HEIGHT))
-                .bg(theme.background)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px_3()
-                        .py_1()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child("Replace in Files"),
-                                )
-                                .child(div().text_size(px(12.)).child(status)),
-                        )
-                        .children(buttons),
-                )
-                .child(
-                    div()
-                        .id("rif-results-body")
-                        .flex_1()
-                        .overflow_y_scroll()
-                        .px_3()
-                        .py_1()
-                        .children(rows),
-                )
-                .into_any_element(),
+            self.dock_panel(
+                "rif-results-body",
+                "Replace in Files",
+                status,
+                buttons,
+                rows,
+                cx,
+            )
+            .into(),
         )
     }
 

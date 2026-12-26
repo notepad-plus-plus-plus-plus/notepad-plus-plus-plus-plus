@@ -558,6 +558,26 @@ jobs:
           path: installer-visuals/
           if-no-files-found: error
 
+      - name: Capture the application's visual states
+        # The editor itself, rendered on the runner's desktop: the empty
+        # document, the populated three-tab document with syntax
+        # highlighting, the editor's find bar, and the dark appearance.
+        # Best-effort by design - a GPU-less rendering stack may refuse
+        # to present a frame, and that limitation is reported in the
+        # artifact's contents rather than failing the release.
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          packaging\windows\capture-app-visuals.ps1 -App "target\release\notepad.exe" -OutDir app-visuals
+
+      - name: Upload the application's visual states
+        if: hashFiles('app-visuals/*.png') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-visuals
+          path: app-visuals/
+          if-no-files-found: warn
+
       - name: Package the release binaries
         shell: pwsh
         run: |
