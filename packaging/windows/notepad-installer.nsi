@@ -32,6 +32,11 @@ RequestExecutionLevel admin
 !define UNINSTKEY         "Software\Microsoft\Windows\CurrentVersion\Uninstall\Notepad"
 !define DATADIR           "notepadrust"
 
+; The wizard's title bar is "$(^Name) Setup": without a Name directive
+; NSIS falls back to its literal default "Name" and the installer
+; introduces itself as "Name Setup".
+Name "${PRODUCTNAME}"
+
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"

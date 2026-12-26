@@ -424,6 +424,70 @@ _notepad_logo_ready:
     Call ${PREFIX}NotepadMoveControl
   FunctionEnd
 
+  ; Native twins of the constructors above, for the INSTFILES page:
+  ; that page is not an nsDialogs page and has no container, and the
+  ; NSD constructors called without nsDialogs::Create corrupt the
+  ; interpreter's stack and blank the page. These build the same
+  ; controls with CreateWindowExW as children of the page dialog; they
+  ; die with the page, so no cleanup is needed.
+
+  ; $NotepadPX/PY/PSize in (the logo), the STATIC handle out on the
+  ; stack. $0/$1/$2 are saved; the handle rides the unsaved $3.
+  Function ${PREFIX}NotepadCreateNativeIcon
+    Push $0
+    Push $1
+    Push $2
+    Push $NotepadPSize
+    Call ${PREFIX}NotepadScale
+    Pop $1             ; the icon's pixel size at this DPI
+    System::Call "kernel32::GetModuleHandleW(i 0) p .r2"
+    System::Call "user32::LoadImageW(p r2, i 1, i 1, i $1, i $1, i 0) p .r3" ; IMAGE_ICON, resource 1
+    IntCmp $3 0 0 _notepad_native_icon_ready _notepad_native_icon_ready
+    System::Alloc 352  ; SHFILEINFOW
+    Pop $2
+    System::Call "shell32::SHGetFileInfoW(t '$EXEPATH', i 0, p r2, i 352, i 0x100) i ." ; SHGFI_ICON
+    System::Call "*$2(p .r3)"
+    System::Free $2
+_notepad_native_icon_ready:
+    System::Call "user32::CreateWindowExW(i 0, w 'STATIC', w '', i 0x50000003, i 0, i 0, i 0, i 0, p $HWNDPARENT, i 3001, p 0, p 0) p .r2" ; WS_CHILD|WS_VISIBLE|SS_ICON
+    SendMessage $2 0x0170 $3 0 ; STM_SETICON
+    StrCpy $3 $2       ; the STATIC handle rides the unsaved $3
+    Pop $2
+    Pop $1
+    Pop $0
+    Push $3
+    Push $3
+    Call ${PREFIX}NotepadMoveControl
+  FunctionEnd
+
+  ; $NotepadPX/PY/PW/PH/PText/PFont/PInk in (1 ink, 2 ink2, 3 accent),
+  ; the control handle out on the stack. Same register protocol as
+  ; NotepadCreateText: $0/$1/$2 saved, the handle rides the unsaved $3.
+  Function ${PREFIX}NotepadCreateNativeText
+    Push $0
+    Push $1
+    Push $2
+    System::Call "user32::CreateWindowExW(i 0, w 'STATIC', w '$NotepadPText', i 0x50000000, i 0, i 0, i 0, i 0, p $HWNDPARENT, i 3002, p 0, p 0) p .r3" ; WS_CHILD|WS_VISIBLE
+    SendMessage $3 ${WM_SETFONT} $NotepadPFont 1
+    !insertmacro NotepadBgColors $0 $1 $2
+    ${If} $NotepadPInk == 3
+      StrCpy $0 $2
+    ${ElseIf} $NotepadPInk == 2
+      StrCpy $0 $1
+    ${EndIf}
+    ${If} $NotepadDark == "1"
+      SetCtlColors $3 "$0" 0x001C1D24
+    ${Else}
+      SetCtlColors $3 "$0" 0x00ECEEF3
+    ${EndIf}
+    Pop $2
+    Pop $1
+    Pop $0
+    Push $3
+    Push $3
+    Call ${PREFIX}NotepadMoveControl
+  FunctionEnd
+
 !macroend
 
 ; The call-site macros: set the parameters, call, pop the handle.
@@ -611,21 +675,30 @@ FunctionEnd
 ; ---------------------------------------------------------------------------
 
 Function NotepadPageProgressShow
+  ; The details list and its toggle hide before anything else: a later
+  ; failure must never leave them floating over the styled surface.
+  GetDlgItem $0 $HWNDPARENT 1016
+  ShowWindow $0 ${SW_HIDE}
+  GetDlgItem $0 $HWNDPARENT 1027
+  ShowWindow $0 ${SW_HIDE}
+
   Call NotepadHideFramework
   Call NotepadSizeWindow
   Call NotepadApplyWindowTheme
 
-  !insertmacro NotepadLogoAt 34 120 64
-  Call NotepadCreateLogo
-  Pop $NotepadLogo
-
+  ; The logo and the title through the page's native twins: INSTFILES
+  ; has no nsDialogs container, so the NSD constructors would corrupt
+  ; the interpreter's stack and leave the page blank.
   ${If} $NotepadCompare == "1"
-    StrCpy $0 "$(NotepadUpgrading)"
+    StrCpy $NotepadPText "$(NotepadUpgrading)"
   ${Else}
-    StrCpy $0 "$(NotepadInstalling)"
+    StrCpy $NotepadPText "$(NotepadInstalling)"
   ${EndIf}
-  !insertmacro NotepadTextAt 34 146 432 30 "$0" $NotepadHFontTitle 1
-  Call NotepadCreateText
+  !insertmacro NotepadLogoAt 34 120 64
+  Call NotepadCreateNativeIcon
+  Pop $NotepadLogo
+  !insertmacro NotepadTextAt 34 146 432 30 "$NotepadPText" $NotepadHFontTitle 1
+  Call NotepadCreateNativeText
   Pop $NotepadTitle
 
   ; The progress bar: unthemed, smooth, thin, accent on track.
@@ -648,12 +721,6 @@ Function NotepadPageProgressShow
   !insertmacro NotepadPosAt 50 224 400 20
   Push $0
   Call NotepadMoveControl
-
-  ; The details list and its toggle stay hidden on the styled surface.
-  GetDlgItem $0 $HWNDPARENT 1016
-  ShowWindow $0 ${SW_HIDE}
-  GetDlgItem $0 $HWNDPARENT 1027
-  ShowWindow $0 ${SW_HIDE}
 FunctionEnd
 
 ; ---------------------------------------------------------------------------
@@ -729,7 +796,10 @@ Function NotepadPageFinishLeave
     CreateShortcut "$DESKTOP\Notepad.lnk" "$INSTDIR\notepad.exe"
   ${EndIf}
   ${If} $NotepadLaunchApp == "1"
-    Exec "$INSTDIR\notepad.exe"
+    ; The quotes are part of the argument: NSIS strips the parameter's
+    ; own surrounding quotes, and an unquoted Exec on a location with
+    ; spaces (Program Files) silently fails.
+    Exec '"$INSTDIR\notepad.exe"'
   ${EndIf}
 FunctionEnd
 
@@ -792,20 +862,32 @@ Function un.NotepadUninstallClick
 FunctionEnd
 
 Function un.NotepadCancelClick
-  SendMessage $HWNDPARENT 0x408 0 0
+  ; Cancel aborts the uninstaller (IDCANCEL): this is the first page,
+  ; so a back-page message has nothing to go back to.
+  SendMessage $HWNDPARENT ${WM_COMMAND} 2 0
 FunctionEnd
 
 Function un.NotepadPageProgressShow
+  ; The details list and its toggle hide before anything else: a later
+  ; failure must never leave them floating over the styled surface.
+  GetDlgItem $0 $HWNDPARENT 1016
+  ShowWindow $0 ${SW_HIDE}
+  GetDlgItem $0 $HWNDPARENT 1027
+  ShowWindow $0 ${SW_HIDE}
+
   Call un.NotepadHideFramework
   Call un.NotepadSizeWindow
   Call un.NotepadApplyWindowTheme
 
+  ; The logo and the title through the page's native twins: INSTFILES
+  ; has no nsDialogs container, so the NSD constructors would corrupt
+  ; the interpreter's stack and leave the page blank.
+  StrCpy $NotepadPText "$(NotepadUninstalling)"
   !insertmacro NotepadLogoAt 34 120 64
-  Call un.NotepadCreateLogo
+  Call un.NotepadCreateNativeIcon
   Pop $NotepadLogo
-
-  !insertmacro NotepadTextAt 34 146 432 30 "$(NotepadUninstalling)" $NotepadHFontTitle 1
-  Call un.NotepadCreateText
+  !insertmacro NotepadTextAt 34 146 432 30 "$NotepadPText" $NotepadHFontTitle 1
+  Call un.NotepadCreateNativeText
   Pop $NotepadTitle
 
   GetDlgItem $0 $HWNDPARENT 1004
@@ -826,11 +908,6 @@ Function un.NotepadPageProgressShow
   !insertmacro NotepadPosAt 50 224 400 20
   Push $0
   Call un.NotepadMoveControl
-
-  GetDlgItem $0 $HWNDPARENT 1016
-  ShowWindow $0 ${SW_HIDE}
-  GetDlgItem $0 $HWNDPARENT 1027
-  ShowWindow $0 ${SW_HIDE}
 FunctionEnd
 
 Function un.NotepadPageDone
