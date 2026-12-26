@@ -441,26 +441,23 @@ impl AppShell {
             );
         }
 
-        Some(
-            self.dock_panel(
-                "git-diff-body",
-                "Git diff",
-                status,
-                vec![
-                    Button::new("git-diff-close")
-                        .label("Close")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.git.diff_view = None;
-                            this.git_diff_selected = None;
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                ],
-                blocks,
-                cx,
-            )
-            .into(),
-        )
+        Some(self.dock_panel(
+            "git-diff-body",
+            "Git diff",
+            status,
+            vec![
+                Button::new("git-diff-close")
+                    .label("Close")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.git.diff_view = None;
+                        this.git_diff_selected = None;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            ],
+            blocks,
+            cx,
+        ))
     }
 
     /// The clone run's progress card, docked below the diff panel while

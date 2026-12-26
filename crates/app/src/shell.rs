@@ -7985,18 +7985,14 @@ impl AppShell {
                 .into_any_element(),
         );
 
-        Some(
-            self.dock_panel(
-                "fif-results-body",
-                "Find in Files",
-                status,
-                buttons,
-                rows,
-                cx,
-            )
-            .into_any_element()
-            .into(),
-        )
+        Some(self.dock_panel(
+            "fif-results-body",
+            "Find in Files",
+            status,
+            buttons,
+            rows,
+            cx,
+        ))
     }
 
     /// The bottom-docked Find All in Current Document panel: one row per
@@ -8030,12 +8026,11 @@ impl AppShell {
             })
             .collect();
 
-        Some(
-            self.dock_panel(
-                "doc-find-results-body",
-                "Find Result",
-                status,
-                vec![
+        Some(self.dock_panel(
+            "doc-find-results-body",
+            "Find Result",
+            status,
+            vec![
                     Button::new("doc-find-close")
                         .label("Close")
                         .on_click(
@@ -8043,11 +8038,9 @@ impl AppShell {
                         )
                         .into_any_element(),
                 ],
-                rows,
-                cx,
-            )
-            .into(),
-        )
+            rows,
+            cx,
+        ))
     }
 
     /// The bottom-docked Replace in Files panel: one row per rewritten or
@@ -8139,17 +8132,14 @@ impl AppShell {
                 .into_any_element(),
         );
 
-        Some(
-            self.dock_panel(
-                "rif-results-body",
-                "Replace in Files",
-                status,
-                buttons,
-                rows,
-                cx,
-            )
-            .into(),
-        )
+        Some(self.dock_panel(
+            "rif-results-body",
+            "Replace in Files",
+            status,
+            buttons,
+            rows,
+            cx,
+        ))
     }
 
     /// Asks for a path with the in-window prompt and opens it when the user
@@ -16895,9 +16885,9 @@ mod tests {
     use super::{
         BackupOnSave, BackupPreferences, CaseKind, EngineDocument, FunctionListRow, LanguageChoice,
         LaunchCursor, LineEnding, ParsedFunction, Rope, SwitcherTarget, TextOperation,
-        backup_file_path, build_switcher_rows, document_map_target_scroll, file_is_read_only,
-        function_list_language, function_list_rows, launch_cursor_offset, parse_filter_globs,
-        restore_caret_offset,
+        active_after_reorder, backup_file_path, build_switcher_rows, document_map_target_scroll,
+        file_is_read_only, function_list_language, function_list_rows, launch_cursor_offset,
+        parse_filter_globs, restore_caret_offset,
     };
 
     #[test]
