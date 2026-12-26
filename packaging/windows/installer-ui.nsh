@@ -1,11 +1,15 @@
 ; NotepadRust installer interface (packaging/windows/installer-ui.nsh).
 ;
 ; The custom installer surface: a theme-aware, DPI-aware page set on
-; NSIS's MUI2 framework with native controls. The primary action and
-; the progress bar drop their comctl theme (SetWindowTheme null) so
-; the product's palette drives them; every other control is painted
-; with SetCtlColors. Geometry is authored in 96-DPI pixels and scaled
-; once per session.
+; NSIS's MUI2 framework with native controls. Every page shares one
+; composition: a dark brand rail on the left (logo, accent rule,
+; wordmark, tagline, version) and a content column on the right with a
+; heading, a status line, page-specific controls, and a footer whose
+; primary and secondary actions sit on a divider line, bottom-right.
+; The primary action and the progress bar drop their comctl theme
+; (SetWindowTheme null) so the product's palette drives them; every
+; other control is painted with SetCtlColors. Geometry is authored in
+; 96-DPI pixels and scaled once per session.
 ;
 ; Helpers pass parameters through the NotepadP* variables (NSIS has
 ; no locals); the generated call-site macros keep the pages readable.
@@ -28,12 +32,11 @@
 
 Var NotepadDpi             ; the window's DPI (>= 96)
 Var NotepadDark            ; 1 when the system's app theme is dark
-Var NotepadInner           ; the content width in 96-DPI units
 
-Var NotepadHFontHero       ; 30pt w600
 Var NotepadHFontTitle      ; 24pt w600
 Var NotepadHFontBody       ; 14pt w400
 Var NotepadHFontSmall      ; 12pt w400
+Var NotepadHFontSmallBold  ; 12pt w600
 
 ; Helper parameter variables (NSIS has no locals).
 Var NotepadPX
@@ -47,16 +50,23 @@ Var NotepadPInk
 Var NotepadPChecked
 Var NotepadPWeight ; the font weight a constructor uses, in $NotepadPX units
 
-Var NotepadLogo            ; the logo STATIC handle
-Var NotepadDialog           ; the page's nsDialogs container handle
-Var NotepadTitle           ; the hero/title STATIC handle
-Var NotepadBody            ; a body-text STATIC handle
-Var NotepadStatus          ; the status-line STATIC handle
-Var NotepadLocation        ; the install-location STATIC handle
-Var NotepadChange          ; the Change... link STATIC handle
+; Page handles.
+Var NotepadLogo            ; the logo STATIC handle (on the rail)
+Var NotepadRailPanel       ; the rail's background STATIC handle
+Var NotepadRailRule        ; the rail's accent rule STATIC handle
+Var NotepadRailWord        ; the rail's wordmark STATIC handle
+Var NotepadRailTag         ; the rail's tagline STATIC handle
+Var NotepadRailVer         ; the rail's version STATIC handle
+Var NotepadDialog          ; the page's nsDialogs container handle
+Var NotepadTitle           ; the heading STATIC handle
+Var NotepadBody            ; a body/status STATIC handle
+Var NotepadStatus          ; the group-label STATIC handle
+Var NotepadLocation        ; the install-location read-only EDIT handle
+Var NotepadChange          ; the Change... BUTTON handle
 Var NotepadNote            ; the non-Program-Files note STATIC handle
+Var NotepadDivider         ; the footer divider STATIC handle
 Var NotepadAction          ; the primary action BUTTON handle
-Var NotepadLink            ; the secondary link STATIC handle
+Var NotepadLink            ; the secondary action BUTTON handle
 Var NotepadCheckbox        ; a checkbox handle
 
 Var NotepadPassive         ; /P: progress only, no prompts
@@ -84,6 +94,10 @@ Var NotepadCompare         ; the installed version's relation to this build
 !endif
 
 LangString NotepadTagline ${LANG_ENGLISH} "A fast, focused text editor for Windows"
+LangString NotepadHeadFresh ${LANG_ENGLISH} "Ready to install"
+LangString NotepadHeadUpgrade ${LANG_ENGLISH} "Ready to upgrade"
+LangString NotepadHeadReinstall ${LANG_ENGLISH} "Ready to reinstall"
+LangString NotepadHeadDowngrade ${LANG_ENGLISH} "Downgrade not supported"
 LangString NotepadStatusFresh ${LANG_ENGLISH} "Notepad ${DISPLAYVERSION} will be installed on this PC."
 LangString NotepadStatusUpgrade ${LANG_ENGLISH} "Notepad ${DISPLAYVERSION} replaces the installed version ($NotepadOldVersion). Your settings and documents are kept."
 LangString NotepadStatusReinstall ${LANG_ENGLISH} "Notepad ${DISPLAYVERSION} is already installed. Reinstalling repairs the program files. Your settings and documents are kept."
@@ -92,7 +106,7 @@ LangString NotepadInstall ${LANG_ENGLISH} "Install"
 LangString NotepadUpgrade ${LANG_ENGLISH} "Upgrade"
 LangString NotepadReinstall ${LANG_ENGLISH} "Reinstall"
 LangString NotepadChange ${LANG_ENGLISH} "Change..."
-LangString NotepadLocationText ${LANG_ENGLISH} "Install location: "
+LangString NotepadLocationGroup ${LANG_ENGLISH} "Installation location"
 LangString NotepadProgramFilesNote ${LANG_ENGLISH} "Installing outside Program Files leaves the folder writable by every process on this PC."
 LangString NotepadInstalling ${LANG_ENGLISH} "Installing Notepad..."
 LangString NotepadUpgrading ${LANG_ENGLISH} "Upgrading Notepad..."
@@ -107,7 +121,7 @@ LangString NotepadDowngradeSilent ${LANG_ENGLISH} "Downgrading is not supported.
 LangString NotepadFailed ${LANG_ENGLISH} "The installation failed (error code $R9). The existing installation was left untouched."
 LangString NotepadUninstallTitle ${LANG_ENGLISH} "Uninstall Notepad"
 LangString NotepadUninstallBody ${LANG_ENGLISH} "Notepad $NotepadOldVersion will be removed from this PC."
-LangString NotepadUninstallData ${LANG_ENGLISH} "Also delete settings, session history and backups"
+LangString NotepadUninstallData ${LANG_ENGLISH} "Also delete settings, sessions and backups"
 LangString NotepadUninstall ${LANG_ENGLISH} "Uninstall"
 LangString NotepadCancel ${LANG_ENGLISH} "Cancel"
 LangString NotepadUninstalling ${LANG_ENGLISH} "Uninstalling Notepad..."
@@ -117,11 +131,16 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
 ; ---------------------------------------------------------------------------
 ; The theme's literal colors (SetCtlColors takes literals).
 ; ---------------------------------------------------------------------------
+;
+; Content surface:
+;   Light: bg ECEEF3, ink 1B1C22, ink2 5B5F6D, accent 2F6FED,
+;          accent pressed 2254AD, track D5D9E2, field FFFFFF.
+;   Dark:  bg 1C1D24, ink F1F2F6, ink2 A9ADBB, accent 4CC2FF,
+;          accent pressed 3AA5DB, track 33353F, field 26272E.
+; The brand rail is the same deep navy under both themes; its text is
+; white over rail-muted gray, and its rule takes the theme's accent.
 
-; Light: bg ECEEF3, ink 1B1C22, ink2 5B5F6D, accent 2F6FED, accent
-; pressed 2254AD, track D5D9E2.
-; Dark: bg 1C1D24, ink F1F2F6, ink2 A9ADBB, accent 4CC2FF, accent
-; pressed 3AA5DB, track 33353F.
+; Ink colors for text controls: $1 ink, $2 ink2, $3 accent.
 !macro NotepadBgColors VAR_INK VAR_INK2 VAR_ACC
   ${If} $NotepadDark == "1"
     StrCpy ${VAR_INK} 0x00F1F2F6
@@ -133,6 +152,11 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
     StrCpy ${VAR_ACC} 0x002F6FED
   ${EndIf}
 !macroend
+
+; The rail's fixed palette (theme-independent).
+!define NOTEPAD_RAIL_BG    0x0015202F
+!define NOTEPAD_RAIL_INK   0x00F1F2F6
+!define NOTEPAD_RAIL_MUTED 0x00A9ADBB
 
 ; ---------------------------------------------------------------------------
 ; Shared helpers, generated once for the installer and once for the
@@ -156,11 +180,8 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
     System::Call "user32::ReleaseDC(i $HWNDPARENT, p r0) i ."
     StrCpy $NotepadDpi $1
 
-    StrCpy $NotepadPX 30
-    StrCpy $NotepadPWeight 600
-    Call ${PREFIX}NotepadCreateHeroFont
-    Pop $NotepadHFontHero
     StrCpy $NotepadPX 24
+    StrCpy $NotepadPWeight 600
     Call ${PREFIX}NotepadCreateTitleFont
     Pop $NotepadHFontTitle
     StrCpy $NotepadPX 14
@@ -168,16 +189,17 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
     Call ${PREFIX}NotepadCreateBodyFont
     Pop $NotepadHFontBody
     StrCpy $NotepadPX 12
+    StrCpy $NotepadPWeight 400
     Call ${PREFIX}NotepadCreateSmallFont
     Pop $NotepadHFontSmall
+    StrCpy $NotepadPX 12
+    StrCpy $NotepadPWeight 600
+    Call ${PREFIX}NotepadCreateSmallBoldFont
+    Pop $NotepadHFontSmallBold
   FunctionEnd
 
   ; Font constructors: the weight is a literal per constructor, the
   ; point size rides in $NotepadPX.
-  Function ${PREFIX}NotepadCreateHeroFont
-    StrCpy $NotepadPWeight 600
-    Call ${PREFIX}NotepadCreateFont
-  FunctionEnd
   Function ${PREFIX}NotepadCreateTitleFont
     StrCpy $NotepadPWeight 600
     Call ${PREFIX}NotepadCreateFont
@@ -188,6 +210,10 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
   FunctionEnd
   Function ${PREFIX}NotepadCreateSmallFont
     StrCpy $NotepadPWeight 400
+    Call ${PREFIX}NotepadCreateFont
+  FunctionEnd
+  Function ${PREFIX}NotepadCreateSmallBoldFont
+    StrCpy $NotepadPWeight 600
     Call ${PREFIX}NotepadCreateFont
   FunctionEnd
 
@@ -244,17 +270,14 @@ LangString NotepadUninstalledBody ${LANG_ENGLISH} "Notepad was removed from this
   FunctionEnd
 
   ; Sizes the outer window to the authored client geometry, centers it
-  ; on the monitor, and computes the content width.
+  ; on the monitor.
   Function ${PREFIX}NotepadSizeWindow
-    Push 500
+    Push 560
     Call ${PREFIX}NotepadScale
     Pop $0
-    Push 360
+    Push 400
     Call ${PREFIX}NotepadScale
     Pop $1
-    Push 432
-    Call ${PREFIX}NotepadScale
-    Pop $NotepadInner
 
     ; The frame's delta between the window rect and the client rect.
     System::Alloc 16
@@ -352,9 +375,9 @@ _notepad_logo_ready:
     Call ${PREFIX}NotepadMoveControl
   FunctionEnd
 
-  ; $NotepadPX/PY/PW/PH/PText/PFont/PInk in (1 ink, 2 ink2, 3 accent),
-  ; the control handle out on the stack. The result rides in $3 so the
-  ; saved registers survive.
+  ; $NotepadPX/PY/PW/PH/PText/PFont/PInk in (1 ink, 2 ink2, 3 accent,
+  ; 4 rail ink, 5 rail muted), the control handle out on the stack.
+  ; The result rides in $3 so the saved registers survive.
   Function ${PREFIX}NotepadCreateText
     Push $0
     Push $1
@@ -368,7 +391,11 @@ _notepad_logo_ready:
     ${ElseIf} $NotepadPInk == 2
       StrCpy $0 $1
     ${EndIf}
-    ${If} $NotepadDark == "1"
+    ${If} $NotepadPInk == 4
+      SetCtlColors $3 "${NOTEPAD_RAIL_INK}" "${NOTEPAD_RAIL_BG}"
+    ${ElseIf} $NotepadPInk == 5
+      SetCtlColors $3 "${NOTEPAD_RAIL_MUTED}" "${NOTEPAD_RAIL_BG}"
+    ${ElseIf} $NotepadDark == "1"
       SetCtlColors $3 "$0" 0x001C1D24
     ${Else}
       SetCtlColors $3 "$0" 0x00ECEEF3
@@ -383,7 +410,8 @@ _notepad_logo_ready:
 
   ; $NotepadPX/PY/PW/PH/PText in, the BUTTON handle out on the stack.
   ; The button drops its comctl theme so the palette drives the face;
-  ; it keeps native click, focus and keyboard behavior.
+  ; it keeps native click, focus and keyboard behavior. The accent
+  ; face carries the page's primary action.
   Function ${PREFIX}NotepadCreateActionButton
     Push $0
     nsDialogs::CreateControl BUTTON ${BS_PUSHBUTTON}|${WS_TABSTOP}|${WS_CHILD}|${WS_VISIBLE} 0 $NotepadPX $NotepadPY $NotepadPW $NotepadPH "$NotepadPText"
@@ -401,6 +429,46 @@ _notepad_logo_ready:
     Call ${PREFIX}NotepadMoveControl
   FunctionEnd
 
+  ; $NotepadPX/PY/PW/PH/PText in, the BUTTON handle out on the stack.
+  ; The secondary action: the same unthemed push button in the muted
+  ; track palette with ink text.
+  Function ${PREFIX}NotepadCreateSecondaryButton
+    Push $0
+    nsDialogs::CreateControl BUTTON ${BS_PUSHBUTTON}|${WS_TABSTOP}|${WS_CHILD}|${WS_VISIBLE} 0 $NotepadPX $NotepadPY $NotepadPW $NotepadPH "$NotepadPText"
+    Pop $NotepadAction
+    System::Call "uxtheme::SetWindowTheme(p $NotepadAction, w '', w '') i ."
+    ${If} $NotepadDark == "1"
+      SetCtlColors $NotepadAction 0x00F1F2F6 0x0033353F
+    ${Else}
+      SetCtlColors $NotepadAction 0x001B1C22 0x00D5D9E2
+    ${EndIf}
+    SendMessage $NotepadAction ${WM_SETFONT} $NotepadHFontBody 1
+    Pop $0
+    Push $NotepadAction
+    Push $NotepadAction
+    Call ${PREFIX}NotepadMoveControl
+  FunctionEnd
+
+  ; $NotepadPX/PY/PW/PH/PText in, the read-only EDIT handle out on the
+  ; stack. The install-location field: a real edit control so the path
+  ; reads as a field, with the field palette on both themes.
+  Function ${PREFIX}NotepadCreatePathField
+    Push $0
+    ${NSD_CreateText} $NotepadPX $NotepadPY $NotepadPW $NotepadPH "$NotepadPText"
+    Pop $NotepadLocation
+    SendMessage $NotepadLocation 0x00CF 1 0 ; EM_SETREADONLY
+    SendMessage $NotepadLocation ${WM_SETFONT} $NotepadHFontBody 1
+    ${If} $NotepadDark == "1"
+      SetCtlColors $NotepadLocation 0x00F1F2F6 0x00262732
+    ${Else}
+      SetCtlColors $NotepadLocation 0x001B1C22 0x00FFFFFF
+    ${EndIf}
+    Pop $0
+    Push $NotepadLocation
+    Push $NotepadLocation
+    Call ${PREFIX}NotepadMoveControl
+  FunctionEnd
+
   ; $NotepadPX/PY/PW/PText/PChecked in (1 checked), the checkbox
   ; handle out on the stack. The box drops its theme so the palette
   ; drives the text; the box itself draws natively.
@@ -414,9 +482,9 @@ _notepad_logo_ready:
     ${Else}
       SetCtlColors $NotepadCheckbox 0x001B1C22 0x00ECEEF3
     ${EndIf}
-    SendMessage $NotepadCheckbox ${WM_SETFONT} $NotepadHFontBody 1
+    SendMessage $NotepadCheckbox ${WM_SETFONT} $NotepadHFontSmall 1
     ${If} $NotepadPChecked == 1
-      ${NSD_SetState} $NotepadCheckbox 2 ; BST_CHECKED
+      ${NSD_SetState} $NotepadCheckbox 1 ; BST_CHECKED
     ${EndIf}
     Pop $0
     Push $NotepadCheckbox
@@ -424,11 +492,74 @@ _notepad_logo_ready:
     Call ${PREFIX}NotepadMoveControl
   FunctionEnd
 
+  ; The footer divider: a 1px track-colored rule across the content
+  ; column at a fixed height. nsDialogs pages only.
+  Function ${PREFIX}NotepadCreateDivider
+    Push $0
+    ${NSD_CreateLabel} 204 340 332 1 ""
+    Pop $NotepadDivider
+    ${If} $NotepadDark == "1"
+      SetCtlColors $NotepadDivider "" 0x0033353F
+    ${Else}
+      SetCtlColors $NotepadDivider "" 0x00D5D9E2
+    ${EndIf}
+    Pop $0
+    Push $NotepadDivider
+    Push $NotepadDivider
+    Call ${PREFIX}NotepadMoveControl
+    Pop $NotepadDivider
+  FunctionEnd
+
+  ; The brand rail on nsDialogs pages: the navy panel, the app icon,
+  ; the accent rule, the wordmark, the tagline and the version. Every
+  ; control paints over the panel with the rail's own palette, so the
+  ; rail reads identically under both themes.
+  Function ${PREFIX}NotepadCreateRail
+    !insertmacro NotepadPosAt 0 0 176 400
+    ${NSD_CreateLabel} 0 0 176 400 ""
+    Pop $NotepadRailPanel
+    SetCtlColors $NotepadRailPanel "" "${NOTEPAD_RAIL_BG}"
+    Push $NotepadRailPanel
+    Push $NotepadRailPanel
+    Call ${PREFIX}NotepadMoveControl
+    Pop $NotepadRailPanel
+
+    !insertmacro NotepadLogoAt 28 36 64
+    Call ${PREFIX}NotepadCreateLogo
+    Pop $NotepadLogo
+    SetCtlColors $NotepadLogo "" "${NOTEPAD_RAIL_BG}"
+
+    !insertmacro NotepadPosAt 28 122 44 3
+    ${NSD_CreateLabel} 28 122 44 3 ""
+    Pop $NotepadRailRule
+    ${If} $NotepadDark == "1"
+      SetCtlColors $NotepadRailRule "" 0x004CC2FF
+    ${Else}
+      SetCtlColors $NotepadRailRule "" 0x002F6FED
+    ${EndIf}
+    Push $NotepadRailRule
+    Push $NotepadRailRule
+    Call ${PREFIX}NotepadMoveControl
+    Pop $NotepadRailRule
+
+    !insertmacro NotepadTextAt 28 136 132 40 "Notepad" $NotepadHFontTitle 4
+    Call ${PREFIX}NotepadCreateText
+    Pop $NotepadRailWord
+
+    !insertmacro NotepadTextAt 28 184 128 60 "$(NotepadTagline)" $NotepadHFontSmall 5
+    Call ${PREFIX}NotepadCreateText
+    Pop $NotepadRailTag
+
+    !insertmacro NotepadTextAt 28 356 128 18 "v${DISPLAYVERSION}" $NotepadHFontSmall 5
+    Call ${PREFIX}NotepadCreateText
+    Pop $NotepadRailVer
+  FunctionEnd
+
   ; Native twins of the constructors above, for the INSTFILES page:
   ; that page is not an nsDialogs page and has no container, and the
   ; NSD constructors called without nsDialogs::Create corrupt the
   ; interpreter's stack and blank the page. These build the same
-  ; controls with CreateWindowExW as children of the page dialog; they
+  ; controls with CreateWindowExW as children of the outer dialog; they
   ; die with the page, so no cleanup is needed.
 
   ; $NotepadPX/PY/PSize in (the logo), the STATIC handle out on the
@@ -460,9 +591,10 @@ _notepad_native_icon_ready:
     Call ${PREFIX}NotepadMoveControl
   FunctionEnd
 
-  ; $NotepadPX/PY/PW/PH/PText/PFont/PInk in (1 ink, 2 ink2, 3 accent),
-  ; the control handle out on the stack. Same register protocol as
-  ; NotepadCreateText: $0/$1/$2 saved, the handle rides the unsaved $3.
+  ; $NotepadPX/PY/PW/PH/PText/PFont/PInk in (1 ink, 2 ink2, 3 accent,
+  ; 4 rail ink, 5 rail muted), the control handle out on the stack.
+  ; Same register protocol as NotepadCreateText: $0/$1/$2 saved, the
+  ; handle rides the unsaved $3.
   Function ${PREFIX}NotepadCreateNativeText
     Push $0
     Push $1
@@ -475,7 +607,11 @@ _notepad_native_icon_ready:
     ${ElseIf} $NotepadPInk == 2
       StrCpy $0 $1
     ${EndIf}
-    ${If} $NotepadDark == "1"
+    ${If} $NotepadPInk == 4
+      SetCtlColors $3 "${NOTEPAD_RAIL_INK}" "${NOTEPAD_RAIL_BG}"
+    ${ElseIf} $NotepadPInk == 5
+      SetCtlColors $3 "${NOTEPAD_RAIL_MUTED}" "${NOTEPAD_RAIL_BG}"
+    ${ElseIf} $NotepadDark == "1"
       SetCtlColors $3 "$0" 0x001C1D24
     ${Else}
       SetCtlColors $3 "$0" 0x00ECEEF3
@@ -486,6 +622,55 @@ _notepad_native_icon_ready:
     Push $3
     Push $3
     Call ${PREFIX}NotepadMoveControl
+  FunctionEnd
+
+  ; The brand rail on the INSTFILES page, built from native twins: the
+  ; navy panel and the accent rule (plain STATICs painted with the
+  ; rail palette), then the logo, the wordmark, the tagline and the
+  ; version through the native icon and text constructors.
+  Function ${PREFIX}NotepadCreateNativeRail
+    Push $0
+    Push $1
+    Push $2
+    !insertmacro NotepadPosAt 0 0 176 400
+    System::Call "user32::CreateWindowExW(i 0, w 'STATIC', w '', i 0x50000000, i 0, i 0, i 0, i 0, p $HWNDPARENT, i 3003, p 0, p 0) p .r0" ; WS_CHILD|WS_VISIBLE
+    SetCtlColors $0 "" "${NOTEPAD_RAIL_BG}"
+    Push $0
+    Push $0
+    Call ${PREFIX}NotepadMoveControl
+    Pop $NotepadRailPanel
+
+    !insertmacro NotepadPosAt 28 122 44 3
+    System::Call "user32::CreateWindowExW(i 0, w 'STATIC', w '', i 0x50000000, i 0, i 0, i 0, i 0, p $HWNDPARENT, i 3004, p 0, p 0) p .r1" ; WS_CHILD|WS_VISIBLE
+    ${If} $NotepadDark == "1"
+      SetCtlColors $1 "" 0x004CC2FF
+    ${Else}
+      SetCtlColors $1 "" 0x002F6FED
+    ${EndIf}
+    Push $1
+    Push $1
+    Call ${PREFIX}NotepadMoveControl
+    Pop $NotepadRailRule
+
+    !insertmacro NotepadLogoAt 28 36 64
+    Call ${PREFIX}NotepadCreateNativeIcon
+    Pop $NotepadLogo
+    SetCtlColors $NotepadLogo "" "${NOTEPAD_RAIL_BG}"
+
+    !insertmacro NotepadTextAt 28 136 132 40 "Notepad" $NotepadHFontTitle 4
+    Call ${PREFIX}NotepadCreateNativeText
+    Pop $NotepadRailWord
+
+    !insertmacro NotepadTextAt 28 184 128 60 "$(NotepadTagline)" $NotepadHFontSmall 5
+    Call ${PREFIX}NotepadCreateNativeText
+    Pop $NotepadRailTag
+
+    !insertmacro NotepadTextAt 28 356 128 18 "v${DISPLAYVERSION}" $NotepadHFontSmall 5
+    Call ${PREFIX}NotepadCreateNativeText
+    Pop $NotepadRailVer
+    Pop $2
+    Pop $1
+    Pop $0
   FunctionEnd
 
 !macroend
@@ -528,7 +713,7 @@ _notepad_native_icon_ready:
   StrCpy $NotepadPX ${X}
   StrCpy $NotepadPY ${Y}
   StrCpy $NotepadPW ${W}
-  StrCpy $NotepadPH 14
+  StrCpy $NotepadPH 20
   StrCpy $NotepadPText `${TEXT}`
   StrCpy $NotepadPChecked ${CHECKED}
 !macroend
@@ -558,7 +743,7 @@ Function NotepadPageMain
   ; authored coordinates are client coordinates.
   nsDialogs::Create 1018
   Pop $NotepadDialog
-  !insertmacro NotepadPosAt 0 0 500 360
+  !insertmacro NotepadPosAt 0 0 560 400
   Push $NotepadDialog
   Call NotepadMoveControl
   ; The themed page surface: the container itself is colored, so no
@@ -570,44 +755,50 @@ Function NotepadPageMain
     SetCtlColors $NotepadDialog "" 0x00ECEEF3
   ${EndIf}
 
-  !insertmacro NotepadLogoAt 34 34 64
-  Call NotepadCreateLogo
-  Pop $NotepadLogo
+  Call NotepadCreateRail
 
-  !insertmacro NotepadTextAt 34 108 432 44 "Notepad" $NotepadHFontHero 1
+  ; The heading: what this run does to the existing installation.
+  ${If} $NotepadCompare == "1"
+    StrCpy $0 "$(NotepadHeadUpgrade)"
+  ${ElseIf} $NotepadCompare == "0"
+    StrCpy $0 "$(NotepadHeadReinstall)"
+  ${ElseIf} $NotepadCompare == "-1"
+    StrCpy $0 "$(NotepadHeadDowngrade)"
+  ${Else}
+    StrCpy $0 "$(NotepadHeadFresh)"
+  ${EndIf}
+  !insertmacro NotepadTextAt 204 44 332 32 "$0" $NotepadHFontTitle 1
   Call NotepadCreateText
   Pop $NotepadTitle
 
-  !insertmacro NotepadTextAt 34 154 432 20 "$(NotepadTagline)" $NotepadHFontBody 2
+  ; The status line: the run's consequences for the user's data.
+  ${If} $NotepadCompare == "1"
+    StrCpy $0 "$(NotepadStatusUpgrade)"
+  ${ElseIf} $NotepadCompare == "0"
+    StrCpy $0 "$(NotepadStatusReinstall)"
+  ${ElseIf} $NotepadCompare == "-1"
+    StrCpy $0 "$(NotepadStatusDowngrade)"
+  ${Else}
+    StrCpy $0 "$(NotepadStatusFresh)"
+  ${EndIf}
+  !insertmacro NotepadTextAt 204 84 332 36 "$0" $NotepadHFontSmall 2
   Call NotepadCreateText
   Pop $NotepadBody
 
-  ; The status line: what this run does to the existing installation.
-  ${If} $NotepadCompare == "1"
-    StrCpy $0 "$(NotepadStatusUpgrade)"
-    StrCpy $1 "$(NotepadUpgrade)"
-  ${ElseIf} $NotepadCompare == "0"
-    StrCpy $0 "$(NotepadStatusReinstall)"
-    StrCpy $1 "$(NotepadReinstall)"
-  ${ElseIf} $NotepadCompare == "-1"
-    StrCpy $0 "$(NotepadStatusDowngrade)"
-    StrCpy $1 ""
-  ${Else}
-    StrCpy $0 "$(NotepadStatusFresh)"
-    StrCpy $1 "$(NotepadInstall)"
-  ${EndIf}
-  !insertmacro NotepadTextAt 34 196 432 36 "$0" $NotepadHFontSmall 2
+  ; The install location: a group label over a read-only field.
+  !insertmacro NotepadTextAt 204 156 240 18 "$(NotepadLocationGroup)" $NotepadHFontSmallBold 1
   Call NotepadCreateText
   Pop $NotepadStatus
 
-  !insertmacro NotepadTextAt 34 236 340 18 "$(NotepadLocationText)$INSTDIR" $NotepadHFontSmall 2
-  Call NotepadCreateText
+  !insertmacro NotepadPosAt 204 178 232 26
+  StrCpy $NotepadPText "$INSTDIR"
+  Call NotepadCreatePathField
   Pop $NotepadLocation
 
-  ; A Change link on fresh installs only.
+  ; A Change action on fresh installs only.
   ${If} $NotepadCompare == ""
-    !insertmacro NotepadTextAt 384 236 82 18 "$(NotepadChange)" $NotepadHFontSmall 3
-    Call NotepadCreateText
+    !insertmacro NotepadButtonAt 444 178 92 26 "$(NotepadChange)"
+    Call NotepadCreateSecondaryButton
     Pop $NotepadChange
     ${NSD_OnClick} $NotepadChange NotepadChangeLocation
   ${EndIf}
@@ -615,14 +806,28 @@ Function NotepadPageMain
   ; A note when the location sits outside Program Files.
   ${WordFind} "$INSTDIR" "$PROGRAMFILES64" "E+1" $0
   ${If} ${Errors}
-    !insertmacro NotepadTextAt 34 262 432 34 "$(NotepadProgramFilesNote)" $NotepadHFontSmall 2
+    !insertmacro NotepadTextAt 204 214 332 32 "$(NotepadProgramFilesNote)" $NotepadHFontSmall 2
     Call NotepadCreateText
     Pop $NotepadNote
   ${EndIf}
 
-  ; The primary action. A downgrade leaves it disabled; the Leave
-  ; function blocks Enter as well.
-  !insertmacro NotepadButtonAt 162 296 176 40 "$1"
+  ; The footer: divider, Cancel, and the primary action. A downgrade
+  ; leaves the primary disabled; the Leave function blocks Enter too.
+  Call NotepadCreateDivider
+
+  !insertmacro NotepadButtonAt 296 352 92 36 "$(NotepadCancel)"
+  Call NotepadCreateSecondaryButton
+  Pop $NotepadLink
+  ${NSD_OnClick} $NotepadLink NotepadCancelClick
+
+  ${If} $NotepadCompare == "1"
+    StrCpy $0 "$(NotepadUpgrade)"
+  ${ElseIf} $NotepadCompare == "0"
+    StrCpy $0 "$(NotepadReinstall)"
+  ${Else}
+    StrCpy $0 "$(NotepadInstall)"
+  ${EndIf}
+  !insertmacro NotepadButtonAt 396 352 140 36 "$0"
   Call NotepadCreateActionButton
   Pop $NotepadAction
   ${If} $NotepadCompare == "-1"
@@ -639,6 +844,12 @@ Function NotepadActionClick
   SendMessage $HWNDPARENT 0x408 1 0
 FunctionEnd
 
+Function NotepadCancelClick
+  ; Cancel asks the framework to quit (IDCANCEL); MUI2's abort warning
+  ; confirms first.
+  SendMessage $HWNDPARENT ${WM_COMMAND} 2 0
+FunctionEnd
+
 Function NotepadChangeLocation
   nsDialogs::SelectFolderDialog "Choose the install location" "$INSTDIR"
   Pop $0
@@ -648,7 +859,7 @@ Function NotepadChangeLocation
     ${If} $1 != "\"
       StrCpy $INSTDIR "$INSTDIR\"
     ${EndIf}
-    ${NSD_SetText} $NotepadLocation "$(NotepadLocationText)$INSTDIR"
+    ${NSD_SetText} $NotepadLocation "$INSTDIR"
     ; Re-evaluate the Program Files note (the note control exists only
     ; when the page created it).
     IntCmp $NotepadNote 0 _notepad_note_end 0 0
@@ -686,31 +897,35 @@ Function NotepadPageProgressShow
   Call NotepadSizeWindow
   Call NotepadApplyWindowTheme
 
-  ; The logo and the title through the page's native twins: INSTFILES
+  ; The rail and the title through the page's native twins: INSTFILES
   ; has no nsDialogs container, so the NSD constructors would corrupt
   ; the interpreter's stack and leave the page blank.
+  Call NotepadCreateNativeRail
+
   ${If} $NotepadCompare == "1"
     StrCpy $NotepadPText "$(NotepadUpgrading)"
   ${Else}
     StrCpy $NotepadPText "$(NotepadInstalling)"
   ${EndIf}
-  !insertmacro NotepadLogoAt 34 120 64
-  Call NotepadCreateNativeIcon
-  Pop $NotepadLogo
-  !insertmacro NotepadTextAt 34 146 432 30 "$NotepadPText" $NotepadHFontTitle 1
+  !insertmacro NotepadTextAt 204 168 332 28 "$NotepadPText" $NotepadHFontTitle 1
   Call NotepadCreateNativeText
   Pop $NotepadTitle
 
   ; The progress bar: unthemed, smooth, thin, accent on track.
   GetDlgItem $0 $HWNDPARENT 1004
   System::Call "uxtheme::SetWindowTheme(p $0, w '', w '') i ."
-  SendMessage $0 0x0409 0 0x002F6FED ; PBM_SETBARCOLOR
-  SendMessage $0 0x0408 0 0x00D5D9E2 ; PBM_SETBKCOLOR
-  !insertmacro NotepadPosAt 50 200 382 4
+  ${If} $NotepadDark == "1"
+    SendMessage $0 0x0409 0 0x004CC2FF ; PBM_SETBARCOLOR
+    SendMessage $0 0x0408 0 0x0033353F ; PBM_SETBKCOLOR
+  ${Else}
+    SendMessage $0 0x0409 0 0x002F6FED ; PBM_SETBARCOLOR
+    SendMessage $0 0x0408 0 0x00D5D9E2 ; PBM_SETBKCOLOR
+  ${EndIf}
+  !insertmacro NotepadPosAt 204 208 332 4
   Push $0
   Call NotepadMoveControl
 
-  ; The status text under the bar, centered.
+  ; The status text under the bar.
   GetDlgItem $0 $HWNDPARENT 1006
   ${If} $NotepadDark == "1"
     SetCtlColors $0 0x00A9ADBB 0x001C1D24
@@ -718,7 +933,7 @@ Function NotepadPageProgressShow
     SetCtlColors $0 0x005B5F6D 0x00ECEEF3
   ${EndIf}
   SendMessage $0 ${WM_SETFONT} $NotepadHFontSmall 1
-  !insertmacro NotepadPosAt 50 224 400 20
+  !insertmacro NotepadPosAt 204 222 332 16
   Push $0
   Call NotepadMoveControl
 FunctionEnd
@@ -741,7 +956,7 @@ Function NotepadPageFinish
 
   nsDialogs::Create 1018
   Pop $NotepadDialog
-  !insertmacro NotepadPosAt 0 0 500 360
+  !insertmacro NotepadPosAt 0 0 560 400
   Push $NotepadDialog
   Call NotepadMoveControl
   ${If} $NotepadDark == "1"
@@ -750,31 +965,31 @@ Function NotepadPageFinish
     SetCtlColors $NotepadDialog "" 0x00ECEEF3
   ${EndIf}
 
-  !insertmacro NotepadLogoAt 34 100 64
-  Call NotepadCreateLogo
-  Pop $NotepadLogo
+  Call NotepadCreateRail
 
-  !insertmacro NotepadTextAt 34 108 432 30 "$(NotepadInstalledTitle)" $NotepadHFontTitle 1
+  !insertmacro NotepadTextAt 204 60 332 32 "$(NotepadInstalledTitle)" $NotepadHFontTitle 1
   Call NotepadCreateText
   Pop $NotepadTitle
 
-  !insertmacro NotepadTextAt 34 148 432 20 "$(NotepadInstalledBody)" $NotepadHFontBody 2
+  !insertmacro NotepadTextAt 204 100 332 24 "$(NotepadInstalledBody)" $NotepadHFontBody 2
   Call NotepadCreateText
   Pop $NotepadBody
 
-  !insertmacro NotepadCheckboxAt 34 190 432 "$(NotepadDesktopShortcut)" 1
+  !insertmacro NotepadCheckboxAt 204 150 332 "$(NotepadDesktopShortcut)" 1
   Call NotepadCreateCheckbox
   Pop $NotepadCheckbox
 
-  !insertmacro NotepadButtonAt 162 230 176 40 "$(NotepadLaunch)"
+  Call NotepadCreateDivider
+
+  !insertmacro NotepadButtonAt 296 352 92 36 "$(NotepadClose)"
+  Call NotepadCreateSecondaryButton
+  Pop $NotepadLink
+  ${NSD_OnClick} $NotepadLink NotepadCloseClick
+
+  !insertmacro NotepadButtonAt 396 352 140 36 "$(NotepadLaunch)"
   Call NotepadCreateActionButton
   Pop $NotepadAction
   ${NSD_OnClick} $NotepadAction NotepadLaunchClick
-
-  !insertmacro NotepadTextAt 218 288 64 20 "$(NotepadClose)" $NotepadHFontBody 3
-  Call NotepadCreateText
-  Pop $NotepadLink
-  ${NSD_OnClick} $NotepadLink NotepadCloseClick
 
   nsDialogs::Show
 FunctionEnd
@@ -791,7 +1006,7 @@ FunctionEnd
 
 Function NotepadPageFinishLeave
   ${NSD_GetState} $NotepadCheckbox $0
-  ${If} $0 == 2 ; BST_CHECKED
+  ${If} $0 == 1 ; BST_CHECKED
     StrCpy $NotepadDesktopShortcut 1
     CreateShortcut "$DESKTOP\Notepad.lnk" "$INSTDIR\notepad.exe"
   ${EndIf}
@@ -818,7 +1033,7 @@ Function un.NotepadPageConfirm
 
   nsDialogs::Create 1018
   Pop $NotepadDialog
-  !insertmacro NotepadPosAt 0 0 500 360
+  !insertmacro NotepadPosAt 0 0 560 400
   Push $NotepadDialog
   Call un.NotepadMoveControl
   ${If} $NotepadDark == "1"
@@ -827,31 +1042,31 @@ Function un.NotepadPageConfirm
     SetCtlColors $NotepadDialog "" 0x00ECEEF3
   ${EndIf}
 
-  !insertmacro NotepadLogoAt 34 70 64
-  Call un.NotepadCreateLogo
-  Pop $NotepadLogo
+  Call un.NotepadCreateRail
 
-  !insertmacro NotepadTextAt 34 120 432 30 "$(NotepadUninstallTitle)" $NotepadHFontTitle 1
+  !insertmacro NotepadTextAt 204 60 332 32 "$(NotepadUninstallTitle)" $NotepadHFontTitle 1
   Call un.NotepadCreateText
   Pop $NotepadTitle
 
-  !insertmacro NotepadTextAt 34 160 432 20 "$(NotepadUninstallBody)" $NotepadHFontBody 2
+  !insertmacro NotepadTextAt 204 100 332 24 "$(NotepadUninstallBody)" $NotepadHFontBody 2
   Call un.NotepadCreateText
   Pop $NotepadBody
 
-  !insertmacro NotepadCheckboxAt 34 204 432 "$(NotepadUninstallData)" 0
+  !insertmacro NotepadCheckboxAt 204 150 332 "$(NotepadUninstallData)" 0
   Call un.NotepadCreateCheckbox
   Pop $NotepadCheckbox
 
-  !insertmacro NotepadButtonAt 162 252 176 40 "$(NotepadUninstall)"
+  Call un.NotepadCreateDivider
+
+  !insertmacro NotepadButtonAt 296 352 92 36 "$(NotepadCancel)"
+  Call un.NotepadCreateSecondaryButton
+  Pop $NotepadLink
+  ${NSD_OnClick} $NotepadLink un.NotepadCancelClick
+
+  !insertmacro NotepadButtonAt 396 352 140 36 "$(NotepadUninstall)"
   Call un.NotepadCreateActionButton
   Pop $NotepadAction
   ${NSD_OnClick} $NotepadAction un.NotepadUninstallClick
-
-  !insertmacro NotepadTextAt 218 312 64 20 "$(NotepadCancel)" $NotepadHFontBody 3
-  Call un.NotepadCreateText
-  Pop $NotepadLink
-  ${NSD_OnClick} $NotepadLink un.NotepadCancelClick
 
   nsDialogs::Show
 FunctionEnd
@@ -879,22 +1094,23 @@ Function un.NotepadPageProgressShow
   Call un.NotepadSizeWindow
   Call un.NotepadApplyWindowTheme
 
-  ; The logo and the title through the page's native twins: INSTFILES
-  ; has no nsDialogs container, so the NSD constructors would corrupt
-  ; the interpreter's stack and leave the page blank.
+  Call un.NotepadCreateNativeRail
+
   StrCpy $NotepadPText "$(NotepadUninstalling)"
-  !insertmacro NotepadLogoAt 34 120 64
-  Call un.NotepadCreateNativeIcon
-  Pop $NotepadLogo
-  !insertmacro NotepadTextAt 34 146 432 30 "$NotepadPText" $NotepadHFontTitle 1
+  !insertmacro NotepadTextAt 204 168 332 28 "$NotepadPText" $NotepadHFontTitle 1
   Call un.NotepadCreateNativeText
   Pop $NotepadTitle
 
   GetDlgItem $0 $HWNDPARENT 1004
   System::Call "uxtheme::SetWindowTheme(p $0, w '', w '') i ."
-  SendMessage $0 0x0409 0 0x002F6FED ; PBM_SETBARCOLOR
-  SendMessage $0 0x0408 0 0x00D5D9E2 ; PBM_SETBKCOLOR
-  !insertmacro NotepadPosAt 50 200 382 4
+  ${If} $NotepadDark == "1"
+    SendMessage $0 0x0409 0 0x004CC2FF ; PBM_SETBARCOLOR
+    SendMessage $0 0x0408 0 0x0033353F ; PBM_SETBKCOLOR
+  ${Else}
+    SendMessage $0 0x0409 0 0x002F6FED ; PBM_SETBARCOLOR
+    SendMessage $0 0x0408 0 0x00D5D9E2 ; PBM_SETBKCOLOR
+  ${EndIf}
+  !insertmacro NotepadPosAt 204 208 332 4
   Push $0
   Call un.NotepadMoveControl
 
@@ -905,7 +1121,7 @@ Function un.NotepadPageProgressShow
     SetCtlColors $0 0x005B5F6D 0x00ECEEF3
   ${EndIf}
   SendMessage $0 ${WM_SETFONT} $NotepadHFontSmall 1
-  !insertmacro NotepadPosAt 50 224 400 20
+  !insertmacro NotepadPosAt 204 222 332 16
   Push $0
   Call un.NotepadMoveControl
 FunctionEnd
@@ -921,7 +1137,7 @@ Function un.NotepadPageDone
 
   nsDialogs::Create 1018
   Pop $NotepadDialog
-  !insertmacro NotepadPosAt 0 0 500 360
+  !insertmacro NotepadPosAt 0 0 560 400
   Push $NotepadDialog
   Call un.NotepadMoveControl
   ${If} $NotepadDark == "1"
@@ -930,19 +1146,19 @@ Function un.NotepadPageDone
     SetCtlColors $NotepadDialog "" 0x00ECEEF3
   ${EndIf}
 
-  !insertmacro NotepadLogoAt 34 110 64
-  Call un.NotepadCreateLogo
-  Pop $NotepadLogo
+  Call un.NotepadCreateRail
 
-  !insertmacro NotepadTextAt 34 118 432 30 "$(NotepadUninstalledTitle)" $NotepadHFontTitle 1
+  !insertmacro NotepadTextAt 204 60 332 32 "$(NotepadUninstalledTitle)" $NotepadHFontTitle 1
   Call un.NotepadCreateText
   Pop $NotepadTitle
 
-  !insertmacro NotepadTextAt 34 158 432 20 "$(NotepadUninstalledBody)" $NotepadHFontBody 2
+  !insertmacro NotepadTextAt 204 100 332 24 "$(NotepadUninstalledBody)" $NotepadHFontBody 2
   Call un.NotepadCreateText
   Pop $NotepadBody
 
-  !insertmacro NotepadButtonAt 162 220 176 40 "$(NotepadClose)"
+  Call un.NotepadCreateDivider
+
+  !insertmacro NotepadButtonAt 396 352 140 36 "$(NotepadClose)"
   Call un.NotepadCreateActionButton
   Pop $NotepadAction
   ${NSD_OnClick} $NotepadAction un.NotepadCloseClick

@@ -2,16 +2,20 @@
 
 The installer packages the release binaries into
 `Notepad_<version>_x64-setup.exe`. It is a fully custom NSIS 3 surface:
-the product's palette, typography and page composition drive every
-page, with light and dark variants selected from the system's app theme
-and all geometry authored in 96-DPI pixels and scaled per session.
+every page shares one composition — a dark brand rail on the left
+(application icon, accent rule, wordmark, tagline, version) and a
+content column on the right with the page's heading, status line,
+controls, and a footer divider carrying the secondary and primary
+actions bottom-right — with light and dark variants selected from the
+system's app theme and all geometry authored in 96-DPI pixels and
+scaled per session. The window is 560x400 client pixels at 96 DPI.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
 | `notepad-installer.nsi` | The template: defines, page order, `.onInit` (arch guard, switches, install-directory restore, existing-install detection, downgrade guard), the install and uninstall sections, and the post-install relaunch. |
-| `installer-ui.nsh` | The custom page set (main, progress, finish; uninstall confirm, progress, done) plus the shared helpers: theme resolution, fonts, framework hiding, window sizing, and the control constructors. Shared helpers are generated once for the installer and once for the uninstaller from one macro. |
+| `installer-ui.nsh` | The custom page set (main, progress, finish; uninstall confirm, progress, done) plus the shared helpers: the brand rail (nsDialogs and native-twin variants), theme resolution, fonts, framework hiding, window sizing, and the control constructors. Shared helpers are generated once for the installer and once for the uninstaller from one macro. |
 | `utils.nsh` | Version comparison (SemVer 2.0.0 precedence over the subset the release pipeline produces), Restart Manager running-instance detection and shutdown, shortcut-target inspection, install-size accounting, shell refresh. |
 
 ## Behavior contract
